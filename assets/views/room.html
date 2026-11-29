@@ -1,0 +1,108 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reverse Auction</title><link rel="stylesheet" href="/views/portal.css"><link rel="stylesheet" href="/auction-live.css" media="print"><link rel="stylesheet" href="/views/room.css"><script defer src="/views/confirm.js"></script><script defer src="/auction-live.js"></script><script defer src="/views/room-tabs.js"></script></head><body><div hidden><span id="clock"></span><span id="identity"><span id="avatar"></span><span id="name"></span><span id="role"></span></span></div>
+<main><div class="wrap stack" id="app">
+  <div class="row"><h1 class="grow" id="page-title">Reverse Auction</h1><button type="button" class="btn p" id="new" hidden>+ Buat Reverse Auction</button></div>
+  <p id="feedback" role="status">Memuat data Reverse Auction…</p>
+  <section id="drive-setup" class="card drive-setup" hidden><div class="card-b row">
+    <div class="grow"><h2>Google Drive untuk dokumen penawaran</h2><p id="drive-setup-message" role="status" class="hint"></p><code id="drive-callback-url" hidden></code></div>
+    <button type="button" class="btn p" id="drive-connect" hidden>Hubungkan Google Drive</button>
+    <button type="button" class="btn" id="drive-check-upload" hidden>Uji unggah PDF</button>
+  </div></section>
+  <section class="card" id="auctions" hidden><div class="card-b"><div class="list-filters" id="auction-filters" role="group" aria-label="Filter status lelang" hidden></div><label class="field" for="picker"><b id="list-title">Daftar Reverse Auction</b><select id="picker" class="inp"></select></label><p class="empty" id="no-auctions" hidden></p></div></section>
+  <div id="detail" class="stack" hidden>
+    <div id="print-letterhead" hidden><img src="/kop-surat-sei.png" alt="SiCepat Ekspres"><div class="print-heading-row"><strong id="print-doc-title">Ringkasan Reverse Auction</strong><span id="print-created-at"></span></div></div>
+    <div id="print-meta" hidden>
+      <div><span>Referensi RFQ</span><b id="pm-ref"></b></div>
+      <div><span>Versi RFQ</span><b id="pm-version"></b></div>
+      <div><span>Status</span><b id="pm-status"></b></div>
+      <div><span>Mata uang</span><b id="pm-currency"></b></div>
+      <div><span>Batas penawaran</span><b id="pm-deadline"></b></div>
+      <div><span>Ditutup pada</span><b id="pm-closed"></b></div>
+      <div><span>Vendor diundang</span><b id="pm-vendors"></b></div>
+      <div><span>Total penawaran</span><b id="pm-bids"></b></div>
+      <div><span>Tarif PPN</span><b id="pm-rate"></b></div>
+      <div><span>Harga terbaik (Excl. PPN)</span><b id="pm-best"></b></div>
+      <div><span>PPN 11%</span><b id="pm-ppn"></b></div>
+      <div><span>Harga include PPN</span><b id="pm-incl"></b></div>
+    </div>
+    <p id="print-ppn-note" hidden></p>
+    <section class="card hot" aria-labelledby="title"><div class="card-b stack">
+      <div class="auction-status-row"><span id="status" class="chip"></span><div class="auction-reference"><span id="ref" class="vcode"></span><span id="version" class="vcode"></span></div><output id="live-countdown" class="live-countdown" hidden></output></div>
+      <p id="deadline" class="auction-deadline"></p>
+      <p id="closing-rules" class="help" hidden></p>
+      <div class="auction-title-row"><h2 id="title"></h2></div>
+      <p id="spec"></p>
+      <div class="row"><button type="button" class="btn sm" id="print">Cetak ringkasan</button><button type="button" class="btn sm" id="sent-all">Sent All Attachment</button></div>
+    </div></section>
+    <nav id="room-tabs" class="room-tabs" aria-label="Detail Reverse Auction">
+<button type="button" data-panel="summary" aria-pressed="true">Ringkasan &amp; Peringkat</button>
+<button type="button" data-panel="vendors">Vendor Diundang</button>
+<button type="button" data-panel="history">Riwayat</button>
+<button type="button" data-panel="discussion">Diskusi</button>
+</nav>
+<section class="card" data-room-panel="discussion"><h2>Diskusi RFQ</h2><div id="discussion-thread"></div><p role="status" id="discussion-status"></p></section>
+<section data-room-panel="summary" id="operation" class="card"><div class="card-b stack">
+      <h2 id="action-title">Kontrol Reverse Auction</h2>
+      <div id="actions" class="row"></div>
+      <aside id="vendor-offer-requirements" class="offer-requirements" hidden aria-labelledby="offer-requirements-title">
+        <h3 id="offer-requirements-title">Ketentuan dokumen penawaran</h3>
+        <p>Pastikan seluruh informasi berikut tercantum dalam dokumen penawaran Anda.</p>
+        <div class="offer-requirements-grid">
+          <section aria-labelledby="offer-spec-title">
+            <h4 id="offer-spec-title">Spesifikasi wajib</h4>
+            <ol>
+              <li>Deskripsi barang</li>
+              <li>Merk atau model</li>
+              <li>Ukuran atau dimensi</li>
+              <li>Kualitas atau standar teknis, termasuk informasi sertifikat barang</li>
+              <li>Jumlah atau kuantitas</li>
+              <li>Persyaratan teknis, jika ada</li>
+              <li>SLA pengiriman barang sejak PO</li>
+              <li>Garansi atau warranty</li>
+            </ol>
+          </section>
+          <section aria-labelledby="offer-terms-title">
+            <h4 id="offer-terms-title">Informasi tambahan</h4>
+            <ol>
+              <li>Kop surat berisi nama perusahaan, alamat, email, nomor kontak, tanda tangan, atau stempel</li>
+              <li>Masa berlaku penawaran</li>
+              <li>Alamat tujuan pengiriman barang</li>
+              <li>Estimasi waktu pengiriman barang</li>
+              <li>Term of Payment 30 hari kerja, tidak termasuk Sabtu, Minggu, dan hari libur nasional. Pembayaran dilakukan pada hari Rabu setelah dokumen penagihan diterima lengkap oleh SiCepat.</li>
+              <li>Harga sudah termasuk PPN</li>
+              <li>Harga sudah termasuk PPh jasa, referensi PMK 141 Tahun 2015</li>
+              <li>Harga sudah termasuk ongkos kirim atau Franco</li>
+            </ol>
+          </section>
+        </div>
+      </aside>
+      <form id="bid-form" class="row" hidden>
+        <label class="field grow" for="amount"><b id="amount-label">Penawaran Harga (IDR - Excl PPN)</b><input class="inp" id="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Contoh: 50.000.000" required></label>
+        <label class="field bid-document">Dokumen dasar harga (opsional) · PDF maks. 5 MB<input type="file" id="bid-document" accept=".pdf,application/pdf"></label>
+        <button type="submit" class="btn p">Kirim penawaran</button>
+      </form>
+    </div></section>
+    <section class="card" data-room-panel="summary"><div class="card-h"><h2 id="ranking-title">Peringkat penawaran</h2></div><div id="bids"></div></section>
+    <section data-room-panel="summary" id="report" class="card" hidden>
+      <div class="card-h"><h2>Laporan akhir Reverse Auction</h2></div>
+      <div class="card-b stack"><b id="report-title"></b><p id="report-ref"></p><p id="report-spec"></p>
+      <div id="report-results"></div>
+      <div class="row" id="report-actions" hidden>
+        <button type="button" class="btn sm" id="report-print">Cetak / simpan PDF</button>
+        <button type="button" class="btn sm" id="report-download">Unduh CSV</button>
+        <button type="button" class="btn sm" id="report-email">Unduh draf email + CSV</button>
+      </div></div>
+    </section>
+    <section data-room-panel="history" class="card"><div class="card-h"><h2>Riwayat Reverse Auction</h2></div><div id="events"></div></section>
+    <section data-room-panel="vendors" class="card" id="participants" hidden><div class="card-h"><h2>Vendor yang diundang</h2><button type="button" class="btn sm" id="edit-vendors">Edit vendor</button></div><div id="members"></div>
+      <div id="vendor-audit" hidden><p class="audit-heading"><b>Jejak audit vendor</b> · IP, perangkat, dan lokasi saat konfirmasi RFQ / penawaran</p><div id="vendor-audit-table"></div></div>
+    </section>
+  </div>
+</div></main>
+<dialog id="form-dialog" aria-labelledby="dialog-title"><form id="auction-form" class="stack">
+  <div class="row"><h2 id="dialog-title" class="grow"></h2><button type="button" class="btn sm" id="close-dialog">Tutup</button></div>
+  <div id="form-fields" class="stack"></div><p role="alert" id="form-error" hidden></p>
+  <div class="row"><button type="submit" class="btn p" id="submit-form">Simpan</button></div>
+</form></dialog>
+</body></html>
+
+

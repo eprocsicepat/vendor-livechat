@@ -1,0 +1,82 @@
+{
+  "name": "vendor-livechat",
+  "main": "./worker/index.js",
+  "compatibility_date": "2026-11-12",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/views/*",
+      "/auction",
+      "/auction.html",
+      "/operasional",
+      "/operasional.html",
+      "/custom-2-rain",
+      "/custom-2-rain.html",
+      "/timeline-shell",
+      "/timeline-shell.html"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vdp-livechat-db",
+      "database_id": "f9debacd-4218-4f84-8a59-c445391e3749"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_ROOMS",
+        "class_name": "ChatRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ChatRoom"
+      ]
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": false,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "keep_vars": true,
+  "upload_source_maps": true,
+  "rules": [
+    {
+      "globs": [
+        "**/*.mjs"
+      ],
+      "type": "ESModule",
+      "fallthrough": true
+    }
+  ],
+  "no_bundle": true,
+  "base_dir": "./worker",
+  "find_additional_modules": true,
+  "vars": {
+    "GOOGLE_DRIVE_ALLOW_MANAGED_FOLDER": "true",
+    "GOOGLE_DRIVE_FOLDER_ID": "153urv6iX1i6vmsIDHFtvUq02ZbcI_aTf",
+    "GOOGLE_REDIRECT_URI": "https://vendor-livechat.eprocsicepat.workers.dev/api/auctions/drive/callback"
+  }
+}

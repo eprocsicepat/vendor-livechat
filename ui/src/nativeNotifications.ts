@@ -1,0 +1,62 @@
+import {useEffect} from 'react';
+import {updateUnread} from './unread';
+
+type ApiOptions={method?:string;body?:unknown;signal?:AbortSignal};
+type PortalNotice={type?:string;noticeId?:string;topicId?:string;messageId?:string};
+type Notifications={setAccount:(id:string|null)=>void;onNotice:(id:string)=>void;onTopicMessage:(notice:PortalNotice)=>void};
+declare global {interface Window{createPortalNotifications?:(settings:{
+  api:(path:string,options?:ApiOptions)=>Promise<unknown>;activeTopic:()=>string|null;onChange:()=>void;onHelp:()=>void;
+})=>Notifications;}}
+let native:Notifications|undefined;
+async function api(path:string,{method,body,signal}:ApiOptions={}){
+  const response=await fetch(path,{method,signal,cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+  if(!response.ok)throw new Error('Gagal memuat notifikasi.');
+  return response.json();
+}
+export function useNativeNotifications(id:string|undefined,staff:boolean){
+  useEffect(()=>{
+    if(!id)return;
+    native ||= window.createPortalNotifications?.({api,activeTopic:()=>document.querySelector<HTMLElement>('[data-active-topic]')?.dataset.activeTopic||null,onChange:()=>{},onHelp:()=>{}});
+    native?.setAccount(id);
+    let stopped=false;
+    let retryDelay=1500;
+    let socket:WebSocket|undefined;
+    let timer=0;
+    let refreshTimer=0;
+    let refreshing=false;
+    let dirty=false;
+    const controller=new AbortController();
+    async function refresh(){
+      refreshTimer=0;
+      if(stopped || document.hidden || !navigator.onLine)return;
+      if(refreshing){dirty=true;return;}
+      refreshing=true;
+      try{
+        const [topic,chat]=await Promise.allSettled([api('/api/topics/unread',{signal:controller.signal}),staff?api('/api/admin/live-chat/unread',{signal:controller.signal}):Promise.resolve(null)]);
+        if(!stopped)updateUnread(topic.status==='fulfilled'?topic.value.unread_count:(window.portalUnread?.topic||0),chat.status==='fulfilled'&&chat.value?chat.value.awaitingCount:(window.portalUnread?.chat||0));
+      }finally{refreshing=false;if(dirty&&!stopped){dirty=false;schedule();}}
+    }
+    function schedule(){if(!stopped&&!refreshTimer)refreshTimer=window.setTimeout(refresh,500);}
+    function connect(){
+      if(stopped||!navigator.onLine||socket)return;
+      const target=new URL('/api/directory/ws',location.href);
+      target.protocol=location.protocol==='https:'?'wss:':'ws:';
+      socket=new WebSocket(target);
+      socket.onopen=()=>{retryDelay=1500;schedule();};
+      socket.onmessage=event=>{
+        let notice:PortalNotice;
+        try{notice=JSON.parse(event.data)}catch{return}
+        if(notice.type==='portal_notice'&&notice.noticeId)native?.onNotice(notice.noticeId);
+        if(notice.type==='topic_notification')native?.onTopicMessage(notice);
+        if(['portal_notice','topic_notification','directory_changed','support_changed'].includes(notice.type||''))schedule();
+      };
+      socket.onclose=()=>{socket=undefined;if(!stopped){timer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(30000,retryDelay*2);}};
+    }
+    schedule();connect();
+    function resume(){if(!document.hidden){connect();schedule();}}
+    window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
+    return ()=>{stopped=true;controller.abort();window.clearTimeout(timer);window.clearTimeout(refreshTimer);socket?.close();native?.setAccount(null);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
+  },[id,staff]);
+}
+export function notifyNativeChat(id:string){native?.onNotice(id);}
+

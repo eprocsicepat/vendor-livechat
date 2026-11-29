@@ -1,0 +1,15 @@
+@media screen {
+  .in-workspace #auctions, .in-workspace #new { display: none; }
+  .in-workspace:not(.drive-settings) #drive-setup, .drive-settings #detail { display: none; }
+  #spec, #report-spec { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #form-dialog { width: min(960px, 96vw); max-width: 96vw; }
+  #detail .chip.live { color: #145c40; background: #d7f4e5; font-weight: 700; }
+  #live-countdown { font-variant-numeric: tabular-nums; font-family: monospace; }
+}
+@media print {
+  #room-tabs, [data-room-panel="discussion"] { display: none !important; }
+  body.auction-print:not(.final-report) #detail > [data-room-panel].inactive-panel:not([hidden]):not(#operation):not([data-room-panel="discussion"]) {
+    display: block !important;
+  }
+  #detail #participants[hidden] { display: none !important; }
+}

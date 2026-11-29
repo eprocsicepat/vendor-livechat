@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#fff5f6">
+<title>Update &amp; Our Team</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:system-ui,sans-serif;background:transparent!important;background-color:transparent!important}
+body{background:transparent!important;background-color:transparent!important}
+.page-nav{
+  position:fixed;z-index:9999;top:10px;left:50%;transform:translateX(-50%);
+  display:flex;gap:6px;padding:6px;border-radius:999px;
+  background:rgba(255,255,255,.82);border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 8px 24px rgba(225,29,72,.18);backdrop-filter:blur(16px);
+}
+.page-nav button{
+  border:0;border-radius:999px;padding:9px 18px;cursor:pointer;
+  font:700 13px system-ui,sans-serif;color:#be123c;background:transparent;
+  transition:background .2s,color .2s;
+}
+.page-nav button[aria-current="page"]{background:linear-gradient(135deg,#fb7185,#e11d48);color:white}
+.page-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
+.page-frame[hidden]{display:none}
+@media(max-width:480px){
+ .page-nav{top:8px;padding:4px}
+ .page-nav button{padding:8px 13px;font-size:12px}
+}
+</style>
+</head>
+<body>
+<iframe id="timelinePage" class="page-frame" title="Halaman Update" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;id&quot; data-theme=&quot;light&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;UTF-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1.0&quot;&gt;
+&lt;meta name=&quot;theme-color&quot; content=&quot;#fff5f6&quot;&gt;
+&lt;title&gt;Update Pengadaan — SiCepat&lt;/title&gt;
+&lt;script src=&quot;/timeline-theme.js&quot;&gt;&lt;/script&gt;
+
+
+
+&lt;style&gt;
+/* ============================================================
+   TEMA TERANG (default) — putih × merah
+============================================================ */
+:root{
+  color-scheme:light;
+  --red:#e11d48;  --red-2:#fb7185;  --red-3:#fda4af;  --red-text:#be123c;
+  --ink:#1e293b;  --muted:#64748b;  --faint:#9aa3b2;
+  --bg-grad:linear-gradient(180deg,#ffffff 0%,#fff5f6 45%,#ffe9ec 100%);
+  --glass-hi:rgba(255,255,255,.72);  --glass-lo:rgba(255,255,255,.38);
+  --glass-border:rgba(255,255,255,.85);
+  --glass-edge:rgba(255,255,255,.95); --glass-edge-lo:rgba(255,255,255,.35);
+  --chip-hi:rgba(255,255,255,.85);   --chip-lo:rgba(255,255,255,.5);
+  --pill-bg:rgba(255,255,255,.6);    --pill-border:rgba(255,255,255,.95);
+  --card-shadow:0 12px 32px rgba(225,29,72,.10), 0 2px 8px rgba(15,23,42,.06);
+  --card-shadow-hover:0 24px 52px rgba(225,29,72,.17), 0 4px 12px rgba(15,23,42,.06);
+  --chip-shadow:0 12px 28px rgba(225,29,72,.16);
+  --pill-shadow:0 2px 6px rgba(225,29,72,.10);
+  --tile-shadow:0 4px 10px rgba(225,29,72,.12);
+  --node-shadow:0 4px 12px rgba(225,29,72,.18);
+  --track-bg:rgba(225,29,72,.10);
+  --node-bg:rgba(255,255,255,.6);    --node-border:rgba(255,255,255,.95);
+  --shine:rgba(255,255,255,.6);
+  --cursor-glow:rgba(255,255,255,.55);
+  --metric-bg:rgba(255,255,255,.5);  --metric-label:#8a93a3;  --tag-text:var(--red);
+  --ring-border:rgba(255,255,255,.42);
+  --ring-shadow:0 18px 40px rgba(225,29,72,.16), inset 0 3px 8px rgba(255,255,255,.9), inset 0 -5px 12px rgba(225,29,72,.14);
+  --deco-1:#ffffff; --deco-2:#fda4af; --deco-3:#e11d48;
+  --deco-stroke:rgba(255,255,255,.9); --deco-op:1;
+  --scroll-track:#fff5f6; --grain-op:.05;
+  --gap:56px; --node-size:22px;
+}
+
+/* ============================================================
+   TEMA GELAP — kaca hitam × merah
+============================================================ */
+[data-theme=&quot;dark&quot;]{
+  color-scheme:dark;
+  --red:#c299ff;  --red-2:#d3b3ff;  --red-3:#e5dbff;  --red-text:#e3d8ff;
+  --ink:#f6f5ff;  --muted:#cac7dc;  --faint:#a9a6c2;
+  --bg-grad:linear-gradient(180deg,#141326 0%,#1c1a31 48%,#272343 100%);
+  --glass-hi:rgba(180,168,255,.15);  --glass-lo:rgba(92,82,142,.10);
+  --glass-border:rgba(197,181,255,.28);
+  --glass-edge:rgba(239,235,255,.22); --glass-edge-lo:rgba(197,181,255,.08);
+  --chip-hi:rgba(180,168,255,.16);   --chip-lo:rgba(92,82,142,.10);
+  --pill-bg:rgba(167,139,250,.12);   --pill-border:rgba(197,181,255,.25);
+  --card-shadow:0 16px 40px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.35);
+  --card-shadow-hover:0 26px 60px rgba(0,0,0,.55), 0 0 34px color-mix(in srgb, var(--red) 14%, transparent);
+  --chip-shadow:0 12px 28px rgba(0,0,0,.45);
+  --pill-shadow:0 2px 6px rgba(0,0,0,.3);
+  --tile-shadow:0 4px 14px color-mix(in srgb, var(--red) 22%, transparent);
+  --node-shadow:0 4px 12px rgba(0,0,0,.45);
+  --track-bg:rgba(255,255,255,.09);
+  --node-bg:rgba(255,255,255,.08);   --node-border:rgba(255,255,255,.3);
+  --shine:rgba(255,255,255,.15);
+  --cursor-glow:rgba(167,139,250,.2);
+  --metric-bg:rgba(167,139,250,.08); --metric-label:#b4aed0; --tag-text:var(--red-3);
+  --ring-border:rgba(211,179,255,.18);
+  --ring-shadow:0 18px 40px rgba(0,0,0,.5), inset 0 3px 8px rgba(255,255,255,.18), inset 0 -5px 12px color-mix(in srgb, var(--red) 25%, transparent);
+  --deco-1:#e7ddff; --deco-2:#a78bfa; --deco-3:#4d8dff;
+  --deco-stroke:rgba(230,220,255,.65); --deco-op:.55;
+  --scroll-track:#17162b; --grain-op:.06;
+}
+
+*{ margin:0; padding:0; box-sizing:border-box; }
+html{ scroll-behavior:smooth; background:transparent!important; background-color:transparent!important; }
+body{
+  font-family:'Plus Jakarta Sans', system-ui, sans-serif;
+  color:var(--ink); overflow-x:hidden; -webkit-font-smoothing:antialiased; background:transparent!important; background-color:transparent!important;
+}
+::selection{ background:var(--red); color:#fff; }
+::-webkit-scrollbar{ width:10px; }
+::-webkit-scrollbar-track{ background:var(--scroll-track); }
+::-webkit-scrollbar-thumb{ background:linear-gradient(180deg,var(--red-3),var(--red)); border-radius:99px; border:2px solid var(--scroll-track); }
+
+/* Transisi tema: circular reveal (View Transitions API) */
+::view-transition-old(root), ::view-transition-new(root){ animation:none; mix-blend-mode:normal; }
+::view-transition-old(root){ z-index:1; }
+::view-transition-new(root){ z-index:2; }
+
+/* ============================================================
+   TOGGLE TEMA — switch kaca melayang
+============================================================ */
+.theme-toggle{
+  position:fixed; top:18px; right:18px; z-index:60;
+  width:66px; height:34px; border-radius:999px; cursor:pointer;
+  display:flex; align-items:center; justify-content:space-between; padding:0 9px;
+  background:linear-gradient(135deg,var(--chip-hi),var(--chip-lo));
+  border:1px solid var(--glass-border);
+  backdrop-filter:blur(14px) saturate(150%); -webkit-backdrop-filter:blur(14px) saturate(150%);
+  box-shadow:var(--chip-shadow), inset 0 1px 1px var(--glass-edge);
+}
+.theme-toggle:hover{ filter:brightness(1.06); }
+.tt-ico{ width:14px; height:14px; color:var(--muted); display:grid; place-items:center; }
+.tt-knob{
+  position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%;
+  background:linear-gradient(135deg,#ffffff,#ffe4e9);
+  border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 3px 8px rgba(225,29,72,.3), inset 0 1px 1px #fff;
+  transition:transform .35s cubic-bezier(.22,1,.36,1), background .35s, box-shadow .35s, border-color .35s;
+}
+[data-theme=&quot;dark&quot;] .tt-knob{
+  transform:translateX(32px);
+  background:linear-gradient(135deg,var(--red-2),var(--red));
+  border-color:rgba(255,255,255,.35);
+  box-shadow:0 3px 10px color-mix(in srgb, var(--red) 60%, transparent), inset 0 1px 1px rgba(255,255,255,.5);
+}
+
+/* ============================================================
+   BACKGROUND
+============================================================ */
+.bg{ display:none; }
+.blob{ position:absolute; border-radius:50%; filter:blur(70px); }
+.blob-1{ width:520px; height:520px; top:-140px; left:-120px; opacity:.55;
+  background:radial-gradient(circle at 30% 30%, #fecdd3, #fda4af);
+  animation:drift 18s ease-in-out infinite alternate; }
+.blob-2{ width:460px; height:460px; top:32%; right:-160px; opacity:.35;
+  background:radial-gradient(circle at 60% 40%, #ffe4e6, #fb7185);
+  animation:drift 24s ease-in-out infinite alternate-reverse; }
+.blob-3{ width:560px; height:560px; bottom:-220px; left:18%; opacity:.28;
+  background:radial-gradient(circle at 50% 50%, #fecaca, #f43f5e);
+  animation:drift 28s ease-in-out infinite alternate; }
+[data-theme=&quot;dark&quot;] .blob-1{ background:radial-gradient(circle at 30% 30%, #4d8dff, #8b5cf6); opacity:.24; }
+[data-theme=&quot;dark&quot;] .blob-2{ background:radial-gradient(circle at 60% 40%, #312e81, #7c3aed); opacity:.3; }
+[data-theme=&quot;dark&quot;] .blob-3{ background:radial-gradient(circle at 50% 50%, #4338ca, #a78bfa); opacity:.2; }
+@keyframes drift{ to{ transform:translate(50px,36px) scale(1.1); } }
+
+.deco{ position:absolute; pointer-events:none; }
+.deco-ring{
+  width:150px; height:150px; border-radius:50%; top:20%; left:5%;
+  border:18px solid var(--ring-border);
+  backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+  box-shadow:var(--ring-shadow);
+  animation:float 9s ease-in-out infinite;
+}
+.deco-ring-2{ width:90px; height:90px; border-width:12px; top:auto; bottom:22%; left:8%;
+  animation:float 12s ease-in-out infinite 2.2s; }
+.deco-star{ width:72px; bottom:15%; right:5%; opacity:var(--deco-op);
+  filter:drop-shadow(0 14px 24px rgba(225,29,72,.25));
+  animation:float 11s ease-in-out infinite 1.6s; }
+.deco-star-top{ width:86px; top:13%; right:7%; bottom:auto; }
+.s1{ stop-color:var(--deco-1); } .s2{ stop-color:var(--deco-2); } .s3{ stop-color:var(--deco-3); }
+@keyframes float{
+  0%,100%{ transform:translateY(0) rotate(-4deg); }
+  50%    { transform:translateY(-20px) rotate(5deg); }
+}
+.grain{
+  position:absolute; inset:0; opacity:var(--grain-op); pointer-events:none;
+  background-image:url(&quot;data:image/svg+xml;utf8,&lt;svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'&gt;&lt;filter id='n'&gt;&lt;feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/&gt;&lt;/filter&gt;&lt;rect width='160' height='160' filter='url(%23n)' opacity='0.5'/&gt;&lt;/svg&gt;&quot;);
+}
+
+/* ============================================================
+   HERO
+============================================================ */
+.hero{ position:relative; text-align:center; padding:44px 24px 28px; }
+.badge{
+  display:inline-flex; align-items:center; gap:9px;
+  padding:9px 20px; border-radius:999px;
+  font-size:11px; font-weight:800; letter-spacing:3px; text-transform:uppercase;
+  color:var(--red-text);
+  background:linear-gradient(135deg,var(--chip-hi),var(--chip-lo));
+  border:1px solid var(--glass-border);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  box-shadow:var(--chip-shadow), inset 0 1px 1px var(--glass-edge);
+  animation:fadeUp .8s cubic-bezier(.22,1,.36,1) both;
+}
+.badge i{ width:7px; height:7px; border-radius:50%; background:var(--red);
+  box-shadow:0 0 10px color-mix(in srgb, var(--red) 80%, transparent); animation:blink 2s infinite; }
+@keyframes blink{ 50%{ opacity:.35; } }
+.hero h1{
+  margin:0 auto; font-size:clamp(40px,7vw,64px);
+  font-weight:800; letter-spacing:-1.5px; line-height:1.08;
+  animation:fadeUp .8s .12s cubic-bezier(.22,1,.36,1) both;
+}
+.accent{
+  background:linear-gradient(120deg,var(--red) 20%,var(--red-2) 80%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.hero p{
+  max-width:560px; margin:0 auto; color:var(--muted);
+  font-size:16px; line-height:1.75;
+  animation:fadeUp .8s .24s cubic-bezier(.22,1,.36,1) both;
+}
+.btn-glass{
+  display:inline-flex; align-items:center; gap:10px; margin-top:32px;
+  padding:14px 28px; border-radius:999px; text-decoration:none;
+  font-weight:700; font-size:14.5px; color:var(--red-text);
+  background:linear-gradient(135deg,var(--chip-hi),var(--chip-lo));
+  border:1px solid var(--glass-border);
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  box-shadow:var(--chip-shadow), inset 0 1px 1px var(--glass-edge);
+  transition:transform .3s, filter .3s;
+  animation:fadeUp .8s .36s cubic-bezier(.22,1,.36,1) both;
+}
+.btn-glass:hover{ transform:translateY(-3px); filter:brightness(1.06); }
+.btn-glass svg{ animation:bob 1.6s ease-in-out infinite; }
+@keyframes bob{ 50%{ transform:translateY(4px); } }
+@keyframes fadeUp{ from{ opacity:0; transform:translateY(26px); } to{ opacity:1; transform:none; } }
+
+/* ============================================================
+   TIMELINE
+============================================================ */
+.timeline{ position:relative; max-width:1000px; margin:0 auto; padding:24px 24px 28px; }
+.track{
+  position:absolute; top:0; bottom:0; left:6%; width:4px;
+  border-radius:999px;
+  background:var(--track-bg);
+  box-shadow:inset 0 1px 2px var(--glass-edge), inset 0 0 0 1px var(--glass-edge-lo);
+}
+.track-fill{
+  position:absolute; top:0; left:0; width:100%; height:0; border-radius:inherit;
+  background:linear-gradient(180deg,var(--red-3),var(--red));
+  box-shadow:0 0 14px color-mix(in srgb, var(--red) 60%, transparent);
+}
+.track-tip{
+  position:absolute; bottom:-5px; left:50%; transform:translateX(-50%);
+  width:12px; height:12px; border-radius:50%; background:#fff;
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--red) 25%, transparent),
+             0 0 20px 5px color-mix(in srgb, var(--red) 55%, transparent);
+}
+
+.year{ position:relative; z-index:3; display:flex; justify-content:flex-start; padding-left:calc(6% - 39px); margin:10px 0 24px; }
+.year span{
+  padding:10px 28px; border-radius:999px;
+  font-weight:800; font-size:15px; letter-spacing:3px; color:var(--red);
+  background:linear-gradient(135deg,var(--chip-hi),var(--chip-lo));
+  border:1px solid var(--pill-border);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  box-shadow:var(--chip-shadow), inset 0 1px 1px var(--glass-edge);
+}
+
+.item{ position:relative; width:calc(94% - var(--gap)); margin:0 0 26px calc(6% + var(--gap)); }
+.item.left, .item.right{ margin-left:calc(6% + var(--gap)); margin-right:0; }
+.timeline > .item.left{ margin-left:calc(6% + var(--gap)); margin-right:0; }
+
+.node{
+  position:absolute; top:26px; z-index:3;
+  width:var(--node-size); height:var(--node-size); border-radius:50%;
+  display:grid; place-items:center;
+  background:var(--node-bg); border:1px solid var(--node-border);
+  backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  box-shadow:var(--node-shadow), inset 0 1px 2px var(--glass-edge);
+  transition:box-shadow .4s, border-color .4s;
+}
+.item.left  .node{ right:-67px; }
+.item.right .node{ left:-67px; }
+.timeline > .item.left .node{ left:-67px; right:auto; }
+.node::after{ content:&quot;&quot;; position:absolute; inset:-1px; border-radius:50%; }
+.node-core{ width:8px; height:8px; border-radius:50%; background:var(--red-3); transition:background .4s, box-shadow .4s; }
+.node.active{
+  border-color:color-mix(in srgb, var(--red) 40%, transparent);
+  box-shadow:0 0 0 5px color-mix(in srgb, var(--red) 12%, transparent),
+             0 0 18px color-mix(in srgb, var(--red) 50%, transparent),
+             inset 0 1px 2px var(--glass-edge);
+}
+.node.active .node-core{ background:var(--red); box-shadow:0 0 10px color-mix(in srgb, var(--red) 90%, transparent); }
+.node.active::after{ animation:ring 2.2s ease-out infinite; }
+@keyframes ring{
+  0%  { box-shadow:0 0 0 0 color-mix(in srgb, var(--red) 35%, transparent); }
+  100%{ box-shadow:0 0 0 13px transparent; }
+}
+
+.connector{ position:absolute; top:36px; height:2px; width:45px; border-radius:2px; }
+.item.left  .connector{ right:-45px; background:linear-gradient(90deg, color-mix(in srgb, var(--red) 5%, transparent), color-mix(in srgb, var(--red) 45%, transparent)); }
+.item.right .connector{ left:-45px;  background:linear-gradient(270deg, color-mix(in srgb, var(--red) 5%, transparent), color-mix(in srgb, var(--red) 45%, transparent)); }
+.timeline > .item.left .connector{ left:-45px; right:auto; background:linear-gradient(270deg, color-mix(in srgb, var(--red) 5%, transparent), color-mix(in srgb, var(--red) 45%, transparent)); }
+
+/* ============================================================
+   KARTU KACA
+============================================================ */
+.card{
+  --mx:50%; --my:50%;
+  position:relative; overflow:hidden;
+  padding:15px 18px; border-radius:20px;
+  background:linear-gradient(135deg,var(--glass-hi),var(--glass-lo));
+  border:1px solid var(--glass-border);
+  backdrop-filter:blur(18px) saturate(150%); -webkit-backdrop-filter:blur(18px) saturate(150%);
+  box-shadow:var(--card-shadow), inset 0 1px 1px var(--glass-edge), inset 0 -1px 1px var(--glass-edge-lo);
+  transition:transform .35s cubic-bezier(.22,1,.36,1), box-shadow .35s;
+}
+.card.editable{ padding-right:18px; }
+.card-topic-link{ color:inherit; text-decoration:none; }
+.card-topic-link::after{ content:&quot;&quot;; position:absolute; inset:0; z-index:1; border-radius:inherit; }
+.card-topic-link:hover{ text-decoration:underline; }
+.card:has(.card-topic-link:focus-visible){ outline:3px solid var(--red); outline-offset:2px; }
+.card.editable .card-head{ padding-right:52px; }
+.card-edit{
+  position:absolute; z-index:2; top:10px; right:10px; padding:4px 8px; border-radius:999px;
+  border:1px solid var(--glass-border); color:var(--red-text); background:var(--chip-hi);
+  font-family:inherit; font-size:11px; line-height:1.2; font-weight:700; cursor:pointer;
+}
+.timeline-tools{ max-width:1000px; margin:12px auto 0; padding:0 24px; display:flex; justify-content:flex-end; }
+.timeline-tools[hidden]{ display:none; }
+.manage-update{ border:1px solid var(--glass-border); border-radius:999px; padding:10px 16px; color:#fff; background:linear-gradient(135deg,var(--red-2),var(--red)); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; box-shadow:0 8px 20px color-mix(in srgb,var(--red) 24%,transparent); }
+.update-editor{ width:min(560px,calc(100vw - 28px)); max-height:min(90vh,820px); padding:0; border:1px solid var(--glass-border); border-radius:22px; color:var(--ink); background:var(--glass-hi); box-shadow:0 24px 70px rgba(20,12,45,.3); }
+.update-editor::backdrop{ background:rgba(20,16,40,.5); backdrop-filter:blur(5px); }
+.update-editor-form{ display:grid; gap:12px; padding:22px; }
+.update-editor-form header{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px; }
+.update-editor-form header small{ color:var(--red); font-size:10px; font-weight:800; letter-spacing:2px; }
+.update-editor-form h2{ margin:5px 0 0; font-size:21px; }
+.update-editor-form label{ display:grid; gap:5px; color:var(--muted); font-size:12px; font-weight:700; }
+.update-editor-form input,.update-editor-form textarea,.update-editor-form select{ width:100%; padding:10px 12px; border:1px solid var(--glass-border); border-radius:10px; color:var(--ink); background:var(--chip-lo); font-family:inherit; font-size:14px; line-height:1.45; font-weight:500; }
+.update-editor-form textarea{ resize:vertical; }
+.update-editor-form select{ cursor:pointer; }
+.topic-link-help{ color:var(--faint); font-size:11px; font-weight:500; }
+.update-editor-form fieldset{ min-width:0; padding:10px; border:1px solid var(--glass-border); border-radius:12px; }
+.update-editor-form legend{ padding:0 5px; color:var(--muted); font-size:12px; font-weight:700; }
+.editor-inline{ display:grid; grid-template-columns:1fr 2fr; gap:10px; }
+.editor-actions{ display:flex; align-items:center; gap:8px; padding-top:4px; }
+.editor-actions span{ flex:1; }
+.editor-actions button,.editor-close{ padding:9px 13px; border:1px solid var(--glass-border); border-radius:999px; color:var(--ink); background:var(--chip-hi); font-family:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.editor-actions .editor-delete{ margin-right:auto; color:#b4233d; }
+.editor-actions .editor-delete[hidden]{ display:none; }
+.editor-close{ width:34px; height:34px; padding:0; border-radius:50%; font-size:20px; }
+.editor-error{ margin:0; color:#b4233d; font-size:12px; }
+.card:hover{
+  transform:translateY(-5px);
+  box-shadow:var(--card-shadow-hover), inset 0 1px 1px var(--glass-edge), inset 0 -1px 1px var(--glass-edge-lo);
+}
+.card::before{
+  content:&quot;&quot;; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(115deg, transparent 32%, var(--shine) 46%, transparent 70%);
+  transform:translateX(-130%); transition:transform .8s ease;
+}
+.card:hover::before{ transform:translateX(130%); }
+.card::after{
+  content:&quot;&quot;; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .35s;
+  background:radial-gradient(240px circle at var(--mx) var(--my), var(--cursor-glow), transparent 65%);
+}
+.card:hover::after{ opacity:1; }
+
+.card-head{ display:flex; justify-content:flex-start; align-items:center; gap:9px; margin-bottom:8px; }
+.icon{
+  flex:none; width:36px; height:36px; border-radius:11px;
+  display:grid; place-items:center; color:var(--red);
+  background:linear-gradient(135deg, color-mix(in srgb, var(--red) 15%, transparent), color-mix(in srgb, var(--red) 4%, transparent));
+  border:1px solid var(--glass-border);
+  box-shadow:inset 0 1px 1px var(--glass-edge), var(--tile-shadow);
+}
+.date{
+  flex:none; margin:0; white-space:nowrap;
+  font-size:10px; font-weight:800; letter-spacing:.6px; color:var(--red-text);
+  padding:5px 9px; border-radius:999px;
+  background:var(--pill-bg); border:1px solid var(--pill-border);
+  backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+  box-shadow:inset 0 1px 1px var(--glass-edge), var(--pill-shadow);
+}
+.card-head h3{ flex:1; min-width:0; text-align:left; font-size:16px; line-height:1.35; font-weight:800; letter-spacing:-.2px; margin:0; overflow-wrap:anywhere; }
+.card p{ font-size:13.5px; line-height:1.5; color:var(--muted); white-space:pre-line; }
+.tags{ display:flex; flex-wrap:wrap; gap:8px; margin-top:15px; }
+.tag{
+  font-size:11.5px; font-weight:700; color:var(--tag-text);
+  padding:5px 11px; border-radius:999px;
+  background:color-mix(in srgb, var(--red) 9%, transparent);
+  border:1px solid color-mix(in srgb, var(--red) 18%, transparent);
+}
+.metric{
+  display:flex; align-items:baseline; gap:10px; margin-top:16px;
+  padding:12px 16px; border-radius:16px;
+  background:var(--metric-bg); border:1px solid var(--pill-border);
+  box-shadow:inset 0 1px 2px var(--glass-edge), inset 0 0 0 1px color-mix(in srgb, var(--red) 5%, transparent);
+}
+.metric b{
+  font-size:26px; font-weight:800; letter-spacing:-.5px;
+  background:linear-gradient(135deg,var(--red),var(--red-2));
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.metric span{ font-size:12.5px; font-weight:600; color:var(--metric-label); }
+
+.item.next{ width:min(560px,100%); margin:36px auto 0; }
+.item.next .node{ left:50%; top:-11px; transform:translateX(-50%); }
+.item.next .card{ text-align:center; border:1.5px dashed color-mix(in srgb, var(--red) 38%, transparent); padding:36px 30px 32px; }
+.item.next .icon{ margin:0 auto 16px; }
+.btn{
+  display:inline-flex; align-items:center; gap:8px; margin-top:20px;
+  padding:13px 26px; border-radius:999px; text-decoration:none;
+  font-weight:700; font-size:14px; color:#fff;
+  background:linear-gradient(135deg,var(--red-2),var(--red));
+  border:1px solid rgba(255,255,255,.45);
+  box-shadow:0 12px 26px color-mix(in srgb, var(--red) 40%, transparent), inset 0 1px 1px rgba(255,255,255,.55);
+  transition:transform .3s, filter .3s;
+}
+.btn:hover{ transform:translateY(-3px); filter:brightness(1.08); }
+
+/* ============================================================
+   REVEAL SAAT SCROLL
+============================================================ */
+[data-reveal]{ opacity:0; transition:opacity .7s cubic-bezier(.22,1,.36,1), transform .7s cubic-bezier(.22,1,.36,1); }
+.item.left[data-reveal] { transform:translate(-30px,20px); }
+.item.right[data-reveal]{ transform:translate(30px,20px); }
+.timeline > .item.left[data-reveal]{ transform:translate(30px,20px); }
+.year[data-reveal], .item.next[data-reveal]{ transform:translateY(26px); }
+[data-reveal].in-view{ opacity:1; transform:none; }
+
+footer{ text-align:center; padding:20px 24px 56px; font-size:13px; color:var(--faint); font-weight:500; }
+footer b{ color:var(--red); }
+
+/* ============================================================
+   RESPONSIVE
+============================================================ */
+@media (max-width:900px){ .deco-ring,.deco-ring-2,.deco-star{ display:none; } }
+@media (max-width:760px){
+  .hero{ padding:36px 20px 20px; }
+.timeline{ padding:12px 18px 26px; }
+  .track{ left:27px; transform:none; }
+  .year{ width:54px; justify-content:center; padding-left:0; margin-left:-18px; margin-bottom:34px; }
+  .item, .item.left, .item.right{ width:auto; margin:0 0 30px 64px; }
+  .item.left .node, .item.right .node{ left:-66px; right:auto; }
+  .item.left .connector, .item.right .connector{
+    left:-44px; right:auto; width:44px;
+    background:linear-gradient(90deg, color-mix(in srgb, var(--red) 45%, transparent), color-mix(in srgb, var(--red) 5%, transparent));
+  }
+  .item.left[data-reveal], .item.right[data-reveal]{ transform:translateY(26px); }
+  .item.next{ width:auto; margin:34px 0 0 64px; }
+  .item.next .node{ left:-66px; top:26px; transform:none; }
+  .card.editable{ padding:14px 14px; }
+  .card.editable .card-head{ padding-right:48px; }
+  .card-edit{ top:8px; right:8px; }
+  .timeline-tools{ padding:0 18px; }
+  .update-editor-form{ padding:18px; }
+  .editor-inline{ grid-template-columns:1fr; }
+  .card-head{ gap:7px; }
+  .icon{ width:32px; height:32px; border-radius:10px; }
+  .card-head h3{ font-size:14px; }
+}
+
+@media(max-width:768px){
+.timeline{padding:12px 16px 24px}.track,.item .connector,.item .node{display:none}
+.timeline .item.left,.timeline .item.right{width:100%;margin:0 0 12px}
+.timeline .year{margin:12px 0}.card .card-head,.card.editable .card-head{display:grid;grid-template-columns:auto 1fr;justify-items:start;padding:0}
+.card-head h3{grid-column:1/-1;width:100%;word-break:normal;overflow-wrap:break-word}
+.card-head .date{grid-column:2}.card .card-edit{top:12px;right:12px}
+.update-detail-line{display:block}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{ animation:none !important; transition:none !important; }
+  [data-reveal]{ opacity:1; transform:none; }
+  html{ scroll-behavior:auto; }
+}
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+
+&lt;!-- ======================= TOGGLE TEMA ======================= --&gt;
+&lt;button class=&quot;theme-toggle&quot; id=&quot;themeToggle&quot; role=&quot;switch&quot; aria-checked=&quot;false&quot; aria-label=&quot;Mode gelap&quot; title=&quot;Ganti tema terang / gelap&quot;&gt;
+  &lt;span class=&quot;tt-ico&quot;&gt;&lt;svg width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2.5&quot; stroke-linecap=&quot;round&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;4&quot;/&gt;&lt;path d=&quot;M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+  &lt;span class=&quot;tt-ico&quot;&gt;&lt;svg width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2.5&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+  &lt;span class=&quot;tt-knob&quot;&gt;&lt;/span&gt;
+&lt;/button&gt;
+
+&lt;!-- ======================= BACKGROUND ======================= --&gt;
+&lt;div class=&quot;bg&quot; aria-hidden=&quot;true&quot;&gt;
+  &lt;div class=&quot;blob blob-1&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;blob blob-2&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;blob blob-3&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;deco deco-ring&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;deco deco-ring deco-ring-2&quot;&gt;&lt;/div&gt;
+  &lt;svg class=&quot;deco deco-star deco-star-top&quot; viewBox=&quot;0 0 100 100&quot;&gt;
+    &lt;defs&gt;&lt;linearGradient id=&quot;gtop&quot; x1=&quot;0&quot; y1=&quot;0&quot; x2=&quot;1&quot; y2=&quot;1&quot;&gt;
+      &lt;stop class=&quot;s1&quot; offset=&quot;0&quot; stop-opacity=&quot;.95&quot;/&gt;
+      &lt;stop class=&quot;s2&quot; offset=&quot;1&quot; stop-opacity=&quot;.6&quot;/&gt;
+    &lt;/linearGradient&gt;&lt;/defs&gt;
+    &lt;path d=&quot;M50 8 L60 36 L92 38 L67 57 L76 90 L50 71 L24 90 L33 57 L8 38 L40 36 Z&quot;
+          fill=&quot;url(#gtop)&quot; style=&quot;stroke:var(--deco-stroke)&quot; stroke-width=&quot;4&quot; stroke-linejoin=&quot;round&quot;/&gt;
+  &lt;/svg&gt;
+  &lt;svg class=&quot;deco deco-star&quot; viewBox=&quot;0 0 100 100&quot;&gt;
+    &lt;defs&gt;&lt;linearGradient id=&quot;gs&quot; x1=&quot;0&quot; y1=&quot;0&quot; x2=&quot;1&quot; y2=&quot;1&quot;&gt;
+      &lt;stop class=&quot;s1&quot; offset=&quot;0&quot; stop-opacity=&quot;.95&quot;/&gt;
+      &lt;stop class=&quot;s2&quot; offset=&quot;1&quot; stop-opacity=&quot;.6&quot;/&gt;
+    &lt;/linearGradient&gt;&lt;/defs&gt;
+    &lt;path d=&quot;M50 8 L60 36 L92 38 L67 57 L76 90 L50 71 L24 90 L33 57 L8 38 L40 36 Z&quot;
+          fill=&quot;url(#gs)&quot; style=&quot;stroke:var(--deco-stroke)&quot; stroke-width=&quot;4&quot; stroke-linejoin=&quot;round&quot;/&gt;
+  &lt;/svg&gt;
+  &lt;div class=&quot;grain&quot;&gt;&lt;/div&gt;
+&lt;/div&gt;
+
+&lt;!-- ======================= HERO ======================= --&gt;
+&lt;header class=&quot;hero&quot;&gt;
+  &lt;h1&gt;Update &lt;span class=&quot;accent&quot;&gt;Pengadaan&lt;/span&gt;&lt;/h1&gt;
+&lt;/header&gt;
+
+&lt;!-- ======================= TIMELINE ======================= --&gt;
+&lt;main class=&quot;timeline&quot; id=&quot;timeline&quot;&gt;
+  &lt;div class=&quot;track&quot; aria-hidden=&quot;true&quot;&gt;
+    &lt;div class=&quot;track-fill&quot; id=&quot;trackFill&quot;&gt;&lt;span class=&quot;track-tip&quot;&gt;&lt;/span&gt;&lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;!-- ============ 2021 ============ --&gt;
+  &lt;div class=&quot;year&quot; data-reveal&gt;&lt;span&gt;2021&lt;/span&gt;&lt;/div&gt;
+
+  &lt;article class=&quot;item left&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M9 18h6M10 21h4&quot;/&gt;&lt;path d=&quot;M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1.2 2.1h4.6c.2-.9.6-1.6 1.2-2.1A6 6 0 0 0 12 3z&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;12 JAN 2021&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Sebuah Ide Lahir&lt;/h3&gt;
+      &lt;p&gt;Berawal dari obrolan warung kopi, tiga sahabat memutuskan membangun produk yang membuat kerja tim terasa lebih manusiawi.&lt;/p&gt;
+      &lt;div class=&quot;tags&quot;&gt;&lt;span class=&quot;tag&quot;&gt;#awal-mula&lt;/span&gt;&lt;span class=&quot;tag&quot;&gt;#garasi&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;article class=&quot;item right&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M9 3h6&quot;/&gt;&lt;path d=&quot;M10 3v5.2L4.8 16.5A3 3 0 0 0 7.4 21h9.2a3 3 0 0 0 2.6-4.5L14 8.2V3&quot;/&gt;&lt;path d=&quot;M7 15h10&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;08 SEP 2021&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Prototipe Pertama&lt;/h3&gt;
+      &lt;p&gt;Ratusan sketsa dan 14 kali revisi akhirnya menghasilkan prototipe yang berani kami tunjukkan ke pengguna pertama.&lt;/p&gt;
+      &lt;div class=&quot;metric&quot;&gt;&lt;b&gt;50&lt;/b&gt;&lt;span&gt;penguji beta pertama&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;!-- ============ 2022 ============ --&gt;
+  &lt;div class=&quot;year&quot; data-reveal&gt;&lt;span&gt;2022&lt;/span&gt;&lt;/div&gt;
+
+  &lt;article class=&quot;item left&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z&quot;/&gt;&lt;path d=&quot;M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z&quot;/&gt;&lt;path d=&quot;M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0&quot;/&gt;&lt;path d=&quot;M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;02 FEB 2022&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Peluncuran Publik&lt;/h3&gt;
+      &lt;p&gt;Versi 1.0 resmi dirilis. Tanpa iklan berbayar — hanya komunitas, dari mulut ke mulut.&lt;/p&gt;
+      &lt;div class=&quot;tags&quot;&gt;&lt;span class=&quot;tag&quot;&gt;#launch&lt;/span&gt;&lt;span class=&quot;tag&quot;&gt;#v1.0&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;article class=&quot;item right&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2&quot;/&gt;&lt;circle cx=&quot;9&quot; cy=&quot;7&quot; r=&quot;4&quot;/&gt;&lt;path d=&quot;M23 21v-2a4 4 0 0 0-3-3.87&quot;/&gt;&lt;path d=&quot;M16 3.13a4 4 0 0 1 0 7.75&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;20 NOV 2022&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;10.000 Pengguna&lt;/h3&gt;
+      &lt;p&gt;Komunitas tumbuh 10x lipat dalam setahun. Server sempat menangis, tim sempat begadang — semuanya terbayar.&lt;/p&gt;
+      &lt;div class=&quot;metric&quot;&gt;&lt;b&gt;10K&lt;/b&gt;&lt;span&gt;pengguna aktif&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;!-- ============ 2023 ============ --&gt;
+  &lt;div class=&quot;year&quot; data-reveal&gt;&lt;span&gt;2023&lt;/span&gt;&lt;/div&gt;
+
+  &lt;article class=&quot;item left&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M23 6l-9.5 9.5-5-5L1 18&quot;/&gt;&lt;path d=&quot;M17 6h6v6&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;15 MAR 2023&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Pendanaan Seri A&lt;/h3&gt;
+      &lt;p&gt;Kepercayaan investor datang bersama tanggung jawab baru: tumbuh cepat tanpa kehilangan jati diri.&lt;/p&gt;
+      &lt;div class=&quot;metric&quot;&gt;&lt;b&gt;$5M&lt;/b&gt;&lt;span&gt;pendanaan seri A&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;article class=&quot;item right&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;30 JUN 2023&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Tim Bertumbuh&lt;/h3&gt;
+      &lt;p&gt;Dari 3 menjadi 25 orang hebat dari 8 kota. Budaya kerja tetap sama: hangat, transparan, dan sedikit lucu.&lt;/p&gt;
+      &lt;div class=&quot;tags&quot;&gt;&lt;span class=&quot;tag&quot;&gt;#team&lt;/span&gt;&lt;span class=&quot;tag&quot;&gt;#remote-first&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;!-- ============ 2024 ============ --&gt;
+  &lt;div class=&quot;year&quot; data-reveal&gt;&lt;span&gt;2024&lt;/span&gt;&lt;/div&gt;
+
+  &lt;article class=&quot;item left&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;10&quot;/&gt;&lt;path d=&quot;M2 12h20&quot;/&gt;&lt;path d=&quot;M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;09 APR 2024&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Ekspansi Global&lt;/h3&gt;
+      &lt;p&gt;Produk kami mulai berbicara 12 bahasa. Dari Jakarta, untuk dunia.&lt;/p&gt;
+      &lt;div class=&quot;metric&quot;&gt;&lt;b&gt;12&lt;/b&gt;&lt;span&gt;negara terjangkau&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;article class=&quot;item right&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M7 3h10v6a5 5 0 0 1-10 0V3z&quot;/&gt;&lt;path d=&quot;M7 5H4a3 3 0 0 0 3 5&quot;/&gt;&lt;path d=&quot;M17 5h3a3 3 0 0 1-3 5&quot;/&gt;&lt;path d=&quot;M12 14v4&quot;/&gt;&lt;path d=&quot;M8 21h8&quot;/&gt;&lt;path d=&quot;M12 18c-2 0-4 1-4 3&quot;/&gt;&lt;path d=&quot;M12 18c2 0 4 1 4 3&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;18 OKT 2024&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;100.000 Pengguna&lt;/h3&gt;
+      &lt;p&gt;Enam digit! Terima kasih untuk setiap feedback, bug report, dan bintang lima yang kalian kirim.&lt;/p&gt;
+      &lt;div class=&quot;metric&quot;&gt;&lt;b&gt;100K&lt;/b&gt;&lt;span&gt;pengguna di seluruh dunia&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+  &lt;!-- ============ 2025 ============ --&gt;
+  &lt;div class=&quot;year&quot; data-reveal&gt;&lt;span&gt;2025&lt;/span&gt;&lt;/div&gt;
+
+  &lt;article class=&quot;item left&quot; data-reveal&gt;
+    &lt;span class=&quot;node&quot;&gt;&lt;span class=&quot;node-core&quot;&gt;&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;connector&quot;&gt;&lt;/span&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;card-head&quot;&gt;
+        &lt;span class=&quot;icon&quot;&gt;&lt;svg width=&quot;22&quot; height=&quot;22&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z&quot;/&gt;&lt;path d=&quot;M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7L19 15z&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+        &lt;span class=&quot;date&quot;&gt;05 JAN 2025&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;h3&gt;Era Baru: Desain Kaca&lt;/h3&gt;
+      &lt;p&gt;Identitas visual lahir kembali dengan glassmorphism — jernih, ringan, dan memantulkan semangat kami.&lt;/p&gt;
+      &lt;div class=&quot;tags&quot;&gt;&lt;span class=&quot;tag&quot;&gt;#redesign&lt;/span&gt;&lt;span class=&quot;tag&quot;&gt;#glassmorphism&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/article&gt;
+
+&lt;/main&gt;
+
+&lt;script src=&quot;/timeline-story.js?v=20261125-date-status&quot;&gt;&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;"></iframe>
+
+<script src="/timeline-shell.js"></script>
+</body>
+</html>

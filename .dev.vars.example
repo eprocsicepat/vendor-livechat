@@ -1,1 +1,13 @@
+# Salin menjadi .dev.vars untuk development lokal. JANGAN commit .dev.vars.
+# Nilai production disimpan sebagai Secret di Cloudflare (wrangler secret put ...).
 SETUP_SECRET="replace-this-with-a-long-random-secret"
+TOPIC_PASSWORD_KEY="replace-with-a-long-random-key"
+VAPID_PUBLIC_KEY=""
+VAPID_PRIVATE_KEY=""
+VAPID_SUBJECT="mailto:admin@example.com"
+# Opsional: Google Drive untuk lampiran PDF auction (bila kosong, PDF disimpan di D1).
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
+# Opsional: reCAPTCHA untuk login/registrasi.
+RECAPTCHA_SITE_KEY=""
+RECAPTCHA_SECRET_KEY=""

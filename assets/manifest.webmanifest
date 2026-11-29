@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Discussion Portal SiCepat",
+  "short_name": "Discussion Portal",
+  "lang": "id",
+  "scope": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffafa",
+  "theme_color": "#fffafa",
+  "icons": [
+    {"src": "/media/sicepat-favicon.png", "sizes": "64x64", "type": "image/png"},
+    {"src": "/media/discussion-portal-icon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ]
+}

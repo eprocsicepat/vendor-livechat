@@ -1,11 +1,15 @@
 {
-  "name": "vdp-livechat",
-  "version": "1.0.0",
+  "name": "vendor-livechat",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
+  "description": "Portal E-Procurement SiCepat — React UI + Cloudflare Worker (D1, Durable Objects, Static Assets).",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "build:ui": "npm --prefix ui run build",
+    "sync:assets": "node scripts/sync-build.cjs",
+    "release": "npm run build:ui && npm run sync:assets && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply vdp-livechat-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply vdp-livechat-db --remote"
   },

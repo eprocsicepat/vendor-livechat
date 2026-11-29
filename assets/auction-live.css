@@ -1,0 +1,339 @@
+[hidden] { display: none !important; }
+html { color-scheme: dark; }
+#app { max-width: 1370px; }
+#app h1 { font-size: clamp(1.4rem, 3vw, 2rem); }
+#app h2, dialog h2 { font-size: 1.05rem; }
+#title { font-size: clamp(1.25rem, 3vw, 1.65rem) !important; }
+#spec { white-space: pre-wrap; }
+#spec, #title, .tbl td { overflow-wrap: anywhere; }
+#feedback:not(:empty), #form-error { padding: 10px 14px; border-radius: 10px; background: var(--ink-800); }
+#feedback:empty { display: none; }
+.error, #form-error { color: #ffb5ba; }
+#actions p, #deadline, .help { color: #afbdd0; font-size: .85rem; }
+.offer-requirements {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--red);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink-750) 84%, transparent);
+}
+.offer-requirements h3 { margin: 0; font-size: 1rem; }
+.offer-requirements > p { margin: 6px 0 14px; color: #afbdd0; font-size: .84rem; }
+.offer-requirements-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.offer-requirements-grid section { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: rgba(0,0,0,.12); }
+.offer-requirements-grid h4 { margin: 0 0 8px; color: var(--text); font-size: .88rem; }
+.offer-requirements-grid ol { margin: 0; padding-left: 21px; color: #d1d9e6; font-size: .82rem; line-height: 1.55; }
+.offer-requirements-grid li { padding-left: 2px; }
+.offer-requirements-grid li + li { margin-top: 4px; }
+#operation form { align-items: flex-end; }
+#form-dialog { width: min(560px, 95vw); max-height: 88dvh; border: 1px solid var(--line); border-radius: 16px; color: var(--text); background: var(--ink-800); padding: 22px; }
+#form-dialog::backdrop { background: #070910b8; }
+.vendor-options { max-height: 170px; overflow: auto; display: grid; gap: 8px; }
+.vendor-options label { display: flex; gap: 8px; align-items: center; }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+#deadline, .tbl td.num { font-variant-numeric: tabular-nums; }
+#amount { max-width: 420px; }
+.drive-setup h2 { margin: 0 0 5px; font-size: 1rem; }
+.drive-setup p { margin: 0; }
+.drive-setup code { display: block; margin-top: 7px; color: var(--cyan); font-size: .75rem; overflow-wrap: anywhere; }
+#picker { white-space: normal; }
+#participants .card-h { justify-content: space-between; gap: 8px; }
+#report-spec { white-space: pre-wrap; }
+#app .two:has(#participants[hidden]) { grid-template-columns: 1fr; }
+/* Jendela Hujan glass treatment, exclusive to Custom 2's cards embed. */
+@media screen {
+  html.cards-only {
+    --rain-glass: rgba(255,255,255,.15);
+    --rain-stroke: rgba(255,255,255,.2);
+    --rain-shadow: rgba(0,0,0,.6);
+  }
+  html.cards-only #app .card {
+    background: var(--rain-glass);
+    border: 1px solid var(--rain-stroke);
+    border-radius: 28px;
+    -webkit-backdrop-filter: blur(9px) saturate(150%);
+    backdrop-filter: blur(9px) saturate(150%);
+    box-shadow: 0 24px 60px -20px var(--rain-shadow), inset 0 1px 0 rgba(255,255,255,.45);
+  }
+  html.cards-only #app .card-h {
+    background: transparent;
+    border-bottom-color: var(--rain-stroke);
+  }
+  html.cards-only #app :is(.card-b,.tbl-wrap,.tbl,.tbl th,.tbl td) {
+    background: transparent;
+    border-color: var(--rain-stroke);
+  }
+  html.cards-only #app :is(.btn,.inp) {
+    background: rgba(255,255,255,.12);
+    border-color: var(--rain-stroke);
+    border-radius: 20px;
+  }
+  html.cards-only .rain-settings { margin-top: 12px; }
+  html.cards-only .rain-settings summary { cursor: pointer; padding: 16px 20px; font-weight: 700; list-style: none; }
+  html.cards-only .rain-settings summary::-webkit-details-marker { display: none; }
+  html.cards-only .rain-settings label { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin: 18px 0; }
+  html.cards-only .rain-settings input[type="range"] {
+    grid-column: 1 / -1; width: 100%; height: 6px; padding: 0; border: 0; border-radius: 99px;
+    -webkit-appearance: none; appearance: none;
+    background: transparent;
+  }
+  html.cards-only .rain-settings input[type="range"]::-webkit-slider-runnable-track {
+    height: 6px; border-radius: 99px;
+    background: linear-gradient(to right, rgba(255,255,255,.85) 0%, rgba(255,255,255,.85) var(--range-progress,60%), rgba(255,255,255,.25) var(--range-progress,60%), rgba(255,255,255,.25) 100%);
+  }
+  html.cards-only .rain-settings input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: white; border: 0; box-shadow: none; cursor: pointer; }
+  html.cards-only .rain-settings input[type="range"]:hover::-webkit-slider-thumb { box-shadow: none; }
+  html.cards-only .rain-settings input[type="range"]::-moz-range-track { height: 6px; border-radius: 99px; background: rgba(255,255,255,.25); }
+  html.cards-only .rain-settings input[type="range"]::-moz-range-progress { height: 6px; border-radius: 99px; background: rgba(255,255,255,.85); }
+  html.cards-only .rain-settings input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: white; border: 0; box-shadow: none; cursor: pointer; }
+  html.cards-only .rain-themes { display: flex; flex-wrap: wrap; gap: 8px; }
+  html.cards-only .rain-themes button { color: inherit; font: inherit; padding: 10px 16px; border-radius: 99px; border: 1px solid var(--rain-stroke); background: var(--rain-glass); cursor: pointer; }
+  html.cards-only .rain-themes button[aria-pressed="true"] { background: rgba(255,255,255,.4); }
+  html.cards-only #app .btn:hover { background: rgba(255,255,255,.22); }
+  html.cards-only #app select option { background: #182130; color: #eef5fc; }
+}
+@media print {
+  * { color: #141620 !important; background: transparent !important; box-shadow: none !important; text-shadow: none !important; }
+  body { overflow: visible; }
+  .bg, .grain, .topbar, #app > .row, #feedback, #auctions, #operation, #edit-vendors, #print, #sent-all, dialog { display: none !important; }
+  main, .wrap { padding: 0; }
+  .card { overflow: visible; }
+  .card, .tbl td, .tbl th { border-color: #ccc; }
+  .tbl-wrap { overflow: visible; }
+  .tbl tr { break-inside: avoid; }
+  .two { display: block; }
+  #participants { margin-top: 16px; }
+  #report-actions, body.final-report #detail > :not(#report):not(#print-letterhead):not(#print-meta):not(#print-ppn-note) { display: none !important; }
+}
+
+#operation #bid-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:16px; align-items:end; }
+#bid-form .field, #bid-document { min-width:0; width:100%; }
+#bid-form #amount { max-width:none; }
+#bid-document::file-selector-button { border:1px solid var(--rain-stroke); background:#40424a; color:white; border-radius:12px; padding:7px 12px; margin-right:8px; cursor:pointer; }
+@media(max-width:700px) {
+  #operation #bid-form, .offer-requirements-grid { grid-template-columns:minmax(0,1fr); }
+  .offer-requirements { padding: 14px; }
+}
+
+/* Center the auction workspace to match the focused Custom 2 layout. */
+html.cards-only #app.wrap {
+  width: 100%;
+  max-width: 1060px;
+  margin-inline: auto;
+  padding: 0 20px;
+}
+@media screen and (max-width: 600px) {
+  html.cards-only #app.wrap { padding-inline: 12px; }
+}
+
+@page {
+  size: A4 portrait; margin: 14mm 16mm 18mm;
+  @bottom-left { content: "SiCepat Auction · Dokumen internal"; font: 7.5pt Arial, sans-serif; color: #6b7076; }
+  @bottom-right { content: "Halaman " counter(page) " dari " counter(pages); font: 7.5pt Arial, sans-serif; color: #6b7076; }
+}
+@media print {
+  html, body { width: auto !important; min-height: 0 !important; color: #17191d !important; background: #fff !important; font: 10pt/1.45 Arial, sans-serif !important; }
+  body { overflow: visible !important; }
+  .bg, .grain, .topbar, .rain-settings, #app > .row, #feedback, #drive-setup, #auctions, #operation, #edit-vendors,
+  #print, #sent-all, #new, #report-actions, dialog { display: none !important; }
+  main, .wrap, html.cards-only #app.wrap { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  #detail { display: block !important; }
+  #print-letterhead { display: block !important; margin: 0 0 8mm !important; padding: 0 0 4mm !important; border-bottom: 1px solid #b9bec5 !important; }
+  #print-letterhead img { display: block; width: 100%; height: 25mm; object-fit: contain; object-position: left center; }
+  .print-heading-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10mm; margin-top: 3mm; }
+  .print-heading-row strong { color: #17191d !important; font-size: 15pt; }
+  #print-created-at { color: #50545a !important; font-size: 8.5pt; white-space: nowrap; }
+  #detail > section, #detail > .two { margin: 0 0 7mm !important; }
+  #detail .card { overflow: visible !important; color: #17191d !important; background: #fff !important; border: 1px solid #bfc4ca !important; border-radius: 3mm !important; box-shadow: none !important; break-inside: auto; }
+  #detail .card::before { display: none !important; }
+  #detail .card-b, #detail .card-h { padding: 3mm 4mm !important; color: #17191d !important; background: #fff !important; border-color: #d5d9de !important; }
+  #detail h2, #detail p, #detail span, #detail b, #detail strong, #detail .help, #detail .vcode, #detail .auction-deadline { color: #17191d !important; }
+  #detail #title { margin: 2mm 0 !important; font-size: 17pt !important; }
+  #detail #spec, #detail #report-spec { white-space: pre-wrap !important; }
+  #detail .two { display: block !important; }
+  #detail .two > section { margin-bottom: 6mm !important; }
+  #detail #participants { display: block !important; }
+  #detail .tbl-wrap { overflow: visible !important; }
+  #detail .tbl { width: 100%; border-collapse: collapse; }
+  #detail .tbl th, #detail .tbl td { padding: 2mm 2.5mm !important; color: #17191d !important; background: #fff !important; border: 1px solid #c8cdd3 !important; font-size: 8.5pt !important; text-align: left; }
+  #detail .tbl th { background: #eef1f4 !important; font-weight: 700; }
+  #detail .tbl tr { break-inside: avoid; }
+  #detail .chip { color: #17191d !important; background: #fff !important; border-color: #9da4ac !important; animation: none !important; }
+  #live-countdown { color: #b30f1e !important; border-color: #b30f1e !important; text-shadow: none !important; box-shadow: none !important; background: #fff !important; }
+  a { color: #17191d !important; text-decoration: none !important; }
+  body.final-report #detail > :not(#report):not(#print-letterhead):not(#print-meta):not(#print-ppn-note) { display: none !important; }
+  body.final-report #detail > #report { display: block !important; }
+
+  /* Blok metadata dokumen */
+  #print-meta { display: grid !important; grid-template-columns: repeat(3, 1fr); border: 1px solid #bfc4ca; border-radius: 3mm; margin: 0 0 7mm !important; overflow: hidden; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #print-meta > div { padding: 2.5mm 3.5mm; border-top: 1px solid #e2e5e9; border-left: 1px solid #e2e5e9; }
+  #print-meta > div:nth-child(-n+3) { border-top: 0; }
+  #print-meta > div:nth-child(3n+1) { border-left: 0; }
+  #print-meta span { display: block; color: #6b7076 !important; font-size: 7pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  #print-meta b { display: block; margin-top: .8mm; color: #17191d !important; font-size: 9.5pt; }
+  #print-ppn-note { display: block !important; margin: -4mm 0 7mm !important; color: #50545a !important; font-size: 8pt; }
+
+  /* Penomoran bagian */
+  #detail { counter-reset: printsec; }
+  #detail .card-h h2::before { counter-increment: printsec; content: counter(printsec) ". "; }
+
+  /* Tabel: zebra, header berulang, kolom angka rata kanan */
+  #detail .tbl thead { display: table-header-group; }
+  #detail .tbl tbody tr:nth-child(even) td { background: #f5f6f8 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #bids .tbl th:nth-child(1), #bids .tbl td:nth-child(1),
+  #report-results .tbl th:nth-child(1), #report-results .tbl td:nth-child(1) { text-align: center; width: 14mm; }
+  #bids .tbl th:nth-child(3), #bids .tbl td:nth-child(3),
+  #bids .tbl th:nth-child(4), #bids .tbl td:nth-child(4),
+  #bids .tbl th:nth-child(5), #bids .tbl td:nth-child(5),
+  #report-results .tbl th:nth-child(3), #report-results .tbl td:nth-child(3),
+  #report-results .tbl th:nth-child(4), #report-results .tbl td:nth-child(4) { text-align: right; }
+  #bids .tbl td:nth-child(3), #bids .tbl td:nth-child(4), #bids .tbl td:nth-child(5), #report-results .tbl td:nth-child(3) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* Tabel peringkat ringkas: satu baris per sel, hanya nama vendor yang boleh wrap */
+  #bids .tbl th, #bids .tbl td { font-size: 8pt !important; padding: 1.5mm 2mm !important; }
+  #bids .tbl td { white-space: nowrap; }
+  #bids[data-staff="1"] .tbl td:nth-child(2) { white-space: normal; }
+  #bids .tbl th:nth-last-child(2), #bids .tbl td:nth-last-child(2) { text-align: center; }
+
+  /* Sorot pemenang (peringkat 1) */
+  #bids .tbl tbody tr:first-child td, #report-results .tbl tbody tr:first-child td { background: #eef1f4 !important; font-weight: 700; border-top: 1.5px solid #17191d; border-bottom: 1.5px solid #17191d; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+  /* Kartu laporan akhir tidak terpotong antar halaman */
+  #detail #report { break-inside: avoid; }
+
+  /* Ringkasan cetak: laporan akhir (bagian 3) dihilangkan, datanya sudah diwakili bagian 1 + metadata */
+  body.auction-print:not(.final-report) #detail #report { display: none !important; }
+
+  /* Jejak audit vendor */
+  #vendor-audit { padding: 3mm 4mm !important; border-top: 1px solid #d5d9de !important; }
+  #vendor-audit .audit-heading { margin: 0 0 2mm !important; color: #17191d !important; font-size: 8.5pt; }
+  #vendor-audit .tbl td { font-size: 7.5pt !important; }
+}
+
+#vendor-audit { padding: 12px 16px; border-top: 1px solid rgba(255,255,255,.08); }
+#vendor-audit .audit-heading { margin: 0 0 8px; font-size: .8rem; opacity: .85; }
+
+
+/* Keep the Procurement and War Room titles centered independently of actions. */
+html.cards-only #app > .row:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+html.cards-only #page-title {
+  grid-column: 2;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  text-align: center;
+}
+html.cards-only #new {
+  grid-column: 3;
+  justify-self: end;
+}
+@media screen and (max-width: 560px) {
+  html.cards-only #app > .row:first-child {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  html.cards-only #page-title {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    width: 100%;
+  }
+  html.cards-only #new {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+}
+
+/* Make auction forms a roomy workspace with their own scrolling content. */
+#form-dialog {
+  width: min(1120px, calc(100vw - 36px));
+  height: min(900px, calc(100dvh - 36px));
+  max-width: none;
+  max-height: none;
+  padding: 20px 22px;
+}
+#auction-form {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#form-fields {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 8px 10px 2px;
+}
+#form-dialog > #auction-form > .row { flex: 0 0 auto; }
+#form-dialog > #auction-form > .row:first-child {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+#form-dialog > #auction-form > .row:last-child {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.vendor-picker-tools {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-block: 4px 10px;
+}
+.vendor-select-all {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.vendor-selection-count { margin: 0 0 8px; color: var(--muted); font-size: .82rem; }
+.vendor-options { max-height: min(42dvh, 440px); }
+.vendor-options label[hidden] { display: none !important; }
+.deadline-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media screen and (max-width: 700px) {
+  #form-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+    border-radius: 0;
+  }
+  #form-dialog::backdrop { background: #070910; }
+  .vendor-picker-tools { grid-template-columns: minmax(0, 1fr); }
+  .vendor-select-all { min-height: 40px; }
+  .deadline-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Status filter pills on the auction list (mirrors the project page filter) */
+.list-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.list-filters button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 99px; border: 1px solid rgba(148, 163, 184, .35); background: rgba(12, 14, 24, .6); color: #c7d2e1; font: 600 .82rem/1.2 inherit; cursor: pointer; transition: background .2s, border-color .2s, color .2s; }
+.list-filters button:hover { border-color: rgba(255, 66, 78, .55); color: #fff; }
+.list-filters button[aria-pressed='true'] { background: linear-gradient(135deg, #ff4857, #b30f1e); border-color: #ff4857; color: #fff; box-shadow: 0 0 12px rgba(255, 45, 59, .35); }
+.list-filters .count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; padding: 1px 5px; border-radius: 99px; background: rgba(255, 255, 255, .14); font: 700 .7rem/1.2 var(--mono); }
+.list-filters button[aria-pressed='true'] .count { background: rgba(0, 0, 0, .28); }
+
+/* Mobile: tabel peringkat penawaran menjadi kartu per penawaran agar tidak terpotong */
+@media screen and (max-width: 700px) {
+  #bids .tbl-wrap { overflow: visible; }
+  #bids .tbl { border-collapse: separate; border-spacing: 0; }
+  #bids .tbl thead { display: none; }
+  #bids .tbl tbody, #bids .tbl tr, #bids .tbl td { display: block; }
+  #bids .tbl tr { border: 1px solid rgba(255,255,255,.14); border-radius: 14px; background: rgba(255,255,255,.05); padding: 10px 12px; margin: 0 0 10px; }
+  #bids .tbl tbody tr:first-child { border-color: rgba(255,72,87,.55); }
+  #bids .tbl td { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 3px 0; border: 0 !important; background: transparent !important; text-align: right; font-size: .82rem; white-space: normal; }
+  #bids .tbl td::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; opacity: .65; text-align: left; }
+  #bids .tbl td[data-label="Peringkat"] { font-size: 1rem; font-weight: 800; }
+  #bids .tbl td[data-label="Peringkat"]::before { font-size: .7rem; font-weight: 600; }
+  #bids .tbl td[data-label="Vendor"] { font-weight: 700; }
+}
+

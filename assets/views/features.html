@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id" data-theme="light" data-content-restricted>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fffafa">
+<script src="/conversation-layout.js"></script>
+<title>Vendor Discussion Portal — Live Chat</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/media/sicepat-favicon.png">
+<link rel="apple-touch-icon" href="/media/sicepat-favicon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+
+
+
+
+<link rel="stylesheet" href="/views/portal.css"></head>
+<body>
+<div class="portal-header">
+<header class="topbar">
+  <div class="top-inner" id="topbar">
+    <a id="portal-brand" class="brand portal-brand" href="#/" data-action="homepage">
+      <span class="portal-brand-logo">
+        <img class="portal-logo-light" src="/media/sicepat-header-light.png" alt="SiCepat Ekspres" width="428" height="134">
+        <img class="portal-logo-dark" src="/media/sicepat-header-dark.png" alt="SiCepat Ekspres" width="428" height="134">
+      </span>
+      <span>Discussion Portal<small>LIVE CHAT · PROCUREMENT</small></span>
+    </a>
+    <div class="portal-online" id="portal-online" aria-live="polite"><i aria-hidden="true"></i><span id="portal-online-count">0 Online</span></div>
+    <div class="crystal-header-actions">
+      <button id="crystal-header-login" class="portal-menu-toggle" type="button" data-action="login" hidden>Masuk Portal</button>
+      <button id="crystal-header-theme" class="portal-menu-toggle" type="button" data-action="theme" aria-label="Mode gelap" title="Mode gelap">☾</button>
+    </div>
+    <button id="portal-menu-toggle" class="portal-menu-toggle" type="button" aria-label="Buka menu" aria-controls="portal-menu" aria-expanded="false" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+  </div>
+</header>
+<section class="portal-announcement" id="portal-announcement" aria-labelledby="portal-announcement-title" data-paused="true">
+  <div class="portal-announcement-inner">
+    <h2 id="portal-announcement-title">Pengumuman</h2>
+    <div class="announcement-viewport" role="group" aria-label="Teks pengumuman">
+      <div class="announcement-track">
+        <span id="portal-announcement-text">Selamat datang di Vendor Discussion Portal SiCepat Ekspres.</span>
+        <span id="portal-announcement-copy" aria-hidden="true"></span>
+      </div>
+    </div>
+    <button id="portal-announcement-motion" class="btn btn-ghost btn-small" type="button" aria-label="Putar teks pengumuman" hidden>Putar</button>
+  </div>
+</section>
+</div>
+<aside id="portal-sidebar" class="crystal-sidebar" aria-label="Menu portal">
+  <div class="sidebar-heading">
+    <a class="crystal-sidebar-brand" id="sidebar-brand" href="#/" data-action="homepage" aria-label="SiCepat Ekspres, beranda">
+      <span class="portal-brand-logo">
+        <img class="portal-logo-light" src="/media/sicepat-header-light.png" alt="SiCepat Ekspres" width="428" height="134">
+        <img class="portal-logo-dark" src="/media/sicepat-header-dark.png" alt="SiCepat Ekspres" width="428" height="134">
+      </span>
+    </a>
+  </div>
+  <div id="sidebar-menu-slot"></div>
+</aside>
+<dialog id="portal-menu" class="portal-menu" aria-labelledby="portal-menu-title">
+  <div class="portal-menu-panel">
+    <div class="portal-menu-heading">
+      <h2 id="portal-menu-title">Menu</h2>
+      <button id="portal-menu-close" class="portal-menu-toggle" type="button" aria-label="Tutup menu" autofocus>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="portal-menu-content"></div>
+  </div>
+</dialog>
+<dialog id="announcement-editor" class="modal announcement-editor" aria-labelledby="announcement-editor-title">
+  <h2 id="announcement-editor-title">Edit Pengumuman</h2>
+  <p>Pengumuman tampil di bagian atas portal untuk semua pengunjung.</p>
+  <form data-form="edit-announcement">
+    <div class="field">
+      <label for="announcement-input">Teks pengumuman</label>
+      <input class="input" id="announcement-input" name="text" type="text" aria-describedby="announcement-hint" required maxlength="1000" autofocus>
+      <small id="announcement-hint">Satu baris, maksimal 1.000 karakter.</small>
+    </div>
+    <div id="announcement-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn btn-ghost" type="button" data-action="close-announcement">Batal</button>
+      <button class="btn btn-primary" type="submit">Simpan Pengumuman</button>
+    </div>
+  </form>
+</dialog>
+<section id="stage-settings" class="card" hidden></section><main class="container" id="app"><div class="empty">Memuat aplikasi…</div></main>
+<footer class="portal-footer" id="portal-footer"></footer>
+<div id="support-root"></div>
+<div id="modal-root"></div><div class="toast-stack" id="toast-stack"></div>
+<input id="sanitize-picker" type="file" class="hidden">
+<p id="print-protection">Konten portal tidak tersedia untuk dicetak dengan akses ini.</p>
+<script src="/portal-notifications.js" defer></script>
+<script src="/app.js" defer></script><script src="/views/navigation.js" defer></script>
+</body>
+</html>
+
+

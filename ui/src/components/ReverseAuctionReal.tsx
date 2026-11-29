@@ -1,0 +1,618 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ReverseAuctionPage from './ReverseAuctionPage';
+import { getVendorAliasForAuction } from '../data/auctions';
+import type {
+  AuctionBid,
+  AuctionDetailsPayload,
+  AuctionDiscussionMessage,
+  AuctionHistoryItem,
+  AuctionStatus,
+  AuctionVendorItem,
+  MasterAddress,
+  MasterItem,
+  PageRoute,
+  ProcurementMember,
+  ReverseAuction,
+  SimulationRole,
+  VendorContact,
+} from '../types/chat';
+
+type Person = { id: string; name: string; role: 'vendor' | 'procurement' | 'admin' };
+
+interface ReverseAuctionRealProps {
+  person: Person;
+  vendors: VendorContact[];
+  procurementMembers: ProcurementMember[];
+  onNavigate: (page: PageRoute) => void;
+  onSignOut?: () => void;
+}
+
+type AuctionRow = {
+  id: string;
+  reference: string;
+  title: string;
+  specification: string;
+  status: 'draft' | 'live' | 'paused' | 'closed' | 'cancelled';
+  deadline: number;
+  paused_remaining_ms: number | null;
+  rfq_version: number;
+  close_method: 'hard' | 'auto';
+  extension_window: number;
+  extension_seconds: number;
+  extension_limit: number;
+  created_at: number;
+};
+
+type BidRow = { vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
+type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
+type EventRow = { id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
+type QuestionRow = { id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
+type RoomDetail = { auction: AuctionRow; bids: BidRow[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
+
+const STATUS_TO_UI: Record<AuctionRow['status'], AuctionStatus> = {
+  draft: 'Draf',
+  live: 'Live',
+  paused: 'Paused',
+  closed: 'Ditutup',
+  cancelled: 'Dibatalkan',
+};
+const STATUS_FROM_UI: Record<AuctionStatus, AuctionRow['status']> = {
+  Draf: 'draft',
+  Live: 'live',
+  Paused: 'paused',
+  Ditutup: 'closed',
+  Dibatalkan: 'cancelled',
+};
+const STATUS_LABEL: Record<string, string> = {
+  draft: 'Draf',
+  live: 'Live',
+  paused: 'Dijeda',
+  closed: 'Ditutup',
+  cancelled: 'Dibatalkan',
+};
+
+const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+const RA_DATA_MARKER = '\n%%RA-DATA%%';
+const DEFAULT_ADDRESS = 'Kantor PT SiCepat Ekspres Indonesia, Menara 2 BTN, Lantai 12, Jl. H. R. Rasuna Said No.1 Kel. Guntur, Kec. Setiabudi, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12980';
+
+// Spesifikasi lelang baru menyimpan data barang & alamat sebagai footer JSON tersembunyi.
+function parseAuctionSpec(specification: string): {
+  spec: string;
+  qty: string;
+  address: string;
+  specItems?: { code: string; name: string; qty: number; uom: string }[];
+  specNotes?: string;
+} {
+  const idx = specification.indexOf(RA_DATA_MARKER);
+  if (idx === -1) return { spec: specification, qty: 'Sesuai spesifikasi', address: DEFAULT_ADDRESS };
+  const spec = specification.slice(0, idx).trim();
+  try {
+    const data = JSON.parse(specification.slice(idx + RA_DATA_MARKER.length)) as {
+      items?: { code: string; name: string; qty: number; uom: string }[];
+      addr?: { code: string; name: string; detail: string };
+      notes?: string;
+    };
+    const items = Array.isArray(data.items) ? data.items : [];
+    const total = items.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
+    const qty = items.length === 1
+      ? `${items[0].qty} ${items[0].uom}`
+      : items.length > 1
+        ? `${items.length} barang · ${total} unit`
+        : 'Sesuai spesifikasi';
+    const address = data.addr?.detail ? `${data.addr.name} — ${data.addr.detail}` : DEFAULT_ADDRESS;
+    let notes = typeof data.notes === 'string' ? data.notes : '';
+    if (!notes) {
+      const noteIdx = spec.indexOf('Catatan tambahan:');
+      if (noteIdx !== -1) notes = spec.slice(noteIdx + 'Catatan tambahan:'.length).trim();
+    }
+    return { spec, qty, address, specItems: items.length ? items : undefined, specNotes: notes || undefined };
+  } catch {
+    return { spec, qty: 'Sesuai spesifikasi', address: DEFAULT_ADDRESS };
+  }
+}
+
+function wibParts(ms: number) {
+  const d = new Date(ms + 7 * 3600 * 1000);
+  return {
+    day: d.getUTCDate(),
+    month: MONTHS_ID[d.getUTCMonth()],
+    year: d.getUTCFullYear(),
+    hh: String(d.getUTCHours()).padStart(2, '0'),
+    mm: String(d.getUTCMinutes()).padStart(2, '0'),
+  };
+}
+
+function formatDateTimeWIB(ms: number): string {
+  const p = wibParts(ms);
+  return `${p.day} ${p.month} ${p.year}, ${p.hh}.${p.mm} WIB`;
+}
+
+function formatClockWIB(ms: number): string {
+  const p = wibParts(ms);
+  return `${p.hh}.${p.mm} WIB`;
+}
+
+function rupiah(amount: number): string {
+  return 'Rp ' + amount.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+}
+
+function splitVendorName(full: string): { company: string; name: string } {
+  const idx = full.lastIndexOf(' - ');
+  if (idx < 0) return { company: full, name: full };
+  return { company: full.slice(0, idx), name: full.slice(idx + 3) };
+}
+
+function deadlineLabel(row: AuctionRow): string {
+  if (row.status === 'closed') return 'Selesai · Batas waktu tercapai';
+  if (row.status === 'cancelled') return 'Dibatalkan · Oleh Procurement';
+  return `Batas: ${formatDateTimeWIB(row.deadline)}`;
+}
+
+function secondsLeft(row: AuctionRow, serverTime: number): number {
+  if (row.status === 'live') return Math.max(0, Math.ceil((row.deadline - serverTime) / 1000));
+  if (row.status === 'paused') return Math.max(0, Math.floor((row.paused_remaining_ms ?? 0) / 1000));
+  return 0;
+}
+
+function ruleLabel(row: AuctionRow): string {
+  if (row.close_method === 'auto') {
+    return `Perpanjangan otomatis ${row.extension_seconds} detik bila penawaran masuk ${row.extension_window} detik terakhir (maks. ${row.extension_limit}x)`;
+  }
+  return 'Reverse Auction ditutup saat batas penawaran tercapai';
+}
+
+function describeEvent(e: EventRow): string {
+  let detail: Record<string, unknown> = {};
+  try {
+    detail = JSON.parse(e.detail || '{}');
+  } catch {
+    detail = {};
+  }
+  switch (e.type) {
+    case 'created':
+      return 'Reverse Auction dibuat';
+    case 'lifecycle': {
+      const from = STATUS_LABEL[String(detail.from)] ?? String(detail.from ?? '');
+      const to = STATUS_LABEL[String(detail.to)] ?? String(detail.to ?? '');
+      return `Status diubah dari ${from} menjadi ${to}`;
+    }
+    case 'bid': {
+      const amount = typeof detail.amount === 'number' ? rupiah(detail.amount) : '';
+      return `Penawaran ${amount}${e.filename ? ` · ${e.filename}` : ''}`;
+    }
+    case 'ack':
+      return 'Konfirmasi penerimaan RFQ';
+    case 'vendor_added':
+      return `Vendor ditambahkan · ${String(detail.vendorName ?? '')}`;
+    case 'vendor_removed':
+      return `Vendor dikeluarkan · ${String(detail.vendorName ?? '')}`;
+    case 'revision':
+      return `Revisi RFQ${detail.version ? ` v${detail.version}` : ''}${detail.reason ? ` · ${detail.reason}` : ''}`;
+    case 'question':
+      return `Pertanyaan vendor · ${String(detail.question ?? '')}`;
+    case 'answer':
+      return `Jawaban procurement · ${String(detail.answer ?? '')}`;
+    default:
+      return e.type;
+  }
+}
+
+async function apiJson<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error((data as { error?: string } | null)?.error || 'Permintaan gagal.');
+  return data as T;
+}
+
+export default function ReverseAuctionReal({
+  person,
+  vendors,
+  procurementMembers,
+  onNavigate,
+  onSignOut,
+}: ReverseAuctionRealProps) {
+  const isVendor = person.role === 'vendor';
+  const simulationRole: SimulationRole = isVendor ? 'vendor' : 'procurement';
+  const { company } = splitVendorName(person.name);
+
+  const [rows, setRows] = useState<AuctionRow[]>([]);
+  const [serverTime, setServerTime] = useState(() => Date.now());
+  const [detail, setDetail] = useState<RoomDetail | null>(null);
+  const [questions, setQuestions] = useState<QuestionRow[]>([]);
+  const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
+  const [errorToast, setErrorToast] = useState<string | null>(null);
+  const [initialRef, setInitialRef] = useState<string | null>(null);
+  const [masterItems, setMasterItems] = useState<MasterItem[]>([]);
+  const [masterAddresses, setMasterAddresses] = useState<MasterAddress[]>([]);
+  const [invitableVendors, setInvitableVendors] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    if (isVendor) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [items, addrs, vendorList] = await Promise.all([
+          apiJson<{ records: MasterItem[] }>('/api/catalog/barang'),
+          apiJson<{ records: MasterAddress[] }>('/api/catalog/alamat'),
+          apiJson<{ vendors: { id: string; name: string }[] }>('/api/auctions/vendors'),
+        ]);
+        if (!cancelled) {
+          setMasterItems(items.records);
+          setMasterAddresses(addrs.records);
+          setInvitableVendors(vendorList.vendors);
+        }
+      } catch {
+        // Katalog master bersifat opsional; form akan menampilkan petunjuk bila kosong.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isVendor]);
+
+  const initialUuidRef = useRef<string | null>(new URLSearchParams(location.search).get('selected'));
+  const revisionRef = useRef<string | null>(null);
+  const selectedUuidRef = useRef<string | null>(null);
+  const errorTimerRef = useRef<number | undefined>(undefined);
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+
+  selectedUuidRef.current = selectedUuid;
+
+  const showError = useCallback((msg: string) => {
+    if (errorTimerRef.current !== undefined) window.clearTimeout(errorTimerRef.current);
+    setErrorToast(msg);
+    errorTimerRef.current = window.setTimeout(() => setErrorToast(null), 3200);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      const uuid = selectedUuidRef.current;
+      if (uuid) {
+        params.set('selected', uuid);
+        if (revisionRef.current) params.set('revision', revisionRef.current);
+      }
+      const query = params.toString();
+      const data = await apiJson<{ auctions: AuctionRow[]; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
+        '/api/auctions' + (query ? '?' + query : '')
+      );
+      setRows(data.auctions);
+      setServerTime(data.serverTime);
+      if (initialUuidRef.current) {
+        const match = data.auctions.find((a) => a.id === initialUuidRef.current);
+        if (match) {
+          setInitialRef(match.reference);
+          initialUuidRef.current = null;
+        }
+      }
+      if (data.selectedDetail && !data.selectedDetail.unchanged) {
+        revisionRef.current = data.selectedDetail.revision;
+        setDetail(data.selectedDetail);
+        try {
+          const ops = await apiJson<{ questions: QuestionRow[] }>(`/api/auctions/${data.selectedDetail.auction.id}/operations`);
+          setQuestions(ops.questions);
+        } catch {
+          setQuestions([]);
+        }
+      }
+    } catch (e) {
+      showError((e as Error).message);
+    }
+  }, [showError]);
+
+  refreshRef.current = refresh;
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refreshRef.current(), 8000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    revisionRef.current = null;
+    setDetail(null);
+    setQuestions([]);
+    void refreshRef.current();
+  }, [selectedUuid]);
+
+  useEffect(() => () => {
+    if (errorTimerRef.current !== undefined) window.clearTimeout(errorTimerRef.current);
+  }, []);
+
+  const refToUuid = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const row of rows) map[row.reference] = row.id;
+    return map;
+  }, [rows]);
+
+  const auctions = useMemo<ReverseAuction[]>(
+    () =>
+      rows.map((row) => ({
+        id: row.reference,
+        rfq: `RFQ v${row.rfq_version}`,
+        title: row.title,
+        status: STATUS_TO_UI[row.status],
+        secondsLeft: secondsLeft(row, serverTime),
+        deadline: deadlineLabel(row),
+        rule: ruleLabel(row),
+        ...parseAuctionSpec(row.specification),
+        bids: [],
+        history: [],
+        // Vendor hanya menerima lelang yang diikutinya dari server; tandai agar filter "Di Ikuti" benar.
+        vendors: isVendor ? [{ name: person.name, status: 'RFQ Dikonfirmasi' as const }] : [],
+        discussions: [],
+      })),
+    [rows, serverTime, isVendor, person.name]
+  );
+
+  const selectedAuctionDetails = useMemo<AuctionDetailsPayload | undefined>(() => {
+    if (!detail || detail.auction.id !== selectedUuid) return undefined;
+    const fileByVendor: Record<string, string> = {};
+    for (const e of detail.events) {
+      if (e.type === 'bid' && e.filename && e.actor_name) fileByVendor[e.actor_name] = e.filename;
+    }
+    const bidVendorIds = new Set(detail.bids.map((b) => b.vendor_id));
+    const bids: AuctionBid[] = detail.bids.map((b) => {
+      const ppn = Math.round(b.amount * 0.11 * 100) / 100;
+      return {
+        rank: b.rank,
+        vendor: b.vendor_name,
+        excl: rupiah(b.amount),
+        exclNumeric: b.amount,
+        ppn: rupiah(ppn),
+        incl: rupiah(Math.round((b.amount + ppn) * 100) / 100),
+        count: b.bid_count,
+        time: formatDateTimeWIB(b.created_at),
+        file: fileByVendor[b.vendor_name] ?? 'Penawaran_Vendor.pdf',
+      };
+    });
+    const vendors: AuctionVendorItem[] = detail.assignments.map((a) => ({
+      name: a.vendor_name,
+      status: bidVendorIds.has(a.vendor_id)
+        ? 'Sudah Bid'
+        : a.acknowledged_at
+          ? 'RFQ Dikonfirmasi'
+          : 'Menunggu konfirmasi',
+      confirmedAt: a.acknowledged_at ? formatDateTimeWIB(a.acknowledged_at) : undefined,
+    }));
+    const history: AuctionHistoryItem[] = detail.events
+      .slice()
+      .reverse()
+      .map((e) => ({
+        time: formatDateTimeWIB(e.created_at),
+        text: describeEvent(e),
+        actor: e.actor_name ?? 'Sistem',
+        highlight: e.type === 'bid',
+      }));
+    const discussions: AuctionDiscussionMessage[] = [];
+    const sortedQuestions = questions.slice().sort((a, b) => a.created_at - b.created_at);
+    for (const q of sortedQuestions) {
+      const assignment = detail.assignments.find((a) => a.vendor_name === q.vendor_name);
+      const vendorKey = isVendor ? person.id : assignment?.vendor_id ?? q.vendor_name;
+      const parts = splitVendorName(q.vendor_name);
+      discussions.push({
+        id: q.id,
+        senderRole: 'vendor',
+        alias: getVendorAliasForAuction(detail.auction.reference, vendorKey),
+        vendorCompany: parts.company,
+        vendorName: parts.name,
+        text: q.question,
+        time: formatClockWIB(q.created_at),
+      });
+      if (q.answer && q.answered_at) {
+        discussions.push({
+          id: `${q.id}-answer`,
+          senderRole: 'procurement',
+          alias: 'PR',
+          procurementPic: 'Tim Procurement',
+          text: q.answer,
+          time: formatClockWIB(q.answered_at),
+        });
+      }
+    }
+    return { bids, history, vendors, discussions, bidDocIdsByVendor: {}, vendorDocIdsByName: {} };
+  }, [detail, questions, selectedUuid, isVendor, person.id]);
+
+  const handleSelectedAuctionChange = useCallback(
+    (referenceId: string | null) => {
+      setSelectedUuid(referenceId ? refToUuid[referenceId] ?? null : null);
+    },
+    [refToUuid]
+  );
+
+  const requireUuid = (auction: ReverseAuction): string => {
+    const uuid = refToUuid[auction.id];
+    if (!uuid) throw new Error('Lelang tidak ditemukan. Muat ulang halaman.');
+    return uuid;
+  };
+
+  const handleUpdateAuctions = useCallback((updater: (prev: ReverseAuction[]) => ReverseAuction[]) => {
+    setRows((prev) => {
+      const mapped = prev.map((row) => ({
+        id: row.reference,
+        rfq: `RFQ v${row.rfq_version}`,
+        title: row.title,
+        status: STATUS_TO_UI[row.status],
+        secondsLeft: secondsLeft(row, serverTime),
+        deadline: deadlineLabel(row),
+        rule: ruleLabel(row),
+        ...parseAuctionSpec(row.specification),
+        bids: [],
+        history: [],
+        vendors: [],
+        discussions: [],
+      }));
+      const next = updater(mapped);
+      const byRef = new Map(next.map((a) => [a.id, a]));
+      return prev.map((row) => {
+        const updated = byRef.get(row.reference);
+        if (!updated) return row;
+        return {
+          ...row,
+          title: updated.title,
+          specification: updated.spec,
+          status: STATUS_FROM_UI[updated.status],
+        };
+      });
+    });
+  }, [serverTime]);
+
+  const handleCreateAuction = async (created: ReverseAuction) => {
+    const opts = created.createOptions;
+    let vendorIds: string[];
+    let currency = 'IDR';
+    let deadline = Date.now() + 6 * 3600 * 1000;
+    let closeMethod: 'hard' | 'auto' = 'hard';
+    let extensionWindow = 120;
+    let extensionSeconds = 120;
+    let extensionLimit = 3;
+    if (opts) {
+      if (!opts.vendorIds.length) throw new Error('Pilih minimal satu vendor yang diundang.');
+      vendorIds = opts.vendorIds;
+      currency = opts.currency;
+      deadline = opts.deadline;
+      closeMethod = opts.closeMethod;
+      extensionWindow = opts.extensionWindow;
+      extensionSeconds = opts.extensionSeconds;
+      extensionLimit = opts.extensionLimit;
+    } else {
+      const { vendors: available } = await apiJson<{ vendors: { id: string; name: string }[] }>('/api/auctions/vendors');
+      const wanted = created.vendors.map((v) => v.name.toLowerCase());
+      vendorIds = available.filter((v) => wanted.includes(v.name.toLowerCase())).map((v) => v.id);
+      if (!vendorIds.length) vendorIds = available.map((v) => v.id);
+    }
+    if (!vendorIds.length) throw new Error('Belum ada vendor aktif untuk diundang.');
+    const result = await apiJson<{ id: string }>('/api/auctions', {
+      title: created.title,
+      specification: created.spec,
+      currency,
+      deadline,
+      vendorIds,
+      closeMethod,
+      extensionWindow,
+      extensionSeconds,
+      extensionLimit,
+    });
+    if (created.status === 'Live') {
+      await apiJson(`/api/auctions/${result.id}/status`, { status: 'live' });
+    }
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
+  const handleChangeAuctionStatus = async (auction: ReverseAuction, newStatus: AuctionStatus) => {
+    if (isVendor) {
+      // Penutupan otomatis ditangani server; vendor tidak boleh mengubah status.
+      await refreshRef.current();
+      return;
+    }
+    const uuid = requireUuid(auction);
+    await apiJson(`/api/auctions/${uuid}/status`, { status: STATUS_FROM_UI[newStatus] });
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
+  const handleSubmitAuctionBid = async (auction: ReverseAuction, numericAmount: number, _fileName: string, file?: File) => {
+    const uuid = requireUuid(auction);
+    const rfqVersion = detail?.auction.id === uuid ? detail.auction.rfq_version : rows.find((r) => r.id === uuid)?.rfq_version;
+    if (!rfqVersion) throw new Error('Versi RFQ belum termuat. Coba lagi.');
+    try {
+      await apiJson(`/api/auctions/${uuid}/ack`, { rfqVersion });
+    } catch {
+      // Sudah dikonfirmasi sebelumnya atau lelang berakhir; lanjutkan ke bid.
+    }
+    const requestId = crypto.randomUUID();
+    if (file) {
+      const form = new FormData();
+      form.set('amount', String(numericAmount));
+      form.set('rfqVersion', String(rfqVersion));
+      form.set('requestId', requestId);
+      form.set('document', file, file.name);
+      const response = await fetch(`/api/auctions/${uuid}/bid`, { method: 'POST', body: form });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error((data as { error?: string } | null)?.error || 'Gagal mengirim penawaran.');
+    } else {
+      await apiJson(`/api/auctions/${uuid}/bid`, {
+        amount: numericAmount,
+        rfqVersion,
+        requestId,
+      });
+    }
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
+  const handleSendAuctionDiscussion = async (auction: ReverseAuction, msg: AuctionDiscussionMessage) => {
+    const uuid = requireUuid(auction);
+    if (msg.senderRole === 'vendor') {
+      await apiJson(`/api/auctions/${uuid}/questions`, { question: msg.text });
+    } else {
+      const ops = await apiJson<{ questions: QuestionRow[] }>(`/api/auctions/${uuid}/operations`);
+      const pending = ops.questions
+        .filter((q) => !q.answered_at)
+        .sort((a, b) => a.created_at - b.created_at)[0];
+      if (!pending) throw new Error('Belum ada pertanyaan vendor yang menunggu jawaban.');
+      await apiJson(`/api/auctions/${uuid}/answer`, { questionId: pending.id, answer: msg.text });
+    }
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
+  const handleAddInvitedVendor = async (auction: ReverseAuction, vendorName: string) => {
+    const uuid = requireUuid(auction);
+    const { vendors: available } = await apiJson<{ vendors: { id: string; name: string }[] }>('/api/auctions/vendors');
+    const match = available.find((v) => v.name.toLowerCase() === vendorName.toLowerCase());
+    if (!match) throw new Error('Vendor tidak ditemukan di daftar vendor aktif.');
+    await apiJson(`/api/auctions/${uuid}/vendors`, { add: [match.id], remove: [] });
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
+  const handleRemoveInvitedVendor = async (auction: ReverseAuction, vendorName: string) => {
+    const uuid = requireUuid(auction);
+    const assignment = detail?.assignments.find((a) => a.vendor_name === vendorName);
+    if (!assignment) throw new Error('Vendor tidak ditemukan di daftar undangan.');
+    await apiJson(`/api/auctions/${uuid}/vendors`, { add: [], remove: [assignment.vendor_id] });
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
+  return (
+    <>
+      <ReverseAuctionPage
+        userName={person.name}
+        userRoleLabel={isVendor ? company : person.role === 'admin' ? 'Super Admin' : 'Procurement'}
+        simulationRole={simulationRole}
+        activeVendorId={isVendor ? person.id : vendors[0]?.id ?? ''}
+        activeProcurementId={isVendor ? procurementMembers[0]?.id ?? '' : person.id}
+        vendors={vendors}
+        procurementMembers={procurementMembers}
+        masterItems={masterItems}
+        masterAddresses={masterAddresses}
+        invitableVendors={invitableVendors}
+        auctions={auctions}
+        selectedAuctionDetails={selectedAuctionDetails}
+        onSelectedAuctionChange={handleSelectedAuctionChange}
+        onUpdateAuctions={handleUpdateAuctions}
+        onCreateAuction={handleCreateAuction}
+        onChangeAuctionStatus={handleChangeAuctionStatus}
+        onSubmitAuctionBid={handleSubmitAuctionBid}
+        onSendAuctionDiscussion={handleSendAuctionDiscussion}
+        onAddInvitedVendor={handleAddInvitedVendor}
+        onRemoveInvitedVendor={handleRemoveInvitedVendor}
+        initialAuctionIdToOpen={initialRef}
+        onConsumeInitialAuctionId={() => setInitialRef(null)}
+        onNavigate={onNavigate}
+        onSignOut={onSignOut}
+      />
+      {errorToast && (
+        <div className="fixed bottom-5 left-5 bg-rose-700 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg z-[60] no-print">
+          {errorToast}
+        </div>
+      )}
+    </>
+  );
+}

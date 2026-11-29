@@ -1,0 +1,678 @@
+import {availableLinks,portalLinks} from '../portalLinks';
+import { useEffect, useState } from 'react';
+import type {
+  PageRoute,
+  ProcurementMember,
+  SimulationRole,
+  VendorContact,
+} from '../types/chat';
+
+export interface AppSidebarProps {
+  portalRole?:string;
+  activePage: PageRoute;
+  userName: string;
+  userAvatarUrl?: string;
+  userRoleLabel: string;
+  simulationRole: SimulationRole;
+  activeVendorId: string;
+  activeProcurementId: string;
+  vendors: VendorContact[];
+  procurementMembers: ProcurementMember[];
+  onNavigate: (page: PageRoute) => void;
+  onSignOut?: () => void;
+}
+
+type SettingDetailId = 'profile' | 'account' | 'privacy' | 'notif' | 'shortcuts' | 'help';
+
+interface SettingsMenuItem {
+  id: SettingDetailId | 'chat';
+  icon: string;
+  title: string;
+  subtitle: string;
+  action: () => void;
+}
+
+const PAGE_LABELS: Partial<Record<PageRoute, string>> = {
+  dashboard: 'Dashboard',
+  vendor: 'Vendor',
+  barang: 'Barang',
+  alamat: 'Alamat',
+  'reverse-auction': 'Reverse Auction',
+  'live-chat': 'Live Chat',
+  workspace: 'Topik',
+};
+
+export default function AppSidebar({
+  portalRole,
+  activePage,
+  userName,
+  userAvatarUrl,
+  userRoleLabel,
+  simulationRole,
+  activeVendorId,
+  activeProcurementId,
+  vendors,
+  procurementMembers,
+  onNavigate,
+  onSignOut,
+}: AppSidebarProps) {
+  const [sidebarMini, setSidebarMini] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [isMobileRail, setIsMobileRail] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 992 : false
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsQuery, setSettingsQuery] = useState('');
+  const [activeSettingTab, setActiveSettingTab] = useState<SettingDetailId | null>(null);
+
+  // Interactive settings preferences
+  const [readReceipts, setReadReceipts] = useState(true);
+  const [onlineVisible, setOnlineVisible] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [desktopNotif, setDesktopNotif] = useState(true);
+
+  useEffect(() => {
+    const syncRail = () => {
+      const narrow = window.innerWidth <= 992;
+      setIsMobileRail(narrow);
+      if (!narrow) {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('resize', syncRail);
+    syncRail();
+    return () => window.removeEventListener('resize', syncRail);
+  }, []);
+
+  useEffect(() => {
+    if (!settingsOpen && !mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (activeSettingTab) {
+          setActiveSettingTab(null);
+        } else if (settingsOpen) {
+          setSettingsOpen(false);
+        } else if (mobileOpen) {
+          setMobileOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, mobileOpen, activeSettingTab]);
+
+  const initials =
+    userName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join('') || 'NP';
+
+  const collapsed = isMobileRail ? false : sidebarMini;
+  const isVendor = portalRole === 'vendor' || (!portalRole && simulationRole === 'vendor');
+
+
+  const handleToggleSidebar = () => {
+    if (isMobileRail) {
+      setMobileOpen((prev) => !prev);
+      if (mobileOpen) {
+        setSettingsOpen(false);
+        setActiveSettingTab(null);
+      }
+    } else {
+      setSidebarMini((prev) => !prev);
+    }
+  };
+
+  const settingsItems: SettingsMenuItem[] = [
+    {
+      id: 'profile',
+      icon: 'bi-person-circle',
+      title: 'Profil',
+      subtitle: 'Nama, foto profil, nama pengguna',
+      action: () => setActiveSettingTab('profile'),
+    },
+    {
+      id: 'account',
+      icon: 'bi-key',
+      title: 'Akun',
+      subtitle: 'Notifikasi keamanan, info akun',
+      action: () => setActiveSettingTab('account'),
+    },
+    {
+      id: 'privacy',
+      icon: 'bi-lock',
+      title: 'Privasi',
+      subtitle: 'Status daring, tanda dibaca',
+      action: () => setActiveSettingTab('privacy'),
+    },
+    {
+      id: 'chat',
+      icon: 'bi-chat-left-text',
+      title: 'Live Chat',
+      subtitle: 'Buka ruang obrolan Procurement',
+      action: () => {
+        setSettingsOpen(false);
+        setActiveSettingTab(null);
+        setMobileOpen(false);
+        onNavigate('live-chat');
+      },
+    },
+    {
+      id: 'notif',
+      icon: 'bi-bell',
+      title: 'Notifikasi',
+      subtitle: 'Pesan, lelang, suara',
+      action: () => setActiveSettingTab('notif'),
+    },
+    {
+      id: 'shortcuts',
+      icon: 'bi-keyboard',
+      title: 'Pintasan keyboard',
+      subtitle: 'Tindakan cepat',
+      action: () => setActiveSettingTab('shortcuts'),
+    },
+    {
+      id: 'help',
+      icon: 'bi-question-circle',
+      title: 'Bantuan dan masukan',
+      subtitle: 'Pusat Bantuan, hubungi kami, Kebijakan Privasi',
+      action: () => setActiveSettingTab('help'),
+    },
+  ];
+
+  const filteredSettings = settingsItems.filter(
+    (item) =>
+      (!isVendor || item.id !== 'notif') &&
+      (item.title.toLowerCase().includes(settingsQuery.toLowerCase()) ||
+        item.subtitle.toLowerCase().includes(settingsQuery.toLowerCase()))
+  );
+
+  const activeSettingMeta = settingsItems.find((item) => item.id === activeSettingTab);
+
+  return (
+    <>
+      {/* Mobile / Tablet Top Header Bar (<= 992px) */}
+      {isMobileRail && (
+        <header className="h-[52px] shrink-0 w-full bg-[#343a40] text-white border-b border-white/10 px-3 flex items-center justify-between gap-3 z-20 no-print">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setActiveSettingTab(null);
+                setMobileOpen(true);
+              }}
+              aria-label="Buka menu navigasi"
+              className="w-10 h-10 -ml-1 flex items-center justify-center rounded-lg bg-transparent border-0 text-[#c2c7d0] hover:text-white hover:bg-white/10 text-[1.3rem] cursor-pointer shrink-0"
+            >
+              <i className="bi bi-list" />
+            </button>
+            <img
+              src="/assets/aistudio/sicepat-logo_7999c04c.png"
+              alt="SiCepat Ekspres"
+              className="h-7 w-auto object-contain shrink-0"
+            />
+            <span className="text-white/30 text-sm shrink-0" aria-hidden="true">
+              /
+            </span>
+            <span className="text-[0.875rem] font-semibold text-white truncate">
+              {PAGE_LABELS[activePage] || portalLinks.find(([key])=>key===activePage)?.[1] || 'Portal'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            title="Profil & Pengaturan"
+            aria-label="Buka profil dan pengaturan"
+            onClick={() => {
+              setMobileOpen(true);
+              setActiveSettingTab(null);
+              setSettingsOpen(true);
+            }}
+            className="flex items-center gap-2 bg-transparent border-0 p-1 rounded-full hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <span className="w-8 h-8 rounded-full bg-[#f8d7da] text-[#b02a37] flex items-center justify-center font-semibold text-xs overflow-hidden">
+              {userAvatarUrl ? (
+                <img
+                  src={userAvatarUrl}
+                  alt={userName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover rounded-full"
+                />
+              ) : (
+                initials
+              )}
+            </span>
+          </button>
+        </header>
+      )}
+
+      {isMobileRail && mobileOpen && (
+        <div
+          onClick={() => {
+            setSettingsOpen(false);
+            setActiveSettingTab(null);
+            setMobileOpen(false);
+          }}
+          className="fixed inset-0 bg-black/45 z-30 no-print"
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        className={`fixed top-0 bottom-0 left-0 bg-[#343a40] text-[#c2c7d0] flex flex-col z-40 transition-all duration-200 ease-in-out no-print ${
+          isMobileRail
+            ? `w-[260px] ${
+                mobileOpen
+                  ? 'translate-x-0 shadow-[0_0_24px_rgba(0,0,0,0.4)]'
+                  : '-translate-x-full pointer-events-none'
+              }`
+            : collapsed
+            ? 'w-[60px]'
+            : 'w-[250px]'
+        }`}
+      >
+        <div className="h-[57px] flex-none flex items-center gap-2 px-3 border-b border-white/10 text-white text-[1.1rem] font-light">
+          {!collapsed && (
+            <img
+              src="/assets/aistudio/sicepat-logo_7999c04c.png"
+              alt="SiCepat Ekspres"
+              className="w-[160px] max-h-[45px] object-contain"
+            />
+          )}
+          <button
+            type="button"
+            onClick={handleToggleSidebar}
+            aria-label={isMobileRail ? 'Tutup menu' : collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            className={`bg-transparent border-0 text-[#c2c7d0] hover:text-white text-[1.25rem] px-2 py-1 cursor-pointer ${
+              collapsed ? 'mx-auto' : 'ml-auto'
+            }`}
+          >
+            <i className={`bi ${isMobileRail ? 'bi-x-lg text-[1rem]' : 'bi-list'}`} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto min-h-0 flex flex-col">
+          {!collapsed && (
+            <p className="px-4 pt-3 pb-1 m-0 text-[0.75rem] tracking-[1px] uppercase text-[#8b929a]">
+              Menu
+            </p>
+          )}
+
+          <ul className="list-none my-1 px-2">
+            <li>
+              <button
+                type="button"
+                title="Dashboard"
+                aria-current={activePage === 'dashboard' ? 'page' : undefined}
+                onClick={() => {
+                  setMobileOpen(false);
+                  onNavigate('dashboard');
+                }}
+                className={`w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
+                  collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
+                } ${
+                  activePage === 'dashboard'
+                    ? 'bg-[#d01f3c] text-white'
+                    : 'bg-transparent text-[#c2c7d0] hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <i className="bi bi-speedometer2 text-[1rem]" />
+                {!collapsed && <span>Dashboard</span>}
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                title="Reverse Auction"
+                aria-current={activePage === 'reverse-auction' ? 'page' : undefined}
+                onClick={() => {
+                  setMobileOpen(false);
+                  onNavigate('reverse-auction');
+                }}
+                className={`w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
+                  collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
+                } ${
+                  activePage === 'reverse-auction'
+                    ? 'bg-[#d01f3c] text-white'
+                    : 'bg-transparent text-[#c2c7d0] hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <i className="bi bi-lightning-charge-fill text-[1rem]" />
+                {!collapsed && <span>Reverse Auction</span>}
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                title="Live Chat"
+                aria-current={activePage === 'live-chat' ? 'page' : undefined}
+                onClick={() => {
+                  setMobileOpen(false);
+                  onNavigate('live-chat');
+                }}
+                className={`w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
+                  collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
+                } ${
+                  activePage === 'live-chat'
+                    ? 'bg-[#d01f3c] text-white'
+                    : 'bg-transparent text-[#c2c7d0] hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <i className="bi bi-chat-text text-[1rem]" />
+                {!collapsed && <span>Live Chat</span>}
+              </button>
+            </li>
+          </ul>
+
+          <nav aria-label="Fitur portal" className="mx-2 mb-4">
+            {availableLinks(portalRole || (userRoleLabel==='Super Admin'?'admin':simulationRole)).map(([key,label,icon])=>
+              <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} className={'w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
+                <i className={'bi bi-'+icon}/>{!collapsed&&label}
+              </button>)}
+          </nav>
+
+          {simulationRole === 'procurement' && (
+            <nav aria-label="Data Procurement" className="mx-2 mb-4">
+              {([['vendor','Vendor','people'],['barang','Barang','box-seam'],['alamat','Alamat','geo-alt']] as const).map(([key,label,icon])=>(
+                <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} aria-current={activePage===key?'page':undefined}
+                  className={'w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
+                  <i className={'bi bi-'+icon}/>{!collapsed&&label}
+                </button>
+              ))}
+            </nav>
+          )}
+
+        </div>
+
+        <button
+          type="button"
+          title="Buka pengaturan"
+          onClick={() => {
+            setActiveSettingTab(null);
+            setSettingsOpen(true);
+          }}
+          className={`flex items-center gap-2.5 border-0 border-t border-white/10 bg-transparent cursor-pointer text-[#c2c7d0] hover:bg-white/[0.08] text-[0.9rem] text-left w-full shrink-0 ${
+            collapsed ? 'justify-center py-3 px-0 mt-auto' : 'px-4 py-3'
+          }`}
+        >
+          <span className="w-8 h-8 rounded-full shrink-0 bg-[#f8d7da] text-[#b02a37] flex items-center justify-center font-semibold text-[0.8rem] overflow-hidden">
+            {userAvatarUrl ? (
+              <img
+                src={userAvatarUrl}
+                alt={userName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover rounded-full"
+              />
+            ) : (
+              initials
+            )}
+          </span>
+          {!collapsed && (
+            <span className="block min-w-0 flex-1">
+              <span className="block truncate text-white text-[0.875rem] font-semibold">
+                {userName}
+              </span>
+              <span className="block truncate text-[0.72rem] text-[#8b929a]">
+                {simulationRole === 'procurement' ? 'Procurement' : 'Vendor'} · {userRoleLabel}
+              </span>
+            </span>
+          )}
+        </button>
+
+        <div
+          className={`absolute top-0 bottom-0 left-0 bg-[#343a40] text-[#c2c7d0] flex flex-col overflow-y-auto z-50 transition-transform duration-200 ease-in-out ${
+            isMobileRail ? 'w-[260px]' : 'w-[250px]'
+          } ${
+            settingsOpen
+              ? 'translate-x-0 shadow-[4px_0_24px_rgba(0,0,0,0.35)]'
+              : '-translate-x-full pointer-events-none'
+          }`}
+        >
+          <div className="flex items-center gap-3 p-4 text-[1.05rem] font-bold text-white border-b border-white/10 shrink-0">
+            <button
+              type="button"
+              aria-label="Kembali"
+              onClick={() => {
+                if (activeSettingTab) {
+                  setActiveSettingTab(null);
+                } else {
+                  setSettingsOpen(false);
+                }
+              }}
+              className="bg-transparent border-0 text-[#c2c7d0] hover:text-white hover:bg-white/10 text-[1.1rem] p-1.5 rounded-full cursor-pointer"
+            >
+              <i className="bi bi-arrow-left" />
+            </button>
+            <span className="truncate">
+              {activeSettingMeta ? activeSettingMeta.title : userName}
+            </span>
+          </div>
+
+          {activeSettingTab ? (
+            <div className="p-4 space-y-4 text-[0.85rem] flex-1">
+              {activeSettingTab === 'profile' && (
+                <div className="space-y-3">
+                  <div className="w-16 h-16 rounded-full mx-auto bg-[#f8d7da] text-[#b02a37] flex items-center justify-center text-xl font-semibold overflow-hidden">
+                    {userAvatarUrl ? (
+                      <img
+                        src={userAvatarUrl}
+                        alt={userName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover rounded-full"
+                      />
+                    ) : (
+                      initials
+                    )}
+                  </div>
+                  <div className="border-t border-white/10 pt-3 space-y-2">
+                    <div>
+                      <span className="block text-[0.72rem] text-[#8b929a]">Nama Aktif</span>
+                      <span className="text-white font-semibold">{userName}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[0.72rem] text-[#8b929a]">Peran akun</span>
+                      <span className="text-white">
+                        {simulationRole === 'procurement' ? 'Tim Procurement' : 'Mitra Vendor'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[0.72rem] text-[#8b929a]">Jabatan / Perusahaan</span>
+                      <span className="text-white">{userRoleLabel}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeSettingTab === 'account' && (
+                <div className="space-y-3">
+                  <p className="m-0 text-[#c2c7d0] leading-relaxed">
+                    Akun portal terhubung dengan sesi e-Procurement SiCepat Ekspres.
+                  </p>
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1.5">
+                    <span className="block text-xs text-[#8b929a]">Status Autentikasi</span>
+                    <span className="block text-white font-semibold">Aktif · Sesi Portal Terverifikasi</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSettingTab(null);
+                      setSettingsOpen(false);
+                      setMobileOpen(false);
+                      onNavigate('login');
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-[#d01f3c] hover:bg-[#bb1a35] text-white border-0 cursor-pointer text-xs font-semibold"
+                  >
+                    Ganti Akun / Role
+                  </button>
+                </div>
+              )}
+
+              {activeSettingTab === 'privacy' && (
+                <div className="space-y-3">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+                    <span>Tampilkan status daring</span>
+                    <input
+                      type="checkbox"
+                      checked={onlineVisible}
+                      onChange={(e) => setOnlineVisible(e.target.checked)}
+                      className="accent-[#d01f3c] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+                    <span>Laporan dibaca (centang biru)</span>
+                    <input
+                      type="checkbox"
+                      checked={readReceipts}
+                      onChange={(e) => setReadReceipts(e.target.checked)}
+                      className="accent-[#d01f3c] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {activeSettingTab === 'notif' && (
+                <div className="space-y-3">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+                    <span>Suara pesan masuk</span>
+                    <input
+                      type="checkbox"
+                      checked={soundEnabled}
+                      onChange={(e) => setSoundEnabled(e.target.checked)}
+                      className="accent-[#d01f3c] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+                    <span>Notifikasi lelang &amp; RFQ</span>
+                    <input
+                      type="checkbox"
+                      checked={desktopNotif}
+                      onChange={(e) => setDesktopNotif(e.target.checked)}
+                      className="accent-[#d01f3c] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {activeSettingTab === 'shortcuts' && (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between items-center py-1 border-b border-white/10">
+                    <span>Kirim pesan</span>
+                    <kbd className="px-2 py-0.5 rounded bg-white/10 text-white font-mono">Enter</kbd>
+                  </div>
+                  <div className="flex justify-between items-center py-1 border-b border-white/10">
+                    <span>Baris baru pesan</span>
+                    <kbd className="px-2 py-0.5 rounded bg-white/10 text-white font-mono">Shift+Enter</kbd>
+                  </div>
+                  <div className="flex justify-between items-center py-1 border-b border-white/10">
+                    <span>Tutup panel / modal</span>
+                    <kbd className="px-2 py-0.5 rounded bg-white/10 text-white font-mono">Esc</kbd>
+                  </div>
+                </div>
+              )}
+
+              {activeSettingTab === 'help' && (
+                <div className="space-y-3 text-xs leading-relaxed">
+                  <p className="m-0 text-white font-semibold">Pusat Bantuan e-Procurement</p>
+                  <p className="m-0 text-[#c2c7d0]">
+                    Hubungi tim Vendor Ops atau Procurement Support untuk kendala akun, RFQ, dan Reverse Auction.
+                  </p>
+                  <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+                    <span className="block text-[#8b929a]">Email Dukungan</span>
+                    <a href="mailto:procurement@sicepat.com" className="block text-white hover:underline">procurement@sicepat.com</a>
+                    <span className="block text-[#8b929a] pt-1">Telepon Kantor</span>
+                    <span className="block text-white">021 3020 5050</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="px-4 pt-3 pb-2">
+                <div className="flex items-center border border-white/20 rounded-full px-3.5">
+                  <i className="bi bi-search text-[#8b929a] text-[0.9rem]" />
+                  <input
+                    type="search"
+                    value={settingsQuery}
+                    onChange={(e) => setSettingsQuery(e.target.value)}
+                    placeholder="Cari"
+                    aria-label="Cari pengaturan"
+                    className="flex-1 min-w-0 border-0 outline-none bg-transparent py-[0.45rem] px-2.5 text-[0.9rem] text-white placeholder:text-[#8b929a]"
+                  />
+                </div>
+              </div>
+
+              <div className="w-[80px] h-[80px] rounded-full my-5 mx-auto bg-[#f8d7da] text-[#b02a37] flex items-center justify-center text-[2rem] font-semibold shrink-0 overflow-hidden">
+                {userAvatarUrl ? (
+                  <img
+                    src={userAvatarUrl}
+                    alt={userName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                ) : (
+                  initials
+                )}
+              </div>
+
+              <ul className="list-none m-0 pb-4 p-0">
+                {filteredSettings.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={item.action}
+                      className="w-full flex items-center gap-4 px-6 py-[0.6rem] bg-transparent border-0 text-left text-inherit hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      <i className={`bi ${item.icon} text-[1.1rem] text-[#8b929a]`} />
+                      <span className="block min-w-0">
+                        <span className="block text-[0.95rem]">{item.title}</span>
+                        <span className="block text-[0.8rem] text-[#8b929a]">{item.subtitle}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                <li>
+                  <div className="border-t border-white/10 my-2 mx-6" />
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setActiveSettingTab(null);
+                      setMobileOpen(false);
+                      if (onSignOut) {
+                        onSignOut();
+                      } else {
+                        onNavigate('login');
+                      }
+                    }}
+                    className="w-full flex items-center gap-4 px-6 py-[0.6rem] bg-transparent border-0 text-left text-[#ea868f] hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <i className="bi bi-box-arrow-right text-[1.1rem] text-[#ea868f]" />
+                    <span className="block text-[0.95rem]">Keluar</span>
+                  </button>
+                </li>
+              </ul>
+            </>
+          )}
+        </div>
+      </aside>
+
+      {/* Desktop-only left spacer matching sidebar width */}
+      {!isMobileRail && (
+        <div
+          className={`shrink-0 transition-all duration-200 no-print ${
+            sidebarMini ? 'w-[60px]' : 'w-[250px]'
+          }`}
+        />
+      )}
+    </>
+  );
+}
+
+
+
+

@@ -1,0 +1,118 @@
+import {CaptchaContext} from './components/GoogleCaptcha';
+import Catalog from './components/Catalog';
+import FeatureView from './components/FeatureView';
+import ReverseAuctionReal from './components/ReverseAuctionReal';
+import TopikReal from './components/TopikReal';
+import { useEffect, useState } from 'react';
+import DashboardPage from './components/DashboardPage';
+import LiveChatReal from './components/LiveChatReal';
+import LoginPage from './components/LoginPage';
+import PublicHomePage from './components/PublicHomePage';
+import AppSidebar from './components/AppSidebar';
+import {useNativeNotifications} from './nativeNotifications';
+import {setBadgeAccount} from './unread';
+import type {PageRoute, ProcurementMember, VendorContact} from './types/chat';
+
+type Person = {id:string;name:string;role:'vendor'|'procurement'|'admin';online?:number};
+async function api(path:string, data?:unknown) {
+  const response=await fetch('/api/'+path, data===undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+  });
+  const result=await response.json();
+  if(!response.ok) throw Error(result.error || 'Permintaan gagal');
+  return result;
+}
+function readRoute():PageRoute {
+  const value=location.hash.replace(/^#\/?/,'').split(/[/?]/)[0];
+  const mapped:Record<string,string>={auction:'reverse-auction',livechat:'live-chat','change-password':'login'};
+  return (mapped[value] || value || 'home') as PageRoute;
+}
+function isDashboardRoute(page:PageRoute):page is 'login'|'dashboard'|'vendor'|'barang'|'alamat'{
+  return page==='login'||page==='dashboard'||page==='vendor'||page==='barang'||page==='alamat';
+}
+export default function App() {
+  const [people,setPeople]=useState<Person[]>([]);
+  const [person,setPerson]=useState<Person|null>(null);
+  const [restricted,setRestricted]=useState(false);
+  const [captcha,setCaptcha]=useState({captchaSiteKey:'',localChallenge:false});
+  const [ready,setReady]=useState(false);
+  const [error,setError]=useState('');
+  const [page,setPage]=useState<PageRoute>(readRoute());
+  useEffect(()=>{
+    let current=true;
+    api('session').then(session=>{
+      if(!current)return;
+      setCaptcha({captchaSiteKey:session.captchaSiteKey || '',localChallenge:session.localChallenge===true});
+      setPerson(session.user || null);
+      setRestricted(Boolean(session.passwordChangeRequired));
+      setReady(true);
+    }).catch(e=>{if(current)setError(e.message)});
+    return ()=>{current=false};
+  },[]);
+  useEffect(()=>{
+    if(!person || restricted || page!=='live-chat')return;
+    let current=true;
+    api('directory').then(data=>{if(current)setPeople(data.people || [])}).catch(()=>{});
+    return ()=>{current=false};
+  },[person?.id,restricted,page]);
+  useEffect(()=>{setBadgeAccount(person?.id||'')},[person?.id]);
+  const nativePage=['live-chat','workspace','reverse-auction','home','dashboard','vendor','barang','alamat'].includes(page) && !location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
+  useNativeNotifications(nativePage&&!restricted?person?.id:undefined,Boolean(person && person.role!=='vendor'));
+  useEffect(()=>{
+    const update=()=>setPage(readRoute());
+    window.addEventListener('hashchange',update);
+    return ()=>window.removeEventListener('hashchange',update);
+  },[]);
+  useEffect(()=>{
+    if(!person || restricted || page!=='login') return;
+    const topic=/^#\/(?:login|change-password)\/topic\/([\w-]{1,100})\/([\w-]{1,100})$/.exec(location.hash);
+    const destination=topic ? '#/chat/'+topic[1]+'/'+topic[2] : location.hash==='#/login/support' ? '#/live-chat' : '#/dashboard';
+    location.replace(destination);
+  },[person,restricted,page]);
+  const rows=people.map(p=>({...p,initials:p.name.split(' ').map(w=>w[0]).slice(0,2).join(''),avatarUrl:'',email:'',phone:'',colorClass:'bg-[#cff4fc] text-[#087990]' as const,online:Boolean(p.online),muted:false,fav:false}));
+  const vendors:VendorContact[]=rows.filter(p=>p.role==='vendor').map(p=>({...p,company:p.name,baseTime:'',baseUnread:0,basePreview:'',assignedProcurementId:'',defaultMessages:[]}));
+  const procurementMembers:ProcurementMember[]=rows.filter(p=>p.role==='procurement').map(p=>({...p,title:'Procurement',section:'Tim Procurement'}));
+  async function logout(destination:'home'|'login'='home'){
+    try {await api('logout',{});setPerson(null);setPeople([]);setRestricted(false);location.hash=destination==='home'?'/':'/login';setPage(destination);setError('');}catch(e){setError(String(e));}
+  }
+  function navigate(next:PageRoute){
+    if(person && next==='login'){void logout('login');return;}
+    location.hash='/'+next;
+    setPage(next);
+  }
+  const notice=error && <p role="alert" className="p-3 text-red-800">{error}</p>;
+  if(!ready)return <>{notice || <p>Memuat portal…</p>}</>;
+  if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired/></CaptchaContext.Provider></>;
+  if(page==='home')return <>{notice}<PublicHomePage signedIn={Boolean(person)}/></>;
+  if(!person){
+    if(['faq','register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page}/></div>;
+    return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired={false}/></CaptchaContext.Provider></>;
+  }
+  if(new URLSearchParams(location.search).get('view')==='conversation' || /^#\/(?:livechat|live-chat)\/.+/.test(location.hash))return <FeatureView page={page}/>;
+  const roleRestricted=(person.role!=='admin' && ['users','categories','custom-1','custom-2','custom-3','custom-4'].includes(page)) || (person.role==='vendor' && ['announcement','vendor','barang','alamat'].includes(page));
+  const common={userName:person.name,userRoleLabel:person.role==='admin'?'Super Admin':person.role,portalRole:person.role,simulationRole:person.role==='admin'?'procurement' as const:person.role,
+    activeVendorId:person.role==='vendor'?person.id:(vendors[0]?.id||''), activeProcurementId:person.role==='procurement'?person.id:(procurementMembers[0]?.id||''),
+    vendors,procurementMembers,purchaseOrders:[],auctions:[],onNavigate:navigate,onSignOut:logout};
+  const content=()=>{
+  if(roleRestricted)return <div className="min-h-dvh flex flex-col min-[993px]:flex-row"><AppSidebar {...common} activePage={page}/><main className="p-6"><h1>Akses terbatas</h1><a href="#/timeline">Kembali ke Update</a></main></div>;
+  if((page==='vendor'||page==='barang'||page==='alamat')&&person.role!=='vendor')return <Catalog key={page+person.id} kind={page} common={common}/>;
+  if(isDashboardRoute(page))return <>{notice}<DashboardPage {...common}/></>;
+  if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  if(page==='workspace')return <>{notice}<TopikReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  return <div className="min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row"><AppSidebar {...common} activePage={page==='workspace-full'?'workspace':page==='live-chat-full'?'live-chat':page}/><main className="stage-workspace flex-1 min-w-0">{notice}
+    <FeatureView key={person.id+':'+page} page={page}/>
+  </main></div>;
+  };
+  return content();
+}
+
+
+
+
+
+
+
+
+
+

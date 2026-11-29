@@ -1,0 +1,82 @@
+.partner-login {
+  --wine: #bc063c;
+  --ink: #192036;
+  --muted: #4a566f;
+  display: grid;
+  grid-template-columns: minmax(0, 60.65fr) minmax(0, 39.35fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #fff;
+  color: var(--ink);
+  font-family: "Source Sans 3", "Segoe UI", sans-serif;
+  line-height: 1.4;
+  color-scheme: light;
+}
+.login-column { display:flex; flex-direction:column; min-width:0; }
+.partner-header { min-height:66px; display:flex; align-items:center; gap:0; padding:12px clamp(18px,1.6vw,32px); }
+.partner-header img { display:block; width:96px; height:38px; object-fit:contain; }
+.partner-name { border-left:1px solid #e4e8ef; margin-left:26px; padding:5px 0 5px 26px; font-size:15px; font-weight:700; color:#16203a; white-space:nowrap; }
+.stage-trigger { margin-left:auto; color:#59657a; font-size:12px; font-weight:600; background:transparent; border:0; padding:9px; cursor:pointer; }
+.stage-trigger:hover,.stage-help:hover {color:var(--wine);text-decoration:underline}
+.login-center { flex:1; display:grid; place-items:center; padding:22px clamp(16px,4vw,65px) 24px 0; }
+.partner-form { width:min(100%,clamp(342px,26vw,410px)); padding:12px 9px 16px; background:transparent; }
+.welcome { margin:0 0 11px; color:#c60943; font-weight:700; text-transform:uppercase; letter-spacing:.21em; font-size:10px; }
+.partner-form h1 { font-weight:700; letter-spacing:-.035em; font-size:clamp(23px,1.9vw,30px); line-height:1.12; margin:0 0 6px; }
+.login-intro,.signup-link {font-size:12px;color:var(--muted)}
+.login-intro { margin:0 0 15px; }
+.login-field { display:grid; gap:4px; font-size:12px; font-weight:650; }
+.login-field input,.login-field select,.login-dialog input,.login-verification input:not([type=checkbox]) {
+  box-sizing:border-box; width:100%; min-width:0; font:inherit; font-weight:400; font-size:14px; background:#eaf1fc;
+  border:1px solid #a9b6cb; border-radius:8px; padding:8px 11px; color:#192036; min-height:38px;
+}
+.login-form {display:grid;gap:11px}
+.partner-login button,.partner-login a {touch-action:manipulation}
+.partner-login :is(button,a,input,select):focus-visible{outline:3px solid #386fbd;outline-offset:2px}
+.login-verification {width:fit-content;max-width:100%;border:1px solid #ccd0d7;border-radius:4px;background:#fafafa;box-shadow:0 1px 4px #17213a12;padding:14px;}
+.login-verification-trigger {display:flex; align-items:center;gap:10px;min-height:44px;cursor:pointer;font-size:14px;color:#273046;}
+.login-verification input[type=checkbox]{appearance:auto;accent-color:var(--wine);width:21px;height:21px;flex:none}
+.login-verification label,.login-verification small {font-size:12px}
+.login-primary,.login-secondary {display:flex; align-items:center; justify-content:center; width:100%; border-radius:8px; padding:8px 14px; min-height:36px; font-size:13px; line-height:1.25; font-weight:700; cursor:pointer; text-align:center; text-decoration:none;}
+.login-primary {border:1px solid #bd063c;background:linear-gradient(110deg,#d7144b,#b50338);color:white;box-shadow:0 3px 9px #bb073522;}
+.login-secondary {border:1px solid #aab8cc;color:var(--ink);background:white;}
+.login-primary:hover{background:#aa0035}.login-secondary:hover{background:#f5f7fc}
+.partner-login button:disabled{opacity:.6;cursor:default}
+.signup-link {margin:14px 0 8px;text-align:center}
+.signup-link a{color:var(--wine);font-weight:600}.signup-link a:hover{text-decoration:underline}
+.partner-art {position:relative;overflow:hidden;background:#fbe6e9}
+.partner-art img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:50% 50%;}
+.login-error{color:#a20e33;font-size:13px;margin:.4rem 0}
+.login-dialog {position:fixed;inset:0;margin:auto;padding:24px;max-height:90dvh;overflow:auto;width:min(400px,calc(100vw - 32px));border:1px solid #dce1e8;border-radius:14px;background:white;color:var(--ink);box-shadow:0 14px 55px #1320392b;}
+.login-dialog::backdrop {background:#19233966}
+.login-dialog h2 {font-size:21px;font-weight:700;margin:0 0 8px}.login-dialog p{font-size:14px}
+.login-dialog form,.login-dialog-actions{display:grid;gap:12px}
+.stage-heading {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.stage-heading h2{margin:0}.stage-heading>button {font-size:25px;width:36px;height:36px;cursor:pointer;}
+.stage-roles{display:flex;gap:5px}.stage-picker legend{font-size:12px;font-weight:650;margin-bottom:5px}
+.stage-roles button{flex:1;padding:8px 2px;border-radius:6px;border:1px solid #d1d7e2;background:white;color:#36415b;font-size:13px;cursor:pointer}
+.stage-roles button[aria-pressed=true]{background:#fff0f4;border-color:#c11749;color:var(--wine);font-weight:700}
+.stage-help{color:var(--muted);font-size:13px;background:transparent;border:0;cursor:pointer;justify-self:center}
+@media(max-height:700px) and (min-width:761px){.partner-header{min-height:58px}.login-center{padding-top:12px;padding-bottom:15px}.partner-form{width:min(100%,342px)}}
+@media(max-width:760px){
+ .partner-login{grid-template-columns:minmax(0,1fr)}
+ .partner-art{display:none}
+ .partner-header{padding:12px 16px;min-height:62px;border-bottom:1px solid #eef0f4}
+ .partner-header img{width:78px}.partner-name{font-size:14px;margin-left:14px;padding-left:14px}
+ .stage-trigger{font-size:12px;padding-inline:4px}
+ .login-center{padding:24px 16px max(32px,env(safe-area-inset-bottom));}
+ .partner-form{width:min(100%,395px);padding:17px 12px 19px}
+ .login-primary,.login-secondary,.stage-trigger,.stage-roles button{min-height:44px}
+ .login-field input,.login-field select,.login-dialog input{font-size:16px;min-height:44px}
+}
+.partner-form > .login-secondary:not(.project-back){margin-top:8px}.login-verification small{color:#67738b}.login-verification-trigger{margin:0}.login-dialog code{overflow-wrap:anywhere}
+@media (min-width:761px) and (max-height:700px) {
+  .partner-form h1{font-size:22px}
+  .partner-form .welcome{font-size:9px}
+  .login-intro,.signup-link{font-size:10.5px}
+  .partner-form .login-field{font-size:11px}
+  .partner-form .login-field input:not([type=hidden]){font-size:12px;min-height:36px}
+  .partner-form .login-primary,.partner-form .login-secondary{min-height:32px;padding-block:6px;font-size:11px}
+  .partner-form .login-verification{padding:12px;width:120px}
+  .partner-form .login-verification:has(:checked){width:min(100%,235px)}
+  .partner-form .login-verification-trigger{line-height:1.2}
+}
