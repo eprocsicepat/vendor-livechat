@@ -2147,13 +2147,15 @@ export default function ReverseAuctionPage({
                           Peringkat Penawaran
                         </h3>
                         <div className="flex flex-wrap gap-2 no-print">
-                          <button
-                            type="button"
-                            onClick={() => setPrintModalOpen(true)}
-                            className="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 border-0 rounded-lg cursor-pointer whitespace-nowrap"
-                          >
-                            Cetak Ringkasan
-                          </button>
+                          {simulationRole !== 'vendor' && (
+                            <button
+                              type="button"
+                              onClick={() => setPrintModalOpen(true)}
+                              className="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 border-0 rounded-lg cursor-pointer whitespace-nowrap"
+                            >
+                              Cetak Ringkasan
+                            </button>
+                          )}
                           {simulationRole === 'procurement' && (
                             <button
                               type="button"

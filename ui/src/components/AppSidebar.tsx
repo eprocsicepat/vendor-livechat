@@ -37,7 +37,7 @@ const PAGE_LABELS: Partial<Record<PageRoute, string>> = {
   vendor: 'Vendor',
   barang: 'Barang',
   alamat: 'Alamat',
-  'reverse-auction': 'Reverse Auction',
+  'reverse-auction': 'Submit Penawaran',
   'live-chat': 'Live Chat',
   workspace: 'Topik',
 };
@@ -358,7 +358,7 @@ export default function AppSidebar({
             <li>
               <button
                 type="button"
-                title="Reverse Auction"
+                title="Submit Penawaran"
                 aria-current={activePage === 'reverse-auction' ? 'page' : undefined}
                 onClick={() => {
                   setMobileOpen(false);
@@ -373,7 +373,7 @@ export default function AppSidebar({
                 }`}
               >
                 <i className="bi bi-lightning-charge-fill text-[1rem]" />
-                {!collapsed && <span>Reverse Auction</span>}
+                {!collapsed && <span>Submit Penawaran</span>}
               </button>
             </li>
             <li>
