@@ -11,6 +11,7 @@ const adminOnly = new Set<string>(['users','categories','custom-1','custom-2','c
 export function availableLinks(role:string){
   return portalLinks.filter(([key])=>{
     if(adminOnly.has(key))return role==='admin';
-    return key!=='announcement'||role!=='vendor';
+    if(role==='vendor' && (key==='announcement' || key==='projects'))return false;
+    return true;
   });
 }
