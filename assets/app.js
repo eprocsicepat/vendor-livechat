@@ -2033,23 +2033,21 @@ function workspaceRows() {
     const titleId=`workspace-title-${esc(t.topic_id)}`;
     const item=topicListItem(t);
     const snippet=t.can_read?String(t.last_message||"").replace(/\s+/g," ").slice(0,240):"";
-    return `<article class="card project-card portal-project-card workspace-topic${t.is_private?" topic-private":""}${t.is_pinned?" topic-pinned":""}">
-      ${canOpen?`<a class="workspace-card-link" target="_blank" rel="noopener noreferrer" href="?view=conversation#/chat/${encodeURIComponent(t.project_id)}/${encodeURIComponent(t.topic_id)}" aria-labelledby="${titleId}"></a>`:""}
-      <div class="portal-card-header">
-        <span class="crystal-project-icon" aria-hidden="true">${actionIcon("workspace")}</span>
-        <div class="row wrap"><span class="pill ${open?"open":"closed"}">${open?"Open":"Closed"}</span>
-          ${t.is_private?'<span class="pill private">Topik Privat</span>':""}
-          ${priorityBadge(item)}${pinBadge(item)}${hiddenBadge(item)}${unreadBadge(item,"topic")}
-        </div>
+    const href=`?view=conversation#/chat/${encodeURIComponent(t.project_id)}/${encodeURIComponent(t.topic_id)}`;
+    const time=t.can_read&&t.last_activity?fmtTime(t.last_activity):"";
+    const preview=snippet||String(t.topic_description||"").replace(/\s+/g," ").slice(0,160);
+    return `<article class="workspace-row${t.is_private?" topic-private":""}${t.is_pinned?" topic-pinned":""}">
+      ${canOpen?`<a class="workspace-row-link" target="_blank" rel="noopener noreferrer" href="${href}" aria-labelledby="${titleId}"></a>`:""}
+      <span class="workspace-row-icon" aria-hidden="true">${actionIcon("workspace")}</span>
+      <div class="workspace-row-main">
+        <div class="workspace-row-title"><h3 id="${titleId}">${esc(t.topic_title)}</h3>${t.is_private?'<span class="pill private">Privat</span>':""}${priorityBadge(item)}${pinBadge(item)}${hiddenBadge(item)}${unreadBadge(item,"topic")}</div>
+        <div class="workspace-row-sub">${preview?`<span class="workspace-row-snippet">${esc(preview)}</span>`:""}<span class="workspace-row-project">${esc(t.project_name)}</span>${t.can_read?`<span class="workspace-row-count">${Number(t.message_count||0)} pesan</span>`:""}</div>
       </div>
-      <div><h3 id="${titleId}">${esc(t.topic_title)}</h3>${t.topic_description?`<p>${esc(t.topic_description)}</p>`:""}</div>
-      ${snippet?`<p class="workspace-snippet">${esc(snippet)}</p>`:""}
-      <div class="project-meta"><span class="project-category">Project: ${esc(t.project_name)}</span>${t.can_read?`<span>${Number(t.message_count||0)} pesan</span>`:""}</div>
-      <div class="portal-card-footer"><span>${t.can_read&&t.last_activity?`Aktivitas ${fmtTime(t.last_activity)}`:""}</span><strong>${canOpen?'Buka topik <span aria-hidden="true">→</span>':"Project ditutup"}</strong></div>
-      ${isProc()?`<div class="row wrap icon-actions">${topicActions(item)}</div>`:""}
+      <div class="workspace-row-side"><span class="pill ${open?"open":"closed"}">${open?"Open":"Closed"}</span>${time?`<span class="workspace-row-time">${time}</span>`:""}<strong class="workspace-row-cta">${canOpen?'Buka topik <span aria-hidden="true">→</span>':"Ditutup"}</strong></div>
+      ${isProc()?`<div class="workspace-row-actions">${topicActions(item)}</div>`:""}
     </article>`;
   }).join("");
-  if(rows)return '<div class="grid crystal-project-grid">' + rows + '</div>';
+  if(rows)return '<div class="workspace-list">' + rows + '</div>';
   const filtered=state.workspaceSearch?.trim()||(state.workspaceStatus&&state.workspaceStatus!=="all");
   return `<div class="card empty" role="status"><strong>${filtered?"Tidak ada topik yang cocok":"Belum ada topik"}</strong>${filtered?"Coba kata kunci atau filter lain.":"Topik baru akan muncul di sini."}</div>`;
 }
