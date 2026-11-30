@@ -64,6 +64,27 @@ const QUICK_EMOJIS = ['👍', '🙏', '✅', '📄', '📦', '😊', '🤝', '�
 const CONTACT_ROW_HEIGHT = 72;
 const OVERSCAN_ROWS = 8;
 
+// Alamat email PIC Procurement — selaras dengan halaman Our Team (klik nama = buka email).
+const PIC_MAILTO: Record<string, string> = {
+  'Kiki Permana': 'mailto:kikipermana@sicepat.com?cc=sishi.surya@sicepat.com,melisa@sicepat.com,VendorManagement@sicepat.com,Procurement@sicepat.com',
+  'Sishi Surya Watakushi': 'mailto:sishi.surya@sicepat.com?cc=kikipermana@sicepat.com,VendorManagement@sicepat.com,Procurement@sicepat.com',
+  'Melisa': 'mailto:melisa@sicepat.com?cc=kikipermana@sicepat.com,VendorManagement@sicepat.com,Procurement@sicepat.com',
+  'Dwi Surya Ningrum': 'mailto:dwisurya@sicepat.com?cc=Khaerani.fitriah@sicepat.com,svo@sicepat.com,Procurement@sicepat.com',
+  'Khaerani Fitriah Hafid': 'mailto:Khaerani.fitriah@sicepat.com?cc=dwisurya@sicepat.com,svo@sicepat.com,Procurement@sicepat.com',
+  'Anddhieka Sulissetiawan': 'mailto:anddhieka@sicepat.com?cc=teguh.firmansyah@sicepat.com,cna@sicepat.com,Procurement@sicepat.com',
+  'Reo Genta Kamandanu': 'mailto:reo.genta@sicepat.com?cc=teguh.firmansyah@sicepat.com,cna@sicepat.com,Procurement@sicepat.com',
+  'Mega Intan Mulyani Putri': 'mailto:mega.intan@sicepat.com?cc=teguh.firmansyah@sicepat.com,cna@sicepat.com,Procurement@sicepat.com',
+  'Suhartini': 'mailto:suhartini@sicepat.com?cc=Procurement@sicepat.com',
+  'Teguh Firmansyah': 'mailto:teguh.firmansyah@sicepat.com?cc=suhartini@sicepat.com,Procurement@sicepat.com',
+};
+function picMailto(m: ProcurementMember): string {
+  const known = PIC_MAILTO[m.name];
+  if (known) return known;
+  if (m.email) return `mailto:${m.email}`;
+  const local = m.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return `mailto:${local}@sicepat.com?cc=Procurement@sicepat.com`;
+}
+
 export default function LiveChatPage({
   simulationRole,
   activeVendorId,
@@ -1046,7 +1067,7 @@ export default function LiveChatPage({
                       <div className="space-y-1.5">
                         {procurementMembers.map((m) => (
                           <div key={m.id} className="flex items-center justify-between text-[0.8rem]">
-                            <span className="text-white truncate">{m.name}</span>
+                            <a href={picMailto(m)} title={`Kirim email kepada ${m.name}`} className="text-white truncate hover:underline cursor-pointer">{m.name}</a>
                             <span className="text-[#8b929a] shrink-0 ml-2">{m.title}</span>
                           </div>
                         ))}
