@@ -4252,8 +4252,8 @@ async function routeApi(request, env, executionContext) {
     const timestamp = Date.now();
     await env.DB.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=?").bind(timestamp).run();
     const { results } = await env.DB.prepare(
-      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status <> 'draft' ORDER BY a.created_at DESC,a.id LIMIT 100"
-    ).all();
+      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? ORDER BY a.created_at DESC,a.id LIMIT 100"
+    ).bind(timestamp).all();
     return json({ auctions: results }, 200, { "cache-control": "no-store" });
   }
   if (path === "/api/public/topics" && method === "GET") {
