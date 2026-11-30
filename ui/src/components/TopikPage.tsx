@@ -178,17 +178,19 @@ export default function TopikPage({
                   {totalUnread} baru
                 </span>
               )}
-              <details className="relative ml-auto" onKeyDown={event => {
-                if (event.key === 'Escape') {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector('summary')?.focus();
-                }
-              }} onBlur={event => {
-                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-              }}>
-                <summary aria-label="Opsi topik" title="Opsi topik" className="list-none cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-three-dots-vertical"/></summary>
-                <a href="#/workspace-full" className="absolute right-0 z-10 block whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-sm">Semua fitur topik</a>
-              </details>
+              {simulationRole !== 'vendor' && (
+                <details className="relative ml-auto" onKeyDown={event => {
+                  if (event.key === 'Escape') {
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector('summary')?.focus();
+                  }
+                }} onBlur={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                }}>
+                  <summary aria-label="Opsi topik" title="Opsi topik" className="list-none cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-three-dots-vertical"/></summary>
+                  <a href="#/workspace-full" className="absolute right-0 z-10 block whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-sm">Semua fitur topik</a>
+                </details>
+              )}
             </div>
             <input
               type="search"
@@ -325,28 +327,29 @@ export default function TopikPage({
                 ) : messages.length === 0 ? (
                   <p className="text-center text-xs text-[#6c757d] py-8 m-0">Belum ada pesan pada topik ini.</p>
                 ) : (
-                  messages.map((m) => (
-                    <div key={m.id} className={`flex ${m.isMine ? 'justify-end' : 'justify-start'}`}>
-                      <div
-                        className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-[0.85rem] leading-relaxed shadow-xs ${
-                          m.isMine
-                            ? 'bg-[#d01f3c] text-white rounded-br-sm'
-                            : 'bg-white text-[#212529] border border-[#e9ecef] rounded-bl-sm'
-                        }`}
-                      >
-                        {!m.isMine && (
-                          <p className={`m-0 mb-0.5 text-[0.7rem] font-bold ${m.senderRole === 'procurement' ? 'text-[#d01f3c]' : 'text-[#495057]'}`}>
+                  messages.map((m) => {
+                    const isProc = m.senderRole === 'procurement';
+                    return (
+                      <div key={m.id} className={`flex ${isProc ? 'justify-end' : 'justify-start'}`}>
+                        <div
+                          className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-[0.85rem] leading-relaxed shadow-xs ${
+                            isProc
+                              ? 'bg-[#d01f3c] text-white rounded-br-sm'
+                              : 'bg-white text-[#212529] border border-[#e9ecef] rounded-bl-sm'
+                          }`}
+                        >
+                          <p className={`m-0 mb-0.5 text-[0.7rem] font-bold ${isProc ? 'text-white/80' : 'text-[#495057]'}`}>
                             {m.senderLabel}
                             {m.senderCompany ? ` · ${m.senderCompany}` : ''}
                           </p>
-                        )}
-                        <p className="m-0 whitespace-pre-wrap break-words">{m.body}</p>
-                        <p className={`m-0 mt-1 text-[0.62rem] text-right tabular-nums ${m.isMine ? 'text-white/70' : 'text-[#6c757d]'}`}>
-                          {clockWIB(m.createdAt)} WIB
-                        </p>
+                          <p className="m-0 whitespace-pre-wrap break-words">{m.body}</p>
+                          <p className={`m-0 mt-1 text-[0.62rem] text-right tabular-nums ${isProc ? 'text-white/70' : 'text-[#6c757d]'}`}>
+                            {clockWIB(m.createdAt)} WIB
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
