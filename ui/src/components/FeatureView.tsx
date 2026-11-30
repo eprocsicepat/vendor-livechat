@@ -23,7 +23,7 @@ export default function FeatureView({page}:{page:string}){
   useEffect(()=>{
     function message(event:MessageEvent){
       if(event.origin!==location.origin||event.source!==frame.current?.contentWindow)return;
-      if(event.data?.portalUnread){const {topic,chat}=event.data.portalUnread;updateUnread(topic,chat);return;}
+      if(event.data?.portalUnread){const {topic}=event.data.portalUnread;updateUnread(topic,window.portalUnread?.chat||0);return;}
       if(event.data?.signedIn){history.replaceState(null,'','#/dashboard');location.reload();return;}
       if(event.data?.login){
         const childHash=frame.current?.contentWindow?.location.hash || '';

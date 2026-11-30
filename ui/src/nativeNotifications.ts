@@ -1,5 +1,5 @@
 import {useEffect} from 'react';
-import {updateUnread} from './unread';
+import {updateUnread,chatReadAt} from './unread';
 
 type ApiOptions={method?:string;body?:unknown;signal?:AbortSignal};
 type PortalNotice={type?:string;noticeId?:string;topicId?:string;messageId?:string};
@@ -32,8 +32,25 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
       if(refreshing){dirty=true;return;}
       refreshing=true;
       try{
-        const [topic,chat]=await Promise.allSettled([api('/api/topics/unread',{signal:controller.signal}),staff?api('/api/admin/live-chat/unread',{signal:controller.signal}):Promise.resolve(null)]);
-        if(!stopped)updateUnread(topic.status==='fulfilled'?topic.value.unread_count:(window.portalUnread?.topic||0),chat.status==='fulfilled'&&chat.value?chat.value.awaitingCount:(window.portalUnread?.chat||0));
+        const readMap=chatReadAt();
+        let cleared:Record<string,number>={};
+        try{cleared=JSON.parse(localStorage.getItem('vdp-lc-cleared')||'{}');}catch{/* abaikan */}
+        const [topic,chat]=await Promise.allSettled([
+          api('/api/topics/unread',{signal:controller.signal}),
+          staff?api('/api/admin/live-chat/conversations?status=unanswered',{signal:controller.signal}):api('/api/live-chat/current',{signal:controller.signal})
+        ]);
+        let chatCount=window.portalUnread?.chat||0;
+        if(chat.status==='fulfilled'&&chat.value){
+          if(staff){
+            const rows=((chat.value as {conversations?:{vendor_id:string;last_message_at?:number;created_at?:number}[]}).conversations)||[];
+            chatCount=rows.filter(row=>(row.last_message_at??row.created_at??0)>(readMap[row.vendor_id]??0)).length;
+          }else{
+            const since=Math.max(readMap[id??'']??0,cleared[id??'']??0);
+            const msgs=((chat.value as {messages?:{sender_role?:string;created_at:number}[]}).messages)||[];
+            chatCount=msgs.filter(m=>m.sender_role!=='vendor'&&m.created_at>since).length;
+          }
+        }
+        if(!stopped)updateUnread(topic.status==='fulfilled'?topic.value.unread_count:(window.portalUnread?.topic||0),chatCount);
       }finally{refreshing=false;if(dirty&&!stopped){dirty=false;schedule();}}
     }
     function schedule(){if(!stopped&&!refreshTimer)refreshTimer=window.setTimeout(refresh,500);}

@@ -12,4 +12,14 @@ export function updateUnread(topic:number,chat:number){
   if(total)void navigator.setAppBadge?.(total).catch(()=>{});else void navigator.clearAppBadge?.().catch(()=>{});
 }
 export function setBadgeAccount(id:string){if(id!==badgeAccount){badgeAccount=id;updateUnread(0,0);}}
+const CHAT_READ_KEY='vdp-lc-read';
+export function chatReadAt():Record<string,number>{
+  try{const raw=JSON.parse(localStorage.getItem(CHAT_READ_KEY)||'{}');return raw&&typeof raw==='object'?raw:{};}catch{return{};}
+}
+export function markChatRead(ids:string[]){
+  if(!ids.length)return;
+  const next={...chatReadAt()};const at=Date.now();
+  for(const id of ids)next[id]=at;
+  try{localStorage.setItem(CHAT_READ_KEY,JSON.stringify(next));}catch{/* penyimpanan lokal penuh — abaikan */}
+}
 

@@ -42,6 +42,31 @@ const PAGE_LABELS: Partial<Record<PageRoute, string>> = {
   workspace: 'Topik',
 };
 
+function UnreadBadge({ count, active, collapsed }: { count: number; active: boolean; collapsed: boolean }) {
+  if (count <= 0) return null;
+  const label = count > 99 ? '99+' : String(count);
+  if (collapsed) {
+    return (
+      <span
+        className="absolute top-1 right-1 min-w-[1rem] h-4 px-1 rounded-full bg-[#d01f3c] text-white text-[0.6rem] font-bold flex items-center justify-center tabular-nums"
+        aria-label={`${count} belum dibaca`}
+      >
+        {label}
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[0.7rem] font-bold flex items-center justify-center tabular-nums ${
+        active ? 'bg-white text-[#d01f3c]' : 'bg-[#d01f3c] text-white'
+      }`}
+      aria-label={`${count} belum dibaca`}
+    >
+      {label}
+    </span>
+  );
+}
+
 export default function AppSidebar({
   portalRole,
   activePage,
@@ -64,6 +89,13 @@ export default function AppSidebar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [activeSettingTab, setActiveSettingTab] = useState<SettingDetailId | null>(null);
+  const [unread, setUnread] = useState({ topic: 0, chat: 0 });
+  useEffect(() => {
+    const sync = () => setUnread({ topic: window.portalUnread?.topic || 0, chat: window.portalUnread?.chat || 0 });
+    sync();
+    window.addEventListener('portal-unread', sync);
+    return () => window.removeEventListener('portal-unread', sync);
+  }, []);
 
   // Interactive settings preferences
   const [readReceipts, setReadReceipts] = useState(true);
@@ -353,7 +385,7 @@ export default function AppSidebar({
                   setMobileOpen(false);
                   onNavigate('live-chat');
                 }}
-                className={`w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
+                className={`relative w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
                   collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
                 } ${
                   activePage === 'live-chat'
@@ -363,14 +395,16 @@ export default function AppSidebar({
               >
                 <i className="bi bi-chat-text text-[1rem]" />
                 {!collapsed && <span>Live Chat</span>}
+                <UnreadBadge count={unread.chat} active={activePage === 'live-chat'} collapsed={collapsed} />
               </button>
             </li>
           </ul>
 
           <nav aria-label="Fitur portal" className="mx-2 mb-4">
             {availableLinks(portalRole || (userRoleLabel==='Super Admin'?'admin':simulationRole)).map(([key,label,icon])=>
-              <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} className={'w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
+              <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} className={'relative w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
                 <i className={'bi bi-'+icon}/>{!collapsed&&label}
+                {key==='workspace'&&<UnreadBadge count={unread.topic} active={String(activePage)===key} collapsed={collapsed}/>}
               </button>)}
           </nav>
 

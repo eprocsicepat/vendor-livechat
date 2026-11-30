@@ -83,16 +83,26 @@ export default function TopikReal({ person, vendors, procurementMembers, onNavig
 
   const refreshMessages = useCallback(async (topicId: string) => {
     try {
-      const data = await apiJson<{ context: TopikContext; messages: TopikMessage[] }>(
+      const data = await apiJson<{ context: TopikContext; messages: TopikMessage[]; read_cursor?: string | null }>(
         `/api/topics/${encodeURIComponent(topicId)}/messages`
       );
       if (selectedRef.current !== topicId) return;
       setMessages(data.messages ?? []);
       setContext(data.context ?? null);
+      // Topik terbuka = dibaca: tandai pesan dibaca di server agar badge unread turun.
+      if (data.read_cursor && !document.hidden) {
+        void fetch(`/api/topics/${encodeURIComponent(topicId)}/read`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cursor: data.read_cursor }),
+        })
+          .then((response) => { if (response.ok) void refreshTopics(); })
+          .catch(() => {});
+      }
     } catch {
       // Abaikan kegagalan polling sesaat.
     }
-  }, []);
+  }, [refreshTopics]);
 
   useEffect(() => {
     void refreshTopics();

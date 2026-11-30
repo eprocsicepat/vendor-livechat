@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {notifyNativeChat} from '../nativeNotifications';
-import {updateUnread} from '../unread';
+import {updateUnread,chatReadAt,markChatRead} from '../unread';
 import LiveChatPage from './LiveChatPage';
 import type {
   DirectThread,
@@ -146,6 +146,7 @@ export default function LiveChatReal({
   const rowsRef = useRef<InboxRow[]>([]);
   const refreshRef = useRef<() => void>(() => {});
   const refreshTimer = useRef<number | undefined>(undefined);
+  const firstInboxRef = useRef(true);
 
   convRef.current = conversation;
   activeVendorRef.current = activeVendor;
@@ -186,6 +187,9 @@ export default function LiveChatReal({
         if (stopped) return;
         setConversation(r.conversation || null);
         setVendorMessages(r.messages || []);
+        // Halaman chat vendor terbuka = pesan terlihat: tandai dibaca.
+        markChatRead([person.id]);
+        updateUnread(window.portalUnread?.topic||0,0);
       } catch (e) {
         if (!stopped) showToast((e as Error).message);
       } finally {
@@ -204,7 +208,7 @@ export default function LiveChatReal({
       stopped = true;
       window.clearInterval(heartbeat);
     };
-  }, [isVendor]);
+  }, [isVendor, person.id]);
 
   // ---- Vendor: WebSocket percakapan (pesan baru, assignment, closed) ----
   useEffect(() => {
@@ -236,8 +240,20 @@ export default function LiveChatReal({
       try {
         const r = await api('admin/live-chat/conversations?status=all');
         if (stopped) return;
-        setRows(r.conversations || []);
-        updateUnread(window.portalUnread?.topic||0,(r.conversations||[]).filter((row:InboxRow)=>row.awaiting_reply).length);
+        const inbox: InboxRow[] = r.conversations || [];
+        setRows(inbox);
+        let readMap = chatReadAt();
+        if (firstInboxRef.current) {
+          // Inbox dilihat = dibaca: badge antrean hilang saat halaman dibuka.
+          firstInboxRef.current = false;
+          const at = Date.now();
+          readMap = { ...readMap };
+          for (const row of inbox) readMap[row.vendor_id] = at;
+          saveJson('vdp-lc-read', readMap);
+          setReadAt(readMap);
+        }
+        const chatUnread = inbox.filter((row) => row.awaiting_reply && (row.last_message_at ?? row.created_at) > (readMap[row.vendor_id] ?? 0)).length;
+        updateUnread(window.portalUnread?.topic||0,chatUnread);
         const openVendor = activeVendorRef.current;
         if (openVendor) {
           const row = (r.conversations || []).find((x: InboxRow) => x.vendor_id === openVendor);
