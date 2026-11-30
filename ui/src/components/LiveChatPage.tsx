@@ -438,6 +438,7 @@ export default function LiveChatPage({
             >
               <div className="flex items-center justify-between px-4 py-[0.6rem] shrink-0">
                 <span className="text-[1.2rem] font-bold truncate">Procurement Chat</span>
+                {simulationRole !== 'vendor' && (
                 <div className="flex items-center gap-1 relative shrink-0" ref={contactMenuRef}>
                   <button
                     type="button"
@@ -517,6 +518,7 @@ export default function LiveChatPage({
                     </div>
                   )}
                 </div>
+                )}
               </div>
 
               <div className="px-3 pt-0.5 pb-1 shrink-0">
