@@ -202,3 +202,14 @@ html[data-theme=dark] .update-editor { background: #343a40; border-color: #535b6
   .hero h1 { font-size: 1.35rem; }
   .timeline .card { padding: .8rem .9rem; }
 }
+
+/* Keep the topic directory within the available workspace pane. */
+#app.container:has(> .topic-directory) { width: 100%; max-width: none; min-width: 0; }
+.topic-directory { grid-template-columns: minmax(0, 1fr); }
+.topic-directory > * { min-width: 0; }
+.topic-directory .workspace-row-title { flex-wrap: wrap; }
+.topic-directory .workspace-row-title h3 { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.topic-directory .workspace-row-project { min-width: 0; max-width: 100%; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+.topic-directory .workspace-row-actions, .topic-directory .directory-filter-buttons { flex-wrap: wrap; max-width: 100%; }
+.topic-directory .directory-filters { flex-wrap: wrap; }
+.topic-directory .crystal-project-search { min-width: 0; }
