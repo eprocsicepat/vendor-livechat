@@ -120,7 +120,7 @@ export interface ReverseAuction {
     extensionLimit: number;
     vendorIds: string[];
   };
-  specItems?: { code: string; name: string; qty: number; uom: string }[];
+  specItems?: { code: string; name: string; qty: number; uom: string; spec?: string }[];
   specNotes?: string;
   specAddressCode?: string;
 }

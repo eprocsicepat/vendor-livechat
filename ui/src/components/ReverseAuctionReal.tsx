@@ -82,7 +82,7 @@ function parseAuctionSpec(specification: string): {
   spec: string;
   qty: string;
   address: string;
-  specItems?: { code: string; name: string; qty: number; uom: string }[];
+  specItems?: { code: string; name: string; qty: number; uom: string; spec?: string }[];
   specNotes?: string;
   specAddressCode?: string;
 } {
@@ -91,7 +91,7 @@ function parseAuctionSpec(specification: string): {
   const spec = specification.slice(0, idx).trim();
   try {
     const data = JSON.parse(specification.slice(idx + RA_DATA_MARKER.length)) as {
-      items?: { code: string; name: string; qty: number; uom: string }[];
+      items?: { code: string; name: string; qty: number; uom: string; spec?: string }[];
       addr?: { code: string; name: string; detail: string };
       notes?: string;
     };

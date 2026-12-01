@@ -905,7 +905,7 @@ export default function ReverseAuctionPage({
   };
 
   const addNewItem = (item: MasterItem) => {
-    setNewItems((prev) => [...prev, { code: item.itemCode, name: item.itemName, uom: item.uom, qty: 1 }]);
+    setNewItems((prev) => [...prev, { code: item.itemCode, name: item.itemName, uom: item.uom, qty: 1, spec: item.specification }]);
     setItemQuery('');
   };
 
@@ -2558,36 +2558,51 @@ export default function ReverseAuctionPage({
                     </div>
 
                     {/* Detail Spesifikasi */}
-                    <div className="border-t border-slate-200 pt-4 sm:pt-5 text-xs space-y-2">
+                    <div className="border-t border-slate-200 pt-4 sm:pt-5 text-xs space-y-3">
                       <span className="font-bold uppercase text-slate-400 tracking-wider block">
                         Spesifikasi Pengadaan
                       </span>
                       {selectedAuction.specNotes && (
-                        <p className="text-slate-700 m-0">
-                          Catatan tambahan:{' '}
-                          <span className="font-medium text-slate-800">{selectedAuction.specNotes}</span>
-                        </p>
+                        <div>
+                          <p className="text-slate-700 m-0">Catatan tambahan :</p>
+                          <p className="font-bold text-slate-900 m-0 mt-0.5 whitespace-pre-line">
+                            {selectedAuction.specNotes}
+                          </p>
+                        </div>
                       )}
                       {selectedAuction.specItems?.length ? (
-                        <div className="space-y-1">
-                          <p className="text-slate-700 m-0">Barang yang diadakan:</p>
-                          <ul className="list-none p-0 m-0 space-y-1">
-                            {selectedAuction.specItems.map((it, idx) => (
-                              <li key={it.code} className="text-sm font-medium text-slate-800">
-                                {String.fromCharCode(65 + idx)}. {it.qty} {it.uom} @ {it.name} ({it.code})
-                              </li>
-                            ))}
+                        <div>
+                          <p className="text-slate-700 m-0">Barang yang diadakan :</p>
+                          <ul className="list-none p-0 m-0 mt-0.5 space-y-2">
+                            {selectedAuction.specItems.map((it, idx) => {
+                              const itemSpec =
+                                it.spec ||
+                                masterItems.find((m) => m.itemCode === it.code)?.specification ||
+                                '';
+                              return (
+                                <li key={it.code}>
+                                  <p className="font-bold text-slate-900 m-0">
+                                    {String.fromCharCode(65 + idx)}. {it.qty} {it.uom} @ {it.name} ({it.code})
+                                  </p>
+                                  {itemSpec && (
+                                    <p className="text-slate-600 m-0 mt-0.5 whitespace-pre-line leading-relaxed">
+                                      {itemSpec}
+                                    </p>
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ul>
                         </div>
                       ) : (
-                        <p className="text-sm font-medium text-slate-800 leading-relaxed m-0">
+                        <p className="text-sm font-medium text-slate-800 leading-relaxed m-0 whitespace-pre-line">
                           {selectedAuction.spec}
                         </p>
                       )}
-                      <p className="text-slate-600 m-0">
-                        Jumlah:{' '}
-                        <strong className="text-slate-900">{selectedAuction.qty}</strong>
-                      </p>
+                      <div>
+                        <p className="text-slate-700 m-0">Jumlah :</p>
+                        <p className="font-bold text-slate-900 m-0 mt-0.5">{selectedAuction.qty}</p>
+                      </div>
                       <p className="text-[11px] text-slate-400 pt-1 m-0">
                         {selectedAuction.rule}
                       </p>
