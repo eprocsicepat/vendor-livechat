@@ -652,7 +652,15 @@ function render(){
   else if(state.page==="users"&&state.user?.role==="admin") app.innerHTML=usersView();
   else if(state.page==="profile"&&state.user) app.innerHTML=profileView();
   else if(state.page==="categories"&&state.user?.role==="admin") app.innerHTML=categoriesView();
-  else if(state.page==="workspace"&&state.user) app.innerHTML=workspaceView();
+  else if(state.page==="workspace"&&state.user) {
+    app.innerHTML=workspaceView();
+    const url=new URL(location.href);
+    if(isProc() && url.searchParams.get("action")==="create-topic"){
+      url.searchParams.delete("action");
+      history.replaceState(null,"",url);
+      void topicModal().catch(error=>toast(error.message,"error"));
+    }
+  }
   else if(["timeline","team"].includes(state.page)){app.innerHTML=timelineView(state.page);void loadTimelineDocument(state.page);}
   else if(state.page==="livechat"&&isProc()) replaceSupportMarkup(app, conversationWindow?(state.supportSelected?supportConversationView():conversationUnavailableView()):liveChatInboxView(), state.supportSelected?.id);
   else if(state.page==="livechat"&&state.user?.role==="vendor") replaceSupportMarkup(app, vendorConversationMarkup(true), supportState.conversation?.id || "vendor-history");

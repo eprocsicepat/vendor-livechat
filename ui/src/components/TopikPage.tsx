@@ -179,7 +179,9 @@ export default function TopikPage({
                 </span>
               )}
               {simulationRole !== 'vendor' && (
-                <details className="relative ml-auto" onKeyDown={event => {
+                <div className="ml-auto flex items-center gap-1">
+                <a href="#/workspace-full?action=create-topic" aria-label="Buat topik baru" title="Buat topik baru" className="inline-flex items-center justify-center rounded p-1.5 text-slate-600 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-plus-lg"/></a>
+                <details className="relative" onKeyDown={event => {
                   if (event.key === 'Escape') {
                     event.currentTarget.open = false;
                     event.currentTarget.querySelector('summary')?.focus();
@@ -190,6 +192,7 @@ export default function TopikPage({
                   <summary aria-label="Opsi topik" title="Opsi topik" className="list-none cursor-pointer rounded p-1.5 text-slate-500 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-three-dots-vertical"/></summary>
                   <a href="#/workspace-full" className="absolute right-0 z-10 block whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-sm">Semua fitur topik</a>
                 </details>
+                </div>
               )}
             </div>
             <input
