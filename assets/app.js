@@ -556,12 +556,11 @@ function header(){
   $("#crystal-header-login").hidden=!!user||restricted||state.needsSetup||state.page==="login";
   const topics=["workspace","workspace","Topik"];
   const pages=[
-    ...(user && user.role !== "vendor" ? [["timeline","timeline","Update"]] : []),
     ...(user && (user.role==="vendor"||isProc()) ? [["auction","auction","Reverse Auction","workspace"]] : []),
+    ...(user ? [["timeline","timeline","Update"],topics] : []),
     ...(user && (user.role==="vendor"||isProc()) ? [["livechat","livechat","Live Chat"]] : []),
     ...(user && user.role !== "vendor"?[["team","team","Our Team"]]:[]),
     ...(user?[["home","projects","Project"]]:[]),
-    ...(user?[topics]:[]),
     ...(user?.role !== "vendor" ? [["faq","faq","FAQ"]] : []),
     ...(user?.role==="admin"?[["users","users","Pengguna"],["categories","categories","Pengaturan"],
       ...[1,2,3,4].map(n=>[`custom-${n}`,`custom-${n}`,`Custom ${n}`,"workspace"])]:[]),

@@ -1,5 +1,5 @@
 export const portalLinks = [
-  ['workspace','Topik','chat-left-text'],['projects','Project','folder2'],['timeline','Update','calendar-event'],
+  ['timeline','Update','calendar-event'],['workspace','Topik','chat-left-text'],['live-chat','Live Chat','chat-text'],['projects','Project','folder2'],
   ['faq','FAQ','question-circle'],['notifications','Notifikasi','bell'],['team','Our Team','people'],
   ['profile','Profil akun','person-circle'],['announcement','Pengumuman','megaphone'],
   ['users','Pengguna','person-gear'],['categories','Pengaturan kategori','tags'],
@@ -8,7 +8,7 @@ export const portalLinks = [
 
 const adminOnly = new Set<string>(['users','categories','custom-1','custom-2','custom-3','custom-4']);
 
-const hiddenForVendor = new Set<string>(['announcement','projects','timeline','faq','team','profile']);
+const hiddenForVendor = new Set<string>(['announcement','projects','faq','team','profile']);
 
 export function availableLinks(role:string){
   return portalLinks.filter(([key])=>{

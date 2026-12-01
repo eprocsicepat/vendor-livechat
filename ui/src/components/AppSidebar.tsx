@@ -376,35 +376,14 @@ export default function AppSidebar({
                 {!collapsed && <span>Submit Penawaran</span>}
               </button>
             </li>
-            <li>
-              <button
-                type="button"
-                title="Live Chat"
-                aria-current={activePage === 'live-chat' ? 'page' : undefined}
-                onClick={() => {
-                  setMobileOpen(false);
-                  onNavigate('live-chat');
-                }}
-                className={`relative w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
-                  collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
-                } ${
-                  activePage === 'live-chat'
-                    ? 'bg-[#d01f3c] text-white'
-                    : 'bg-transparent text-[#c2c7d0] hover:bg-white/[0.08] hover:text-white'
-                }`}
-              >
-                <i className="bi bi-chat-text text-[1rem]" />
-                {!collapsed && <span>Live Chat</span>}
-                <UnreadBadge count={unread.chat} active={activePage === 'live-chat'} collapsed={collapsed} />
-              </button>
-            </li>
+
           </ul>
 
           <nav aria-label="Fitur portal" className="mx-2 mb-4">
             {availableLinks(portalRole || (userRoleLabel==='Super Admin'?'admin':simulationRole)).map(([key,label,icon])=>
-              <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} className={'relative w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
+              <button key={key} aria-current={activePage===key?'page':undefined} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} className={'relative w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
                 <i className={'bi bi-'+icon}/>{!collapsed&&label}
-                {key==='workspace'&&<UnreadBadge count={unread.topic} active={String(activePage)===key} collapsed={collapsed}/>}
+                {(key==='workspace'||key==='live-chat')&&<UnreadBadge count={key==='workspace'?unread.topic:unread.chat} active={String(activePage)===key} collapsed={collapsed}/>}
               </button>)}
           </nav>
 
