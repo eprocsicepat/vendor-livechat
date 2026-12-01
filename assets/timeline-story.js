@@ -2,6 +2,7 @@ const timeline = document.getElementById("timeline");
 const track = timeline.querySelector(".track");
 const trackFill = document.getElementById("trackFill");
 let currentUpdates = [];
+let topicCards = [];
 let revision = 0;
 let canEdit = false;
 let saving = false;
@@ -66,11 +67,11 @@ function makeCard(update, index) {
     card.style.setProperty("--mx", `${event.clientX - rect.left}px`);
     card.style.setProperty("--my", `${event.clientY - rect.top}px`);
   });
-  if (canEdit) {
+  if (canEdit && update.kind !== "topic") {
     const edit = makeElement("button", "card-edit", "Edit");
     edit.type = "button";
     edit.setAttribute("aria-label", `Ubah update: ${update.title}`);
-    edit.dataset.updateEdit = String(index);
+    edit.dataset.updateEdit = String(update.editIndex);
     card.append(edit);
   }
   const head = makeElement("div", "card-head");
@@ -101,7 +102,7 @@ function makeCard(update, index) {
   const details=update.description.split(/\s*\|\s*(?=(?:[\p{Extended_Pictographic}\uFE0F\s]*)?(?:Wilayah|Mulai Pekerjaan|Status)\s*:)/iu);
   details.forEach((detail,i)=>description.append(makeElement("span","update-detail-line",(i?" ":"")+detail)));
   card.append(head,description);
-  if (canEdit && !update.topicProjectId) card.append(makeElement("small", "topic-link-help", "Belum terhubung ke topik"));
+  if (canEdit && update.kind !== "topic" && !update.topicProjectId) card.append(makeElement("small", "topic-link-help", "Belum terhubung ke topik"));
   item.append(card);
   return item;
 }
@@ -197,12 +198,37 @@ async function populateTopicOptions(selectedId) {
   }
 }
 
+function topicEntries() {
+  const linked = new Set(currentUpdates.map(update => update.topicId).filter(Boolean));
+  return topicCards
+    .filter(topic => topic.can_read && !topic.is_hidden && !topic.project_hidden && !linked.has(topic.topic_id))
+    .map(topic => {
+      const timestamp = Number(topic.last_activity || topic.created_at) || 0;
+      const date = timestamp ? new Date(timestamp).toISOString().slice(0, 10) : "";
+      const description = String(topic.topic_description || "").trim() || String(topic.last_message || "").trim();
+      const count = Number(topic.message_count || 0);
+      return {
+        kind: "topic",
+        year: date.slice(0, 4),
+        date,
+        status: topic.topic_status === "closed" ? "closed" : "open",
+        title: topic.topic_title,
+        description: `${topic.project_name} · ${count} pesan${description ? `\n${description}` : ""}`,
+        topicId: topic.topic_id,
+      };
+    });
+}
+
 function renderUpdates() {
-  currentUpdates.sort((a, b) => updateYear(b).localeCompare(updateYear(a), "en", { numeric: true }) || updateDateValue(b) - updateDateValue(a));
-  const content = currentUpdates.length ? [track] : [makeElement("p", "updates-empty", "Belum ada update pengadaan.")];
+  const entries = [
+    ...currentUpdates.map((update, editIndex) => ({ ...update, kind: "update", editIndex })),
+    ...topicEntries(),
+  ];
+  entries.sort((a, b) => updateYear(b).localeCompare(updateYear(a), "en", { numeric: true }) || updateDateValue(b) - updateDateValue(a));
+  const content = entries.length ? [track] : [makeElement("p", "updates-empty", "Belum ada update pengadaan.")];
   let previousYear = "";
-  currentUpdates.forEach((update, index) => {
-    const yearLabel = updateYear(update);
+  entries.forEach((entry, index) => {
+    const yearLabel = updateYear(entry);
     if (yearLabel !== previousYear) {
       const year = makeElement("div", "year in-view");
       year.dataset.reveal = "";
@@ -210,7 +236,7 @@ function renderUpdates() {
       content.push(year);
       previousYear = yearLabel;
     }
-    content.push(makeCard(update, index));
+    content.push(makeCard(entry, index));
   });
   timeline.replaceChildren(...content);
   updateProgress();
@@ -309,9 +335,21 @@ editor.querySelector(".editor-delete").addEventListener("click", () => {
   void saveUpdates(currentUpdates.filter((_, index) => index !== activeEditIndex));
 });
 
+async function fetchTopicCards() {
+  try {
+    const response = await fetch("/api/workspace/topics", { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data.topics) ? data.topics : [];
+  } catch {
+    return [];
+  }
+}
+
 async function loadUpdates() {
   canEdit = false;
   toolbar.hidden = true;
+  topicCards = [];
   timeline.replaceChildren(makeElement("p", "updates-loading", "Memuat update pengadaan…"));
   try {
     const response = await fetch("/api/timeline-updates", { credentials: "same-origin", cache: "no-store" });
@@ -323,6 +361,7 @@ async function loadUpdates() {
     canEdit = data.canEdit === true;
     currentUpdates = data.updates ?? [];
     revision = data.revision;
+    topicCards = await fetchTopicCards();
     toolbar.hidden = !canEdit;
     renderUpdates();
   } catch {
