@@ -148,7 +148,7 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
         </section>
         <section aria-label="Pengadaan aktif" className="bg-[#f8f9fb] px-3 sm:px-8 py-4 sm:py-5 border-b border-slate-200">
           <div className="w-full max-w-[1600px] mx-auto">
-            <h2 className="text-sm font-bold text-slate-900 m-0 mb-3">Pengadaan</h2>
+            <h2 className="text-sm font-bold text-slate-900 m-0 mb-3">Pengadaan Aktif</h2>
             {auctionFailed ? (
               <div role="alert" className="p-4 text-center text-slate-600">
                 Daftar pengadaan gagal dimuat. <button type="button" className="text-[#a91d32] underline cursor-pointer" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button>
