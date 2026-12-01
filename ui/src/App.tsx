@@ -1,5 +1,6 @@
 import {CaptchaContext} from './components/GoogleCaptcha';
 import Catalog from './components/Catalog';
+import TimelineView from './components/TimelineView';
 import FeatureView from './components/FeatureView';
 import ReverseAuctionReal from './components/ReverseAuctionReal';
 import TopikReal from './components/TopikReal';
@@ -114,6 +115,10 @@ export default function App() {
   if(isDashboardRoute(page))return <>{notice}<DashboardPage {...common}/></>;
   if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  if(page==='timeline')return <div className="flex h-dvh overflow-hidden flex-col min-[993px]:flex-row bg-[#f8f9fa]">
+    <AppSidebar {...common} activePage="timeline"/>
+    <main className="flex min-w-0 min-h-0 flex-1 flex-col">{notice}<TimelineView/></main>
+  </div>;
   if(page==='workspace')return <>{notice}<TopikReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   return <div className="min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row"><AppSidebar {...common} activePage={page==='workspace-full'?'workspace':page==='live-chat-full'?'live-chat':page}/><main className="stage-workspace flex-1 min-w-0">{notice}
     <FeatureView key={person.id+':'+page} page={page}/>
