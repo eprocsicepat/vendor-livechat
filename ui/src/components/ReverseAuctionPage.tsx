@@ -2650,13 +2650,7 @@ export default function ReverseAuctionPage({
                               </span>
                               <span className="font-bold text-slate-900 text-sm truncate">{b.vendor}</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => setPreviewBid(b)}
-                              className="text-sky-600 hover:text-sky-800 underline font-semibold bg-transparent border-0 cursor-pointer p-0 text-xs whitespace-nowrap self-start sm:self-auto"
-                            >
-                              Lihat PDF
-                            </button>
+
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 mt-2.5 text-xs">
                             <div className="py-2 sm:py-0 sm:pr-4">
@@ -2672,35 +2666,23 @@ export default function ReverseAuctionPage({
                               <span className="font-mono tabular-nums font-bold text-emerald-700">{b.incl}</span>
                             </div>
                           </div>
-                          {b.items?.length ? (
-                            <div className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
-                              {b.items.map((it, i) => (
-                                <div key={`${it.code}-${i}`} className="py-2.5 flex items-start justify-between gap-3">
-                                  <div className="flex-1 min-w-0">
-                                    <p className="font-bold text-slate-900 m-0 text-xs">
-                                      {i + 1}. {it.name} ({it.code})
-                                    </p>
-                                    {it.spec && (
-                                      <p className="text-[11px] text-slate-500 m-0 mt-0.5 whitespace-pre-line leading-relaxed">
-                                        {it.spec}
-                                      </p>
-                                    )}
+                          {(b.items?.length || selectedAuction.specItems?.length) ? (
+                            <div className="mt-3 border-t border-slate-200">
+                              {!b.items?.length && <p className="my-2 text-xs text-slate-500">Daftar barang mengikuti RFQ saat ini. Harga satuan belum tercatat pada penawaran ini.</p>}
+                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => (
+                                <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_7rem_10rem] gap-2 border-b border-slate-100 py-3 text-xs">
+                                  <div className="min-w-0 break-words"><p className="m-0 font-semibold">{index+1}. {item.name}{item.code && ` (${item.code})`}</p>
+                                    {item.spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{item.spec}</p>}
                                   </div>
-                                  <div className="text-right text-xs whitespace-nowrap shrink-0">
-                                    <p className="m-0 text-slate-600 tabular-nums">
-                                      {it.qty} {it.uom} × {formatRupiah(it.unitPrice)}
-                                    </p>
-                                    <p className="m-0 mt-0.5 font-bold text-slate-900 tabular-nums">
-                                      {formatRupiah(it.qty * it.unitPrice)}
-                                    </p>
+                                  <div><span className="block text-slate-500">Qty</span>{item.qty} {item.uom}</div>
+                                  <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatRupiah(item.unitPrice)}
+                                    {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatRupiah(item.qty * item.unitPrice)}</small>}
                                   </div>
                                 </div>
                               ))}
                             </div>
                           ) : (
-                            <p className="text-xs text-slate-400 mt-3 mb-0">
-                              Rincian per barang tidak tersedia untuk penawaran ini (dikirim sebelum fitur rincian per barang aktif). Total penawaran: {b.excl} (Excl. PPN).
-                            </p>
+                            <p className="mt-3 text-xs text-slate-500">Rincian barang belum tercatat.</p>
                           )}
                         </div>
                       ))

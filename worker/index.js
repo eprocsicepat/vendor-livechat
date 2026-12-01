@@ -506,14 +506,15 @@ async function submitBid(db, auctionId, user, body, timestamp, env, file, audit2
         }
       }
     }
+    if (bidItems) {
+      statements.push(db.prepare("UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 FROM auctions WHERE id=? AND rfq_version=?)").bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion));
+    }
     const [result] = await db.batch(statements);
     if (!result.meta.changes) {
       await discardUnreferencedUpload();
       return await storedBid() ?? invalid("RFQ telah direvisi. Muat ulang sebelum mengirim penawaran.", 409);
     }
-    if (bidItems) {
-      await db.prepare("UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid'").bind(JSON.stringify(bidItems), id).run();
-    }
+
   } catch (error2) {
     await discardUnreferencedUpload();
     const existing = await storedBid();
