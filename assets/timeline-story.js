@@ -203,7 +203,8 @@ function topicEntries() {
   return topicCards
     .filter(topic => topic.can_read && !topic.is_hidden && !topic.project_hidden && !linked.has(topic.topic_id))
     .map(topic => {
-      const timestamp = Number(topic.last_activity || topic.created_at) || 0;
+      // Tanggal kartu = tanggal topik dibuat (bukan aktivitas terakhir).
+      const timestamp = Number(topic.created_at || topic.last_activity) || 0;
       const date = timestamp ? new Date(timestamp).toISOString().slice(0, 10) : "";
       const description = String(topic.topic_description || "").trim() || String(topic.last_message || "").trim();
       const count = Number(topic.message_count || 0);
@@ -216,15 +217,15 @@ function topicEntries() {
         description: `${topic.project_name} · ${count} pesan${description ? `\n${description}` : ""}`,
         topicId: topic.topic_id,
       };
-    });
+    })
+    // Topik aktif di atas (terbaru dibuat dulu), topik closed di bawahnya.
+    .sort((a, b) => (a.status === b.status ? 0 : a.status === "open" ? -1 : 1) || updateDateValue(b) - updateDateValue(a));
 }
 
 function renderUpdates() {
-  const entries = [
-    ...currentUpdates.map((update, editIndex) => ({ ...update, kind: "update", editIndex })),
-    ...topicEntries(),
-  ];
-  entries.sort((a, b) => updateYear(b).localeCompare(updateYear(a), "en", { numeric: true }) || updateDateValue(b) - updateDateValue(a));
+  const updates = currentUpdates.map((update, editIndex) => ({ ...update, kind: "update", editIndex }));
+  updates.sort((a, b) => updateYear(b).localeCompare(updateYear(a), "en", { numeric: true }) || updateDateValue(b) - updateDateValue(a));
+  const entries = [...topicEntries(), ...updates];
   const content = entries.length ? [track] : [makeElement("p", "updates-empty", "Belum ada update pengadaan.")];
   let previousYear = "";
   entries.forEach((entry, index) => {
