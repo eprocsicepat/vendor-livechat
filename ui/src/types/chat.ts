@@ -39,6 +39,15 @@ export type VendorLifecycleStatus = 'On Process' | 'Active' | 'Tidak Aktif';
 
 export type AuctionStatus = 'Live' | 'Paused' | 'Draf' | 'Ditutup' | 'Dibatalkan';
 
+export interface AuctionBidItem {
+  code: string;
+  name: string;
+  uom: string;
+  qty: number;
+  unitPrice: number;
+  spec?: string;
+}
+
 export interface AuctionBid {
   rank: number;
   vendor: string;
@@ -49,6 +58,8 @@ export interface AuctionBid {
   count: number;
   time: string;
   file: string;
+  bidId?: string;
+  items?: AuctionBidItem[];
 }
 
 export interface AuctionHistoryItem {

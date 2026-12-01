@@ -3,6 +3,7 @@ import ReverseAuctionPage from './ReverseAuctionPage';
 import { getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
+  AuctionBidItem,
   AuctionDetailsPayload,
   AuctionDiscussionMessage,
   AuctionHistoryItem,
@@ -44,7 +45,7 @@ type AuctionRow = {
   created_at: number;
 };
 
-type BidRow = { vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
+type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
 type EventRow = { id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
@@ -372,6 +373,16 @@ export default function ReverseAuctionReal({
     const bidVendorIds = new Set(detail.bids.map((b) => b.vendor_id));
     const bids: AuctionBid[] = detail.bids.map((b) => {
       const ppn = Math.round(b.amount * 0.11 * 100) / 100;
+      let items: AuctionBidItem[] | undefined;
+      const bidEvent = detail.events.find((e) => e.id === b.bid_id);
+      if (bidEvent?.detail) {
+        try {
+          const parsed = JSON.parse(bidEvent.detail) as { items?: AuctionBidItem[] };
+          if (Array.isArray(parsed.items) && parsed.items.length) items = parsed.items;
+        } catch {
+          // Detail lama tanpa JSON valid; abaikan rincian.
+        }
+      }
       return {
         rank: b.rank,
         vendor: b.vendor_name,
@@ -382,6 +393,8 @@ export default function ReverseAuctionReal({
         count: b.bid_count,
         time: formatDateTimeWIB(b.created_at),
         file: fileByVendor[b.vendor_name] ?? 'Penawaran_Vendor.pdf',
+        bidId: b.bid_id,
+        ...(items ? { items } : {}),
       };
     });
     const vendors: AuctionVendorItem[] = detail.assignments.map((a) => ({
@@ -553,7 +566,7 @@ export default function ReverseAuctionReal({
     await refreshRef.current();
   };
 
-  const handleSubmitAuctionBid = async (auction: ReverseAuction, numericAmount: number, _fileName: string, file?: File) => {
+  const handleSubmitAuctionBid = async (auction: ReverseAuction, numericAmount: number, _fileName: string, file?: File, items?: AuctionBidItem[]) => {
     const uuid = requireUuid(auction);
     const rfqVersion = detail?.auction.id === uuid ? detail.auction.rfq_version : rows.find((r) => r.id === uuid)?.rfq_version;
     if (!rfqVersion) throw new Error('Versi RFQ belum termuat. Coba lagi.');
@@ -563,11 +576,13 @@ export default function ReverseAuctionReal({
       // Sudah dikonfirmasi sebelumnya atau lelang berakhir; lanjutkan ke bid.
     }
     const requestId = crypto.randomUUID();
+    const itemsJson = items?.length ? JSON.stringify(items) : null;
     if (file) {
       const form = new FormData();
       form.set('amount', String(numericAmount));
       form.set('rfqVersion', String(rfqVersion));
       form.set('requestId', requestId);
+      if (itemsJson) form.set('items', itemsJson);
       form.set('document', file, file.name);
       const response = await fetch(`/api/auctions/${uuid}/bid`, { method: 'POST', body: form });
       const data = await response.json().catch(() => null);
@@ -577,6 +592,7 @@ export default function ReverseAuctionReal({
         amount: numericAmount,
         rfqVersion,
         requestId,
+        ...(itemsJson ? { items: itemsJson } : {}),
       });
     }
     revisionRef.current = null;

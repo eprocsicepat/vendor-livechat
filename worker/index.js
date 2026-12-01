@@ -379,12 +379,12 @@ __name(editInvitations, "editInvitations");
 async function roomDetails(db, auction, user, staff) {
   const visible = staff ? [auction.id] : [auction.id, user.id];
   const bids = db.prepare(`WITH vendor_bids AS (
-    SELECT b.vendor_id, u.name AS vendor_name, b.amount, b.created_at, b.rowid AS sequence,
+    SELECT b.id AS bid_id, b.vendor_id, u.name AS vendor_name, b.amount, b.created_at, b.rowid AS sequence,
            row_number() OVER(PARTITION BY b.vendor_id ORDER BY b.amount, b.created_at, b.rowid) AS best,
            count(*) OVER(PARTITION BY b.vendor_id) AS bid_count
     FROM auction_bids b JOIN users u ON u.id=b.vendor_id WHERE b.auction_id=?
   ), ranked AS (
-    SELECT vendor_id,vendor_name,amount,created_at,bid_count,row_number() OVER(ORDER BY amount,created_at,sequence) AS rank
+    SELECT bid_id,vendor_id,vendor_name,amount,created_at,bid_count,row_number() OVER(ORDER BY amount,created_at,sequence) AS rank
     FROM vendor_bids WHERE best=1
   ) SELECT * FROM ranked ${staff ? "" : "WHERE vendor_id=?"} ORDER BY rank`).bind(...visible);
   const assignments = db.prepare(`SELECT av.vendor_id,u.name AS vendor_name,av.acknowledged_at
@@ -445,6 +445,25 @@ async function submitBid(db, auctionId, user, body, timestamp, env, file, audit2
   if (!Number.isSafeInteger(body?.amount) || body.amount <= 0) return invalid("Nominal penawaran harus bilangan bulat positif.");
   if (!Number.isSafeInteger(body.rfqVersion) || body.rfqVersion < 1) return invalid("Pilih versi RFQ untuk penawaran.");
   if (body.requestId !== void 0 && (typeof body.requestId !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId))) return invalid("ID penawaran tidak valid.");
+  let bidItems = null;
+  if (body?.items != null) {
+    let raw = body.items;
+    if (typeof raw === "string") {
+      try { raw = JSON.parse(raw); } catch { return invalid("Rincian barang tidak valid."); }
+    }
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100) return invalid("Rincian barang tidak valid.");
+    bidItems = [];
+    let itemsTotal = 0;
+    for (const it of raw) {
+      const qty = Number(it?.qty), unitPrice = Number(it?.unitPrice);
+      const name = String(it?.name ?? "").slice(0, 200);
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1e6 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || unitPrice > 1e12 || !name) return invalid("Rincian barang tidak valid.");
+      const spec = String(it?.spec ?? "").slice(0, 4000);
+      itemsTotal += qty * unitPrice;
+      bidItems.push({ code: String(it?.code ?? "").slice(0, 40), name, uom: String(it?.uom ?? "").slice(0, 20), qty, unitPrice, ...spec ? { spec } : {} });
+    }
+    if (itemsTotal !== body.amount) return invalid("Total rincian barang tidak sama dengan nominal penawaran.");
+  }
   const id = body.requestId ? auctionId + "/" + user.id + "/" + body.requestId : crypto.randomUUID();
   const storedBid = /* @__PURE__ */ __name(async () => {
     if (!body.requestId) return null;
@@ -491,6 +510,9 @@ async function submitBid(db, auctionId, user, body, timestamp, env, file, audit2
     if (!result.meta.changes) {
       await discardUnreferencedUpload();
       return await storedBid() ?? invalid("RFQ telah direvisi. Muat ulang sebelum mengirim penawaran.", 409);
+    }
+    if (bidItems) {
+      await db.prepare("UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid'").bind(JSON.stringify(bidItems), id).run();
     }
   } catch (error2) {
     await discardUnreferencedUpload();
@@ -622,7 +644,7 @@ async function auctionApi(request, env, user) {
     if (!multipart) return submitBid(db, id, user, body, timestamp, env, null, captureAudit(request, body));
     const form = await request.formData().catch(() => null);
     if (!form?.get("document")) return invalid("Dokumen tidak terbaca.");
-    const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo") };
+    const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), items: form.get("items") };
     return submitBid(db, id, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields));
   }
   if (method === "POST" && action === "status") return staff ? changeStatus(db, auction, user, body?.status, timestamp) : deny();

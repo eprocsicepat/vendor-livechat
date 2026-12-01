@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
+  AuctionBidItem,
   AuctionDetailsPayload,
   AuctionDiscussionMessage,
   AuctionStatus,
@@ -45,7 +46,8 @@ interface ReverseAuctionPageProps {
     auction: ReverseAuction,
     numericAmount: number,
     fileName: string,
-    file?: File
+    file?: File,
+    items?: AuctionBidItem[]
   ) => Promise<void>;
   onSendAuctionDiscussion?: (
     auction: ReverseAuction,
@@ -77,7 +79,7 @@ interface ReverseAuctionPageProps {
 }
 
 type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti';
-type DetailTab = 'ringkasan' | 'vendor' | 'riwayat' | 'diskusi';
+type DetailTab = 'ringkasan' | 'detail' | 'diskusi' | 'riwayat' | 'vendor';
 
 function formatTime(sec: number): string {
   if (sec <= 0) return '00:00:00';
@@ -1103,10 +1105,20 @@ export default function ReverseAuctionPage({
       return;
     }
     const fileName = bidDocFile.name;
+    const bidItems: AuctionBidItem[] | undefined = bidHasItems
+      ? selectedAuction!.specItems!.map((it) => ({
+          code: it.code,
+          name: it.name,
+          uom: it.uom,
+          qty: it.qty,
+          unitPrice: Number((bidItemPrices[it.code] ?? '').replace(/[^0-9]/g, '')) || 0,
+          ...(it.spec ? { spec: it.spec } : {}),
+        }))
+      : undefined;
 
     if (onSubmitAuctionBid) {
       try {
-        await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile);
+        await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile, bidItems);
       } catch (err) {
         showToast((err as Error).message);
         return;
@@ -1136,6 +1148,7 @@ export default function ReverseAuctionPage({
               count: updatedBids[existingIdx].count + 1,
               time: timeLabel,
               file: fileName,
+              ...(bidItems ? { items: bidItems } : {}),
             };
           } else {
             updatedBids.push({
@@ -1148,6 +1161,7 @@ export default function ReverseAuctionPage({
               count: 1,
               time: timeLabel,
               file: fileName,
+              ...(bidItems ? { items: bidItems } : {}),
             });
           }
           updatedBids.sort((x, y) => x.exclNumeric - y.exclNumeric);
@@ -2245,14 +2259,25 @@ export default function ReverseAuctionPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCurrentTab('vendor')}
+                    onClick={() => setCurrentTab('detail')}
                     className={`pb-2.5 sm:pb-3 border-x-0 border-t-0 border-b-2 bg-transparent whitespace-nowrap cursor-pointer shrink-0 ${
-                      currentTab === 'vendor'
+                      currentTab === 'detail'
                         ? 'border-[#d01f3c] text-[#d01f3c]'
                         : 'border-transparent text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    Vendor<span className="hidden sm:inline"> Diundang</span> ({selectedAuctionDetails ? selectedAuction.vendors.length : (selectedAuction.vendorCount ?? selectedAuction.vendors.length)})
+                    Detail ({selectedAuction.bids.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('diskusi')}
+                    className={`pb-2.5 sm:pb-3 border-x-0 border-t-0 border-b-2 bg-transparent whitespace-nowrap cursor-pointer shrink-0 ${
+                      currentTab === 'diskusi'
+                        ? 'border-[#d01f3c] text-[#d01f3c]'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Diskusi ({selectedAuctionDetails ? selectedAuction.discussions.length : (selectedAuction.discussionCount ?? selectedAuction.discussions.length)})
                   </button>
                   <button
                     type="button"
@@ -2267,14 +2292,14 @@ export default function ReverseAuctionPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCurrentTab('diskusi')}
+                    onClick={() => setCurrentTab('vendor')}
                     className={`pb-2.5 sm:pb-3 border-x-0 border-t-0 border-b-2 bg-transparent whitespace-nowrap cursor-pointer shrink-0 ${
-                      currentTab === 'diskusi'
+                      currentTab === 'vendor'
                         ? 'border-[#d01f3c] text-[#d01f3c]'
                         : 'border-transparent text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    Diskusi ({selectedAuctionDetails ? selectedAuction.discussions.length : (selectedAuction.discussionCount ?? selectedAuction.discussions.length)})
+                    Vendor<span className="hidden sm:inline"> Diundang</span> ({selectedAuctionDetails ? selectedAuction.vendors.length : (selectedAuction.vendorCount ?? selectedAuction.vendors.length)})
                   </button>
                 </div>
               </div>
@@ -2429,19 +2454,6 @@ export default function ReverseAuctionPage({
                                   {b.time}
                                 </span>
                               </div>
-
-                              <div className="flex items-center justify-between gap-3 pt-1.5 border-t border-slate-100">
-                                <span className="text-[11px] uppercase tracking-wide font-medium text-slate-500">
-                                  Dokumen
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewBid(b)}
-                                  className="text-sky-600 hover:text-sky-800 underline font-semibold bg-transparent border-0 cursor-pointer p-0 text-xs"
-                                >
-                                  Lihat PDF
-                                </button>
-                              </div>
                             </div>
                           ))
                         )}
@@ -2459,13 +2471,12 @@ export default function ReverseAuctionPage({
                               <th className="px-4 py-3 text-right whitespace-nowrap">Incl. PPN</th>
                               <th className="px-4 py-3 text-center">Bid</th>
                               <th className="px-4 py-3 whitespace-nowrap">Waktu</th>
-                              <th className="px-4 py-3 text-right">Dokumen</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 tabular-nums">
                             {selectedAuction.bids.length === 0 ? (
                               <tr>
-                                <td colSpan={8} className="px-5 py-6 text-center text-slate-400">
+                                <td colSpan={7} className="px-5 py-6 text-center text-slate-400">
                                   Belum ada penawaran yang masuk.
                                 </td>
                               </tr>
@@ -2501,15 +2512,6 @@ export default function ReverseAuctionPage({
                                   <td className="px-4 py-4 text-center">{b.count}</td>
                                   <td className="px-4 py-4 text-slate-500 whitespace-nowrap">
                                     {b.time}
-                                  </td>
-                                  <td className="px-4 py-4 text-right whitespace-nowrap">
-                                    <button
-                                      type="button"
-                                      onClick={() => setPreviewBid(b)}
-                                      className="text-sky-600 hover:text-sky-800 underline font-medium bg-transparent border-0 cursor-pointer p-0"
-                                    >
-                                      Lihat PDF
-                                    </button>
                                   </td>
                                 </tr>
                               ))
@@ -2617,6 +2619,92 @@ export default function ReverseAuctionPage({
                         {selectedAuction.address}
                       </p>
                     </div>
+                  </div>
+                )}
+
+                {currentTab === 'detail' && (
+                  <div className="space-y-4 sm:space-y-5 max-w-5xl">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 m-0">Detail Penawaran per Barang</h3>
+                      <p className="text-xs text-slate-500 mt-1 mb-0">
+                        {simulationRole === 'vendor'
+                          ? 'Rincian penawaran Anda untuk pengadaan ini.'
+                          : 'Rincian penawaran seluruh vendor, diurutkan dari harga terbaik.'}
+                      </p>
+                    </div>
+                    {selectedAuction.bids.length === 0 ? (
+                      <p className="text-sm text-slate-400 border-t border-slate-200 pt-5 m-0">
+                        Belum ada penawaran yang masuk.
+                      </p>
+                    ) : (
+                      selectedAuction.bids.map((b) => (
+                        <div key={`${b.vendor}-${b.rank}`} className="border-t border-slate-200 pt-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-6 h-6 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
+                                  b.rank === 1 ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {b.rank}
+                              </span>
+                              <span className="font-bold text-slate-900 text-sm truncate">{b.vendor}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewBid(b)}
+                              className="text-sky-600 hover:text-sky-800 underline font-semibold bg-transparent border-0 cursor-pointer p-0 text-xs whitespace-nowrap self-start sm:self-auto"
+                            >
+                              Lihat PDF
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 mt-2.5 text-xs">
+                            <div className="py-2 sm:py-0 sm:pr-4">
+                              <span className="text-[11px] text-slate-500 block">Subtotal (Excl. PPN)</span>
+                              <span className="font-mono tabular-nums font-bold text-slate-900">{b.excl}</span>
+                            </div>
+                            <div className="py-2 sm:py-0 sm:px-4">
+                              <span className="text-[11px] text-slate-500 block">PPN 11%</span>
+                              <span className="font-mono tabular-nums font-bold text-slate-700">{b.ppn}</span>
+                            </div>
+                            <div className="py-2 sm:py-0 sm:pl-4">
+                              <span className="text-[11px] text-slate-500 block">Incl. PPN</span>
+                              <span className="font-mono tabular-nums font-bold text-emerald-700">{b.incl}</span>
+                            </div>
+                          </div>
+                          {b.items?.length ? (
+                            <div className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
+                              {b.items.map((it, i) => (
+                                <div key={`${it.code}-${i}`} className="py-2.5 flex items-start justify-between gap-3">
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-bold text-slate-900 m-0 text-xs">
+                                      {i + 1}. {it.name} ({it.code})
+                                    </p>
+                                    {it.spec && (
+                                      <p className="text-[11px] text-slate-500 m-0 mt-0.5 whitespace-pre-line leading-relaxed">
+                                        {it.spec}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="text-right text-xs whitespace-nowrap shrink-0">
+                                    <p className="m-0 text-slate-600 tabular-nums">
+                                      {it.qty} {it.uom} × {formatRupiah(it.unitPrice)}
+                                    </p>
+                                    <p className="m-0 mt-0.5 font-bold text-slate-900 tabular-nums">
+                                      {formatRupiah(it.qty * it.unitPrice)}
+                                    </p>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-400 mt-3 mb-0">
+                              Rincian per barang tidak tersedia untuk penawaran ini (dikirim sebelum fitur rincian per barang aktif). Total penawaran: {b.excl} (Excl. PPN).
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
                   </div>
                 )}
 
