@@ -134,6 +134,15 @@ export default function LiveChatReal({
   const [conversation, setConversation] = useState<SupportConversation | null>(null);
   const [vendorMessages, setVendorMessages] = useState<SupportMessage[]>([]);
   const [rows, setRows] = useState<InboxRow[]>([]);
+  const [onlineUntil, setOnlineUntil] = useState<Timestamps>({});
+  useEffect(() => {
+    const next = Math.min(...Object.values(onlineUntil));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setOnlineUntil(old =>
+      Object.fromEntries(Object.entries(old).filter(([, expiry]) => expiry > Date.now()))
+    ), Math.max(0, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [onlineUntil]);
   const [loaded, setLoaded] = useState<Record<string, { conv: SupportConversation; messages: SupportMessage[] }>>({});
   const [activeVendor, setActiveVendor] = useState<string | null>(null);
   const [prefs] = useState<Prefs>(() => loadJson('vdp-lc-prefs'));
@@ -274,11 +283,21 @@ export default function LiveChatReal({
       }
     };
     refreshRef.current = () => void refresh();
-    void api('admin/live-chat/availability', {}, 'PATCH').catch(() => {});
+    let sequence = 0;
+    const presence = async () => {
+      const request = ++sequence;
+      const start = Date.now();
+      try {
+        const data = await api('admin/live-chat/availability', {}, 'PATCH');
+        if (!stopped && request === sequence && Array.isArray(data.vendors)) {
+          setOnlineUntil(Object.fromEntries(data.vendors.map((v: {id:string;expiresAt:number}) =>
+            [v.id, start + v.expiresAt - data.serverTime])));
+        }
+      } catch { /* Existing indicators expire locally when offline. */ }
+    };
+    void presence();
     void refresh();
-    const heartbeat = window.setInterval(() => {
-      void api('admin/live-chat/availability', {}, 'PATCH').catch(() => {});
-    }, PRESENCE_INTERVAL);
+    const heartbeat = window.setInterval(presence, PRESENCE_INTERVAL);
     let disposed = false;
     let ws: WebSocket | null = null;
     let retry: number | undefined;
@@ -461,7 +480,7 @@ export default function LiveChatReal({
         email: entry?.conv?.vendor_email ?? '',
         phone: entry?.conv?.vendor_phone ?? '',
         colorClass: 'bg-[#cff4fc] text-[#087990]' as const,
-        online: Boolean(entry?.conv?.vendor_online),
+        online: (onlineUntil[row.vendor_id] ?? 0) > Date.now(),
         muted: Boolean(prefs[row.vendor_id]?.muted),
         fav: Boolean(prefs[row.vendor_id]?.fav),
         baseTime: fmtListTime(row.last_message_at ?? row.created_at),
@@ -471,7 +490,7 @@ export default function LiveChatReal({
         defaultMessages: [],
       };
     });
-  }, [isVendor, person.id, person.name, directoryVendors, rows, loaded, prefs]);
+  }, [isVendor, person.id, person.name, directoryVendors, rows, loaded, prefs, onlineUntil]);
 
   if (!ready) {
     return (

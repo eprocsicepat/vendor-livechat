@@ -5452,7 +5452,18 @@ async function routeApi(request, env, executionContext) {
     if (!previous.results?.[0]?.is_live) {
       await supportBroadcast(env, "support_inbox", { type: "support_inbox_update", presenceChanged: true });
     }
-    return json({ ok: true, status: "online" });
+    const vendors = await env.DB.prepare(`SELECT p.user_id, MAX(p.seen_at) AS seen_at
+      FROM portal_presence p
+      CROSS JOIN sessions s ON s.token_hash = p.session_hash AND s.user_id = p.user_id
+      CROSS JOIN users u ON u.id = p.user_id
+      WHERE p.seen_at >= ?1 AND s.expires_at > ?2 AND s.password_change_required = 0
+        AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ?3)
+        AND s.password_version = u.password_version AND u.temporary_password_expires_at IS NULL
+        AND u.removal_batch IS NULL AND u.status = 'active' AND u.role = 'vendor'
+      GROUP BY p.user_id`).bind(updatedAt - PORTAL_PRESENCE_MS, updatedAt, updatedAt - SESSION_IDLE_TTL2).all();
+    return json({ ok: true, status: "online", serverTime: updatedAt, vendors: vendors.results.map(v => ({
+      id: v.user_id, expiresAt: v.seen_at + PORTAL_PRESENCE_MS
+    })) });
   }
   const supportClaimMatch = path.match(/^\/api\/admin\/live-chat\/conversations\/([^/]+)\/claim$/);
   if (supportClaimMatch && method === "POST") {

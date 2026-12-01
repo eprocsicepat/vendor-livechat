@@ -57,6 +57,21 @@ export default function App() {
   },[person?.id,restricted,page]);
   useEffect(()=>{setBadgeAccount(person?.id||'')},[person?.id]);
   const nativePage=['live-chat','workspace','reverse-auction','home','dashboard','vendor','barang','alamat'].includes(page) && !location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
+  useEffect(()=>{
+    if (!nativePage || person?.role !== 'vendor' || restricted) return;
+    const report = () => {
+      if (document.visibilityState === 'visible') {
+        void fetch('/api/presence', {method:'PATCH'}).catch(()=>{});
+      }
+    };
+    report();
+    const timer = window.setInterval(report, 25000);
+    document.addEventListener('visibilitychange', report);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', report);
+    };
+  }, [nativePage, person?.id, person?.role, restricted]);
   useNativeNotifications(nativePage&&!restricted?person?.id:undefined,Boolean(person && person.role!=='vendor'));
   useEffect(()=>{
     const update=()=>setPage(readRoute());
