@@ -546,10 +546,8 @@ async function auctionApi(request, env, user) {
   if (!id && method === "GET") {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=?").bind(timestamp).run();
     const listSql = staff
-      ? `SELECT a.*,r.reference,r.title,r.specification,
-          (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id) AS bid_count,
-          (SELECT count(*) FROM auction_current_assignments v WHERE v.auction_id=a.id) AS vendor_count
-        ${auctionSource}`
+      ? `SELECT a.*,r.reference,r.title,r.specification,totals.bid_count,totals.vendor_count
+        ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
       : `SELECT a.*,r.reference,r.title,r.specification,
           (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,
           1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at
@@ -2220,10 +2218,11 @@ async function portalOnlineCount(env) {
   if (cached && cached.until > timestamp) return cached.value;
   const entry = {};
   const pending = (async () => {
+    // Keep recent heartbeats first so SQLite only checks sessions that may be online.
     const row = await env.DB.prepare(`SELECT COUNT(*) AS count
     FROM portal_presence p
-    JOIN sessions s ON s.token_hash = p.session_hash AND s.user_id = p.user_id
-    JOIN users u ON u.id = p.user_id
+    CROSS JOIN sessions s ON s.token_hash = p.session_hash AND s.user_id = p.user_id
+    CROSS JOIN users u ON u.id = p.user_id
     WHERE p.seen_at >= ?1 AND s.expires_at > ?2 AND s.password_change_required = 0
       AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ?3)
       AND s.password_version = u.password_version AND u.temporary_password_expires_at IS NULL
@@ -3009,27 +3008,30 @@ async function countUnreadMessages(env, session, { projectId = null, topicId = n
   const scope = [];
   if (projectId !== null) {
     params.push(projectId);
-    scope.push(`AND t.project_id = ?${params.length}`);
+    scope.push(`AND m.topic_id IN (SELECT id FROM topics WHERE project_id = ?${params.length})`);
   }
   if (topicId !== null) {
     params.push(topicId);
     scope.push(`AND m.topic_id = ?${params.length}`);
   }
   const { results } = await env.DB.prepare(
-    `SELECT m.topic_id, t.project_id, COUNT(*) AS unread_count
-     FROM messages m
-     JOIN topics t ON t.id = m.topic_id
+    `WITH unread_by_topic AS (
+       SELECT m.topic_id, COUNT(*) AS unread_count
+       FROM users reader CROSS JOIN messages m
+       LEFT JOIN message_reads r ON r.user_id = reader.id AND r.message_id = m.id
+       WHERE reader.id = ?1 AND m.unread_eligible = 1 AND m.visibility = 'visible'
+         AND m.sender_id <> reader.id AND m.created_at >= reader.created_at AND r.message_id IS NULL
+         ${scope.join("\n         ")}
+       GROUP BY m.topic_id
+     )
+     SELECT u.topic_id, t.project_id, u.unread_count
+     FROM unread_by_topic u JOIN topics t ON t.id = u.topic_id
      JOIN projects p ON p.id = t.project_id
-     JOIN users reader ON reader.id = ?1
-     LEFT JOIN message_reads r ON r.user_id = reader.id AND r.message_id = m.id
      LEFT JOIN topic_passwords tp ON tp.topic_id = t.id
      LEFT JOIN topic_unlocks tu ON tu.topic_id = tp.topic_id AND tu.session_token_hash = ?2
-     WHERE t.deleted_at IS NULL AND m.unread_eligible = 1 AND m.visibility = 'visible'
-       AND m.sender_id <> reader.id AND m.created_at >= reader.created_at AND r.message_id IS NULL
+     WHERE t.deleted_at IS NULL
        AND (?3 OR (p.status = 'open' AND p.is_hidden = 0 AND t.is_hidden = 0
-                   AND (tp.topic_id IS NULL OR tu.topic_id IS NOT NULL)))
-       ${scope.join("\n       ")}
-     GROUP BY m.topic_id, t.project_id`
+                   AND (tp.topic_id IS NULL OR tu.topic_id IS NOT NULL)))`
   ).bind(...params).all();
   for (const { project_id, topic_id, unread_count } of results || []) {
     byTopic.set(topic_id, unread_count);
@@ -3303,8 +3305,12 @@ __name(countSupportAwaiting, "countSupportAwaiting");
 async function supportInboxRows(env, wanted) {
   const selection = wanted === "all" ? "" : wanted === "open" ? "AND c.status IN ('waiting', 'active')" : wanted === "history" ? "AND c.status = 'closed'" : wanted === "unanswered" ? "AND stats.last_sender_role = 'vendor'" : "AND c.status = ?1";
   const params = ["all", "open", "history", "unanswered"].includes(wanted) ? [] : [wanted];
-  const latestFilter = wanted === "all" || wanted === "history" ? `c.id IN (SELECT ${latestSupportConversationFor("vendors.vendor_id")}
+  let latestFilter = wanted === "all" || wanted === "history" ? `c.id IN (SELECT ${latestSupportConversationFor("vendors.vendor_id")}
                 FROM (SELECT DISTINCT vendor_id FROM support_conversations) vendors)` : `c.id = ${latestSupportConversation}`;
+  if (wanted === "unanswered") {
+    latestFilter = `c.id IN (SELECT ${latestSupportConversationFor("pending.vendor_id")}
+      FROM support_thread_stats pending WHERE pending.last_sender_role = 'vendor')`;
+  }
   const order = wanted === "unanswered" ? "awaiting_reply DESC, COALESCE(stats.first_unanswered_at, c.last_message_at, c.created_at) ASC" : "awaiting_reply DESC, CASE c.status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, COALESCE(c.last_message_at, c.created_at) DESC";
   const result = await env.DB.prepare(
     `SELECT c.id, c.vendor_id, c.assigned_to, c.status, c.created_at, c.updated_at,
