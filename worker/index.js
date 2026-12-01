@@ -3582,7 +3582,7 @@ async function routeApi(request, env, executionContext) {
     // Rank the entire authorized RFQ before selecting the viewer's row, using roomDetails' tie breakers.
     const rows = await env.DB.prepare(`
       WITH accessible AS (
-        SELECT a.id, a.status, a.currency, a.deadline, a.rfq_version, a.created_by, a.rfq_id
+        SELECT a.id, a.status, a.currency, a.deadline, a.rfq_version, a.created_by, a.rfq_id, a.created_at
         FROM auctions a ${staff ? "" : "WHERE a.status <> 'draft' AND EXISTS (SELECT 1 FROM auction_current_assignments v WHERE v.auction_id=a.id AND v.vendor_id=?4)"}
       ), bids AS (
         SELECT b.auction_id, b.vendor_id, b.amount, b.created_at, b.rowid AS seq,
