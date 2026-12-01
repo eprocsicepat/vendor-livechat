@@ -57,8 +57,7 @@ export default function BarangPage({
   onNavigate,
   onSignOut,
 }: BarangPageProps) {
-  const [draftFilters, setDraftFilters] = useState<FilterState>(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [nameSortDir, setNameSortDir] = useState<'none' | 'asc' | 'desc'>('none');
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -79,20 +78,22 @@ export default function BarangPage({
     window.setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2500);
   };
 
+  const updateFilter = (key: keyof FilterState, value: string) => {
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setCurrentPage(1);
+  };
+
   const filteredItems = useMemo(() => {
-    const qCode = appliedFilters.itemCode.trim().toLowerCase();
-    const qName = appliedFilters.itemName.trim().toLowerCase();
+    const qCode = filters.itemCode.trim().toLowerCase();
+    const qName = filters.itemName.trim().toLowerCase();
 
     const list = items.filter((item) => {
       if (qCode && !item.itemCode.toLowerCase().includes(qCode)) return false;
       if (qName && !item.itemName.toLowerCase().includes(qName)) return false;
-      if (
-        appliedFilters.materialGroup &&
-        item.materialGroup !== appliedFilters.materialGroup
-      )
+      if (filters.materialGroup && item.materialGroup !== filters.materialGroup)
         return false;
-      if (appliedFilters.uom && item.uom !== appliedFilters.uom) return false;
-      if (appliedFilters.status && item.status !== appliedFilters.status) return false;
+      if (filters.uom && item.uom !== filters.uom) return false;
+      if (filters.status && item.status !== filters.status) return false;
       return true;
     });
 
@@ -103,7 +104,7 @@ export default function BarangPage({
       return [...list].sort((a, b) => b.itemName.localeCompare(a.itemName));
     }
     return list;
-  }, [items, appliedFilters, nameSortDir]);
+  }, [items, filters, nameSortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -113,15 +114,8 @@ export default function BarangPage({
     return filteredItems.slice(start, start + rowsPerPage);
   }, [filteredItems, safePage, rowsPerPage]);
 
-  const handleApplyFilter = (e: FormEvent) => {
-    e.preventDefault();
-    setAppliedFilters(draftFilters);
-    setCurrentPage(1);
-  };
-
   const handleResetFilter = () => {
-    setDraftFilters(EMPTY_FILTERS);
-    setAppliedFilters(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
     setNameSortDir('none');
     setCurrentPage(1);
   };
@@ -253,7 +247,7 @@ export default function BarangPage({
               </button>
             </div>
 
-            <form onSubmit={handleApplyFilter} className="space-y-3.5">
+            <div className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
                   <label
@@ -265,10 +259,8 @@ export default function BarangPage({
                   <input
                     id="fltItemCode"
                     type="text"
-                    value={draftFilters.itemCode}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({ ...prev, itemCode: e.target.value }))
-                    }
+                    value={filters.itemCode}
+                    onChange={(e) => updateFilter('itemCode', e.target.value)}
                     placeholder="Cari item code..."
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   />
@@ -284,10 +276,8 @@ export default function BarangPage({
                   <input
                     id="fltItemName"
                     type="text"
-                    value={draftFilters.itemName}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({ ...prev, itemName: e.target.value }))
-                    }
+                    value={filters.itemName}
+                    onChange={(e) => updateFilter('itemName', e.target.value)}
                     placeholder="Cari item name..."
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   />
@@ -302,13 +292,8 @@ export default function BarangPage({
                   </label>
                   <select
                     id="fltMatGroup"
-                    value={draftFilters.materialGroup}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({
-                        ...prev,
-                        materialGroup: e.target.value,
-                      }))
-                    }
+                    value={filters.materialGroup}
+                    onChange={(e) => updateFilter('materialGroup', e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   >
                     <option value="">Pilih material group</option>
@@ -329,10 +314,8 @@ export default function BarangPage({
                   </label>
                   <select
                     id="fltUom"
-                    value={draftFilters.uom}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({ ...prev, uom: e.target.value }))
-                    }
+                    value={filters.uom}
+                    onChange={(e) => updateFilter('uom', e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   >
                     <option value="">Pilih UoM</option>
@@ -353,10 +336,8 @@ export default function BarangPage({
                   </label>
                   <select
                     id="fltItemStatus"
-                    value={draftFilters.status}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({ ...prev, status: e.target.value }))
-                    }
+                    value={filters.status}
+                    onChange={(e) => updateFilter('status', e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   >
                     <option value="">Pilih status</option>
@@ -367,13 +348,6 @@ export default function BarangPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <button
-                  type="submit"
-                  className="py-2 px-4 bg-[#a91d32] hover:bg-[#8f182a] text-white text-xs font-semibold rounded-md border-0 cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <i className="bi bi-search" />
-                  <span>Tampilkan</span>
-                </button>
                 <button
                   type="button"
                   onClick={handleResetFilter}
@@ -391,7 +365,7 @@ export default function BarangPage({
                   <span>Download</span>
                 </button>
               </div>
-            </form>
+            </div>
           </section>
 
           {/* Table Card */}
