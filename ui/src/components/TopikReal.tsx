@@ -176,6 +176,7 @@ export default function TopikReal({ person, vendors, procurementMembers, onNavig
       activeProcurementId={person.role === 'procurement' ? person.id : procurementMembers[0]?.id ?? ''}
       vendors={vendors}
       procurementMembers={procurementMembers}
+      onTopicCreated={topic=>{setTopics(prev=>[topic,...prev.filter(t=>t.id!==topic.id)]);selectTopic(topic.id);void refreshTopics()}}
       topics={topics}
       totalUnread={totalUnread}
       selectedTopicId={selectedTopicId}

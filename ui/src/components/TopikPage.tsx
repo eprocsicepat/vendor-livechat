@@ -1,3 +1,4 @@
+import TopicCreateForm from './TopicCreateForm';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { PageRoute, ProcurementMember, SimulationRole, VendorContact } from '../types/chat';
 import AppSidebar from './AppSidebar';
@@ -49,6 +50,7 @@ interface TopikPageProps {
   procurementMembers: ProcurementMember[];
   topics: TopikTopic[];
   totalUnread: number;
+  onTopicCreated: (topic: TopikTopic) => void;
   selectedTopicId: string | null;
   onSelectTopic: (id: string | null) => void;
   messages: TopikMessage[];
@@ -90,6 +92,7 @@ export default function TopikPage({
   totalUnread,
   selectedTopicId,
   onSelectTopic,
+  onTopicCreated,
   messages,
   context,
   loadingMessages,
@@ -97,6 +100,7 @@ export default function TopikPage({
   onNavigate,
   onSignOut,
 }: TopikPageProps) {
+  const [creating,setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<TopikFilter>('Semua');
   const [draft, setDraft] = useState('');
@@ -131,6 +135,7 @@ export default function TopikPage({
     (simulationRole === 'procurement' || selectedTopic.status === 'open');
 
   const handleSelect = (id: string) => {
+    setCreating(false);
     onSelectTopic(id);
     if (window.innerWidth < 768) setInChatMobile(true);
   };
@@ -181,7 +186,7 @@ export default function TopikPage({
               )}
               {simulationRole !== 'vendor' && (
                 <div className="ml-auto flex items-center gap-1">
-                <a href="#/workspace-full?action=create-topic" aria-label="Buat topik baru" title="Buat topik baru" className="inline-flex items-center justify-center rounded p-1.5 text-slate-600 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-plus-lg"/></a>
+                <button type="button" onClick={()=>{setCreating(true);setInChatMobile(true)}} aria-label="Buat topik baru" title="Buat topik baru" className="inline-flex items-center justify-center rounded p-1.5 text-slate-600 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-plus-lg"/></button>
                 <details className="relative" onKeyDown={event => {
                   if (event.key === 'Escape') {
                     event.currentTarget.open = false;
@@ -284,7 +289,7 @@ export default function TopikPage({
             inChatMobile ? 'flex' : 'hidden md:flex'
           } flex-1 flex-col overflow-hidden bg-[#f8f9fa] min-w-0 min-h-0`}
         >
-          {!selectedTopic ? (
+          {creating ? <TopicCreateForm onCancel={()=>{setCreating(false);setInChatMobile(Boolean(selectedTopic))}} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');setDraft('');onTopicCreated(topic);setInChatMobile(true)}}/> : !selectedTopic ? (
             <div className="flex-1 bg-[#f8f9fa] flex flex-col items-center justify-center p-8 text-center">
               <div className="w-16 h-16 rounded-full bg-[#e9ecef] text-[#6c757d] flex items-center justify-center mb-4">
                 <i className="bi bi-chat-square-text text-2xl" />
