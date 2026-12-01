@@ -155,6 +155,7 @@ html[data-theme=dark] .topic-directory .workspace-row-icon { background: #424951
 .timeline .card-topic-link { color: #b31a36; text-decoration: none; }
 .timeline .card-topic-link:hover { text-decoration: underline; }
 .timeline .card p { margin: .5rem 0 0; color: #495057; line-height: 1.55; white-space: pre-line; }
+.timeline .card p.card-source { font-weight: 700; color: #212529; }
 .timeline .update-detail-line { display: block; }
 .timeline .tags { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .65rem; }
 .timeline .tag { background: #fde8ec; color: #b31a36; border-radius: 999px; font-size: .78rem; font-weight: 600; padding: .18rem .6rem; }
