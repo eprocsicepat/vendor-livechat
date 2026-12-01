@@ -8,10 +8,12 @@ export const portalLinks = [
 
 const adminOnly = new Set<string>(['users','categories','custom-1','custom-2','custom-3','custom-4']);
 
+const hiddenForVendor = new Set<string>(['announcement','projects','timeline','faq','team','profile']);
+
 export function availableLinks(role:string){
   return portalLinks.filter(([key])=>{
     if(adminOnly.has(key))return role==='admin';
-    if(role==='vendor' && (key==='announcement' || key==='projects'))return false;
+    if(role==='vendor' && hiddenForVendor.has(key))return false;
     return true;
   });
 }
