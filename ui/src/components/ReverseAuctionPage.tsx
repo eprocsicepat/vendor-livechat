@@ -385,8 +385,9 @@ export default function ReverseAuctionPage({
   const [bidDocFile, setBidDocFile] = useState<File | null>(null);
 
   // Google Drive interactive state
-  const [driveConnected, setDriveConnected] = useState(true);
-  const [driveSyncNote, setDriveSyncNote] = useState('Terhubung ke folder eProc_Penawaran_2026');
+  const [driveConnected, setDriveConnected] = useState(false);
+  const [driveTesting, setDriveTesting] = useState(false);
+  const [driveSyncNote, setDriveSyncNote] = useState('Klik Uji unggah PDF untuk memeriksa akses folder.');
 
   // Lampiran penawaran: PDF terbaru dari tiap vendor (diunduh dari dokumen asli).
 
@@ -1519,7 +1520,7 @@ export default function ReverseAuctionPage({
                 >
                   + Buat Reverse Auction
                 </button>
-                <button
+                {userRoleLabel === 'Super Admin' && <button
                   type="button"
                   onClick={() => setDriveModalOpen(true)}
                   title="Pengaturan Google Drive"
@@ -1527,7 +1528,7 @@ export default function ReverseAuctionPage({
                 >
                   <i className="bi bi-cloud-check-fill text-emerald-600" />
                   <span className="font-medium">Drive</span>
-                </button>
+                </button>}
               </div>
             )}
 
@@ -2983,30 +2984,32 @@ export default function ReverseAuctionPage({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setDriveConnected(true);
-                  const now = new Date().toLocaleTimeString('id-ID', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  });
-                  setDriveSyncNote(`OAuth diperbarui (${now} WIB) · Folder penawaran siap.`);
-                  showToast('Koneksi Google Drive diperbarui.');
-                }}
+                disabled={driveTesting}
+                onClick={() => window.location.assign('/api/auctions/drive/connect')}
                 className="px-3.5 py-2 text-xs font-medium border border-slate-300 bg-white rounded-lg hover:bg-slate-50 cursor-pointer"
               >
                 Hubungkan ulang
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const now = new Date().toLocaleTimeString('id-ID', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  });
-                  setDriveSyncNote(
-                    `Uji unggah PDF berhasil pada ${now} WIB (test_upload_${selectedAuction?.id ?? 'auction'}.pdf).`
-                  );
-                  showToast('Uji unggah PDF ke Google Drive berhasil!');
+                disabled={driveTesting}
+                onClick={async () => {
+                  setDriveTesting(true);
+                  setDriveConnected(false);
+                  setDriveSyncNote('Sedang menguji unggahan PDF...');
+                  try {
+                    const response = await fetch('/api/auctions/drive/check-upload', {
+                      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.message) throw new Error(result.error || 'Uji unggah gagal.');
+                    setDriveSyncNote(result.message);
+                    setDriveConnected(true);
+                  } catch (error) {
+                    setDriveSyncNote(error instanceof Error ? error.message : 'Uji unggah gagal.');
+                  } finally {
+                    setDriveTesting(false);
+                  }
                 }}
                 className="px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg border-0 cursor-pointer"
               >

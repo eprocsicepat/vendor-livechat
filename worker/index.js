@@ -3700,7 +3700,7 @@ async function routeApi(request, env, executionContext) {
       return json({ message: "PDF uji berhasil diunggah dan dibaca kembali. File uji sudah dipindahkan ke Sampah." });
     } catch (cause) {
       console.error("auction_drive_maintenance_failed", String(cause?.message || cause).slice(0, 200));
-      return error("Pemeriksaan Drive belum berhasil. Periksa status folder dan coba lagi.", 503);
+      return error(cause instanceof DriveError ? cause.message : "Pemeriksaan Drive belum berhasil. Periksa status folder dan coba lagi.", 503);
     }
   }
   if (path === "/api/auctions/drive/connect" && ["GET", "POST"].includes(method)) {
