@@ -441,7 +441,22 @@ async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Reverse Auction sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
 }
 __name(acknowledge, "acknowledge");
-async function submitBid(db, auctionId, user, body, timestamp, env, file, audit2) {
+async function submitBid(db, auction, user, body, timestamp, env, file, audit2) {
+  const auctionId = auction.id;
+  const marker = "\n%%RA-DATA%%";
+  const at = auction.specification.indexOf(marker);
+  let expectedItems = [];
+  if (at >= 0) {
+    try {
+      const spec = JSON.parse(auction.specification.slice(at + marker.length));
+      if (Array.isArray(spec.items)) expectedItems = spec.items;
+    } catch {
+      return invalid("Spesifikasi RFQ tidak dapat dibaca. Muat ulang sebelum mengirim penawaran.", 409);
+    }
+  }
+  if (expectedItems.length && body?.items == null) {
+    return invalid("Harga satuan setiap barang wajib disertakan. Muat ulang formulir penawaran.");
+  }
   if (!Number.isSafeInteger(body?.amount) || body.amount <= 0) return invalid("Nominal penawaran harus bilangan bulat positif.");
   if (!Number.isSafeInteger(body.rfqVersion) || body.rfqVersion < 1) return invalid("Pilih versi RFQ untuk penawaran.");
   if (body.requestId !== void 0 && (typeof body.requestId !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId))) return invalid("ID penawaran tidak valid.");
@@ -452,9 +467,18 @@ async function submitBid(db, auctionId, user, body, timestamp, env, file, audit2
       try { raw = JSON.parse(raw); } catch { return invalid("Rincian barang tidak valid."); }
     }
     if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100) return invalid("Rincian barang tidak valid.");
+    if (expectedItems.length && raw.length !== expectedItems.length) return invalid("Lengkapi harga satuan untuk seluruh barang RFQ.");
+    const remaining = new Map(expectedItems.map(item => [item.code, item]));
     bidItems = [];
     let itemsTotal = 0;
-    for (const it of raw) {
+    for (const line of raw) {
+      const expected = remaining.get(line?.code);
+      if (expectedItems.length && (!expected || Number(expected.qty) !== Number(line?.qty))) {
+        return invalid("Barang atau kuantitas berbeda dari RFQ. Muat ulang formulir penawaran.");
+      }
+      if (expected) remaining.delete(line.code);
+      if (typeof line?.unitPrice !== "number") return invalid("Masukkan harga satuan untuk setiap barang.");
+      const it = expected ? { ...expected, unitPrice: line.unitPrice } : line;
       const qty = Number(it?.qty), unitPrice = Number(it?.unitPrice);
       const name = String(it?.name ?? "").slice(0, 200);
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1e6 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || unitPrice > 1e12 || !name) return invalid("Rincian barang tidak valid.");
@@ -640,11 +664,11 @@ async function auctionApi(request, env, user) {
   }
   if (method === "POST" && action === "bid") {
     if (staff) return deny();
-    if (!multipart) return submitBid(db, id, user, body, timestamp, env, null, captureAudit(request, body));
+    if (!multipart) return submitBid(db, auction, user, body, timestamp, env, null, captureAudit(request, body));
     const form = await request.formData().catch(() => null);
     if (!form?.get("document")) return invalid("Dokumen tidak terbaca.");
     const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), items: form.get("items") };
-    return submitBid(db, id, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields));
+    return submitBid(db, auction, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields));
   }
   if (method === "POST" && action === "status") return staff ? changeStatus(db, auction, user, body?.status, timestamp) : deny();
   return invalid("Operasi tidak tersedia.", 405);
