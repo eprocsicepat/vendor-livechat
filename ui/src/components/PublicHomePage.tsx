@@ -136,7 +136,7 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
               Selamat Datang di E-Procurement SiCepat
             </h1>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-2.5 mb-2">
-              <span className={badgeStyle}><i aria-hidden="true" className="bi bi-stars text-[11px]" />{auctions?.length ?? '—'} Reverse Auction Aktif</span>
+              <span className={badgeStyle}><i aria-hidden="true" className="bi bi-stars text-[11px]" />{auctions?.length ?? '—'} Pengadaan Aktif</span>
               <span className={badgeStyle}><i aria-hidden="true" className="bi bi-buildings text-[11px]" />+200 Vendor Aktif</span>
               <span className={badgeStyle}><i aria-hidden="true" className="bi bi-graph-up-arrow text-[11px]" />+150 Pengadaan /Bulan</span>
               <span className={badgeStyle}><i aria-hidden="true" className="bi bi-file-earmark-check text-[11px]" />+1.800 PO Release Tahun 2026</span>
@@ -146,15 +146,15 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
             </p>
           </div>
         </section>
-        <section aria-label="Reverse auction aktif" className="bg-[#f8f9fb] px-3 sm:px-8 py-4 sm:py-5 border-b border-slate-200">
+        <section aria-label="Pengadaan aktif" className="bg-[#f8f9fb] px-3 sm:px-8 py-4 sm:py-5 border-b border-slate-200">
           <div className="w-full max-w-[1600px] mx-auto">
-            <h2 className="text-sm font-bold text-slate-900 m-0 mb-3">Reverse Auction</h2>
+            <h2 className="text-sm font-bold text-slate-900 m-0 mb-3">Pengadaan</h2>
             {auctionFailed ? (
               <div role="alert" className="p-4 text-center text-slate-600">
-                Daftar reverse auction gagal dimuat. <button type="button" className="text-[#a91d32] underline cursor-pointer" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button>
+                Daftar pengadaan gagal dimuat. <button type="button" className="text-[#a91d32] underline cursor-pointer" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button>
               </div>
-            ) : auctions === null ? <p role="status" className="p-4 text-center text-slate-600">Memuat reverse auction…</p>
-              : auctions.length === 0 ? <p className="p-4 text-center text-slate-600">{signedIn ? 'Belum ada reverse auction yang dapat Anda akses.' : 'Masuk untuk melihat undangan Reverse Auction Anda.'}</p>
+            ) : auctions === null ? <p role="status" className="p-4 text-center text-slate-600">Memuat pengadaan…</p>
+              : auctions.length === 0 ? <p className="p-4 text-center text-slate-600">{signedIn ? 'Belum ada pengadaan yang dapat Anda akses.' : 'Masuk untuk melihat undangan Pengadaan Anda.'}</p>
               : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
                   {auctions.map(auction => <AuctionCard key={auction.id} auction={auction} signedIn={signedIn} />)}
                 </div>}
