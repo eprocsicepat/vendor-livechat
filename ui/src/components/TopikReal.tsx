@@ -58,17 +58,40 @@ function mapTopic(t: ApiTopic): TopikTopic {
   };
 }
 
+function topicIdFromRoute(): string | null {
+  const m = /^#\/workspace\/([\w-]+)/.exec(location.hash);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export default function TopikReal({ person, vendors, procurementMembers, onNavigate, onSignOut }: TopikRealProps) {
   const simulationRole = person.role === 'vendor' ? 'vendor' : 'procurement';
   const [topics, setTopics] = useState<TopikTopic[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(topicIdFromRoute);
   const [messages, setMessages] = useState<TopikMessage[]>([]);
   const [context, setContext] = useState<TopikContext | null>(null);
   const [loadingMessages, setLoadingMessages] = useState(false);
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selectedTopicId;
+
+  // Pilih topik sekaligus menyelaraskan URL, sehingga deep-link #/workspace/{id}
+  // (mis. dari kartu Update) tetap konsisten saat refresh / kembali.
+  const selectTopic = useCallback((id: string | null) => {
+    setSelectedTopicId(id);
+    const next = id ? `#/workspace/${encodeURIComponent(id)}` : '#/workspace';
+    if (location.hash !== next) history.replaceState(null, '', next);
+  }, []);
+
+  // Navigasi hash dari luar (kartu Update menyetel location.hash induk) ikut memilih topik.
+  useEffect(() => {
+    const sync = () => {
+      const id = topicIdFromRoute();
+      setSelectedTopicId((prev) => (prev === id ? prev : id));
+    };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
 
   const refreshTopics = useCallback(async () => {
     try {
@@ -156,7 +179,7 @@ export default function TopikReal({ person, vendors, procurementMembers, onNavig
       topics={topics}
       totalUnread={totalUnread}
       selectedTopicId={selectedTopicId}
-      onSelectTopic={setSelectedTopicId}
+      onSelectTopic={selectTopic}
       messages={messages}
       context={context}
       loadingMessages={loadingMessages}

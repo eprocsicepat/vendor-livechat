@@ -77,25 +77,19 @@ function makeCard(update, index) {
   const icon = makeElement("span", "icon");
   icon.innerHTML = iconTemplates[index % Math.max(1, iconTemplates.length)] || "";
   const heading = makeElement("h3");
-  if (update.topicId && update.topicProjectId) {
+  if (update.topicId) {
     const link = makeElement("a", "card-topic-link", update.title);
-    const url = new URL("/?view=conversation", document.baseURI);
-    url.hash = `/chat/${encodeURIComponent(update.topicProjectId)}/${encodeURIComponent(update.topicId)}`;
+    const url = new URL("/", document.baseURI);
+    url.hash = `/workspace/${encodeURIComponent(update.topicId)}`;
     link.href = url.href;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.setAttribute("aria-label", `Buka topik ${update.title} di jendela baru`);
+    link.setAttribute("aria-label", `Buka topik ${update.title} di ruang diskusi`);
     link.addEventListener("click", event => {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      const {availWidth, availHeight, availLeft = 0, availTop = 0} = window.screen;
-      // A blocked popup leaves the ordinary link action available. Detach
-      // the opener before navigating the new, same-origin blank window.
-      const popup = window.open("about:blank", "_blank", `popup=yes,width=${availWidth},height=${availHeight},left=${availLeft},top=${availTop},resizable=yes,scrollbars=yes`);
-      if (popup) {
-        popup.opener = null;
-        popup.location.replace(link.href);
-        event.preventDefault();
-      }
+      event.preventDefault();
+      // Buka chat topik di tampilan workspace pada jendela yang sama (bukan jendela baru).
+      const destination = `#/workspace/${encodeURIComponent(update.topicId)}`;
+      try { window.top.location.hash = destination; }
+      catch { window.location.href = link.href; }
     });
     heading.append(link);
   } else {
