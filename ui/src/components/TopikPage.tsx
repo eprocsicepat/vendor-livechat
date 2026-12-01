@@ -106,7 +106,7 @@ export default function TopikPage({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [inChatMobile, setInChatMobile] = useState(false);
-  const infoRef = useRef<HTMLDialogElement>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const selectedTopic = useMemo(
@@ -127,6 +127,11 @@ export default function TopikPage({
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages, selectedTopicId]);
+
+  // Tutup panel info saat berpindah topik.
+  useEffect(() => {
+    setInfoOpen(false);
+  }, [selectedTopicId]);
 
   const canWrite =
     !!selectedTopic &&
@@ -287,7 +292,7 @@ export default function TopikPage({
         <main
           className={`${
             inChatMobile ? 'flex' : 'hidden md:flex'
-          } flex-1 flex-col overflow-hidden bg-[#f8f9fa] min-w-0 min-h-0`}
+          } relative flex-1 flex-col overflow-hidden bg-[#f8f9fa] min-w-0 min-h-0`}
         >
           {creating ? <TopicCreateForm onCancel={()=>{setCreating(false);setInChatMobile(Boolean(selectedTopic))}} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');setDraft('');onTopicCreated(topic);setInChatMobile(true)}}/> : !selectedTopic ? (
             <div className="flex-1 bg-[#f8f9fa] flex flex-col items-center justify-center p-8 text-center">
@@ -313,28 +318,23 @@ export default function TopikPage({
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 text-[0.9rem] font-bold text-[#212529] truncate">{selectedTopic.title}</p>
-                  <p className="m-0 text-[0.72rem] text-[#6c757d] truncate">
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(true)}
+                  aria-label="Buka info topik"
+                  className="min-w-0 flex-1 cursor-pointer bg-transparent border-0 p-0 text-left"
+                >
+                  <span className="block text-[0.9rem] font-bold text-[#212529] truncate">{selectedTopic.title}</span>
+                  <span className="block text-[0.72rem] text-[#6c757d] truncate">
                     {selectedTopic.projectName} · {selectedTopic.status === 'open' ? 'Open' : 'Closed'}
                     {selectedTopic.isPrivate ? ' · Privat' : ''}
-                  </p>
-                </div>
-                <button type="button" aria-haspopup="dialog" onClick={() => infoRef.current?.showModal()}
+                  </span>
+                </button>
+                <button type="button" onClick={() => setInfoOpen((prev) => !prev)}
+                  aria-label="Info topik"
                   className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                   Informasi Lengkap
                 </button>
-                <dialog key={selectedTopic.id} ref={infoRef} aria-labelledby="topic-info-title"
-                  className="m-auto w-[min(36rem,92vw)] max-h-[80dvh] rounded-xl border border-slate-200 bg-white p-0 text-slate-800 shadow-xl backdrop:bg-black/40">
-                  <div className="sticky top-0 flex items-start justify-between gap-3 border-b bg-white p-4">
-                    <h2 id="topic-info-title" className="m-0 break-words text-base font-bold min-w-0">{selectedTopic.title}</h2>
-                    <button type="button" onClick={() => infoRef.current?.close()} className="shrink-0 rounded border px-2 py-1 text-xs">Tutup</button>
-                  </div>
-                  <div className="p-4">
-                    <h3 className="mb-2 text-sm font-semibold">Keterangan topik</h3>
-                    <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed">{selectedTopic.description.trim() ? selectedTopic.description : 'Belum ada keterangan untuk topik ini.'}</p>
-                  </div>
-                </dialog>
                 <button
                   type="button"
                   onClick={() => onSelectTopic(null)}
@@ -412,6 +412,52 @@ export default function TopikPage({
                         : 'Anda tidak memiliki akses menulis ke topik ini.'}
                   </p>
                 )}
+              </div>
+
+              {/* Info topik slide-over (seperti Info kontak Live Chat) */}
+              {infoOpen && (
+                <div
+                  onClick={() => setInfoOpen(false)}
+                  className="absolute inset-0 bg-black/25 z-10"
+                  aria-hidden="true"
+                />
+              )}
+              <div
+                aria-label="Info topik"
+                aria-hidden={!infoOpen}
+                className={`absolute top-0 bottom-0 right-0 w-[400px] max-w-full bg-[#343a40] text-[#c2c7d0] border-l border-white/10 transition-transform duration-200 ease-in-out flex flex-col z-20 ${
+                  infoOpen ? 'translate-x-0 shadow-[-4px_0_20px_rgba(0,0,0,0.25)]' : 'translate-x-full pointer-events-none'
+                }`}
+              >
+                <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 font-semibold text-white shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Tutup info topik"
+                    onClick={() => setInfoOpen(false)}
+                    className="bg-transparent border-0 text-[#c2c7d0] hover:text-white text-[1.1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-white/10"
+                  >
+                    <i className="bi bi-x-lg" />
+                  </button>
+                  <span>Info topik</span>
+                </div>
+                <div className="flex-1 overflow-y-auto px-4 pb-6">
+                  <div className="w-[120px] h-[120px] rounded-full mt-6 mb-3 mx-auto flex items-center justify-center bg-[#d01f3c] text-white">
+                    <i className="bi bi-chat-square-text text-[3rem]" />
+                  </div>
+                  <p className="text-center m-0 px-2 text-[1.15rem] font-semibold text-white [overflow-wrap:anywhere]">
+                    {selectedTopic.title}
+                  </p>
+                  <p className="text-center mt-[0.1rem] mb-0 px-4 text-[#8b929a] text-[0.9rem]">
+                    {selectedTopic.projectName} · {selectedTopic.status === 'open' ? 'Open' : 'Closed'}
+                    {selectedTopic.isPrivate ? ' · Privat' : ''}
+                  </p>
+                  <div className="mt-6 border-t border-white/10 pt-4">
+                    <h3 className="m-0 mb-2 text-[0.8rem] font-semibold uppercase tracking-wide text-[#8b929a]">Keterangan topik</h3>
+                    <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[0.9rem] leading-relaxed text-[#e9ecef]">
+                      {selectedTopic.description.trim() ? selectedTopic.description : 'Belum ada keterangan untuk topik ini.'}
+                    </p>
+                  </div>
+                </div>
               </div>
             </>
           )}
