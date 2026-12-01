@@ -33,6 +33,7 @@ interface ReverseAuctionPageProps {
   onSelectedAuctionChange?: (auctionId: string | null) => void;
   onUpdateAuctions: (updater: (prev: ReverseAuction[]) => ReverseAuction[]) => void;
   onCreateAuction?: (auction: ReverseAuction) => Promise<void>;
+  onEditAuction?: (updated: ReverseAuction, reason: string) => Promise<void>;
   onChangeAuctionStatus?: (
     auction: ReverseAuction,
     newStatus: AuctionStatus,
@@ -328,6 +329,7 @@ export default function ReverseAuctionPage({
   onSelectedAuctionChange,
   onUpdateAuctions,
   onCreateAuction,
+  onEditAuction,
   onChangeAuctionStatus,
   onSubmitAuctionBid,
   onSendAuctionDiscussion,
@@ -348,6 +350,8 @@ export default function ReverseAuctionPage({
   const [vendorStatusFilter, setVendorStatusFilter] = useState<string>('all');
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [createMode, setCreateMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [editReason, setEditReason] = useState('');
   const [bidMode, setBidMode] = useState(false);
   const [previewBid, setPreviewBid] = useState<AuctionBid | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
@@ -413,6 +417,7 @@ export default function ReverseAuctionPage({
       discussionTextareaRef.current.style.height = 'auto';
     }
     setCreateMode(false);
+    setEditMode(false);
     setEditVendorsOpen(false);
     setSendAttachmentsOpen(false);
     setDriveModalOpen(false);
@@ -449,6 +454,7 @@ export default function ReverseAuctionPage({
     const anyModal =
       driveModalOpen ||
       createMode ||
+      editMode ||
       bidMode ||
       previewBid !== null ||
       printModalOpen ||
@@ -460,6 +466,7 @@ export default function ReverseAuctionPage({
       if (e.key === 'Escape') {
         setDriveModalOpen(false);
         setCreateMode(false);
+        setEditMode(false);
         setBidMode(false);
         setPreviewBid(null);
         setPrintModalOpen(false);
@@ -472,6 +479,7 @@ export default function ReverseAuctionPage({
   }, [
     driveModalOpen,
     createMode,
+    editMode,
     bidMode,
     previewBid,
     printModalOpen,
@@ -735,17 +743,72 @@ export default function ReverseAuctionPage({
   const previewPpn = Math.round(bidTotalExcl * 0.11 * 100) / 100;
   const previewIncl = Math.round((bidTotalExcl + previewPpn) * 100) / 100;
 
+  const formIsEdit = editMode && !!selectedAuction;
+  const formLegacyEdit = formIsEdit && !selectedAuction!.specItems?.length;
+
   const handleSelectAuction = (id: string) => {
     setCreateMode(false);
+    setEditMode(false);
     setSelectedId(id);
     if (window.innerWidth < 768) {
       setInDetailMobile(true);
     }
   };
 
+  const resetAuctionForm = () => {
+    setNewTitle('');
+    setNewSpec('');
+    setNewItems([]);
+    setNewAddressCode('');
+    setItemQuery('');
+    setNewStatus('Live');
+    setNewCurrency('IDR');
+    setNewDate('');
+    setNewTime('');
+    setNewCloseMethod('hard');
+    setExtWindow(120);
+    setExtSeconds(120);
+    setExtLimit(3);
+    setNewVendorIds([]);
+    setVendorQuery('');
+    setEditReason('');
+  };
+
   const openCreateForm = () => {
     setCreateMode(true);
+    setEditMode(false);
     setSelectedId('');
+    if (window.innerWidth < 768) {
+      setInDetailMobile(true);
+    }
+  };
+
+  const openEditForm = () => {
+    const a = selectedAuction;
+    if (!a) return;
+    setNewTitle(a.title);
+    setNewSpec(a.specItems?.length ? a.specNotes ?? '' : a.spec);
+    setNewItems(a.specItems ? a.specItems.map((i) => ({ ...i })) : []);
+    setNewAddressCode(a.specAddressCode ?? '');
+    setItemQuery('');
+    setNewCurrency(a.createOptions?.currency ?? 'IDR');
+    const dl = a.createOptions?.deadline;
+    if (dl) {
+      const d = new Date(dl);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      setNewDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+      setNewTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
+    } else {
+      setNewDate('');
+      setNewTime('');
+    }
+    setNewCloseMethod(a.createOptions?.closeMethod ?? 'hard');
+    setExtWindow(a.createOptions?.extensionWindow ?? 120);
+    setExtSeconds(a.createOptions?.extensionSeconds ?? 120);
+    setExtLimit(a.createOptions?.extensionLimit ?? 3);
+    setEditReason('');
+    setCreateMode(false);
+    setEditMode(true);
     if (window.innerWidth < 768) {
       setInDetailMobile(true);
     }
@@ -853,20 +916,29 @@ export default function ReverseAuctionPage({
   const handleCreateAuction = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (simulationRole !== 'procurement') return;
+    const isEdit = editMode && !!selectedAuction;
+    const legacyEdit = isEdit && !selectedAuction!.specItems?.length;
     if (!newTitle.trim()) {
       showToast('Isi judul pengadaan.');
       return;
     }
-    if (!newItems.length) {
-      showToast('Pilih minimal satu barang yang diadakan.');
-      return;
-    }
-    if (newItems.some((i) => !Number.isFinite(i.qty) || i.qty < 1)) {
-      showToast('Jumlah setiap barang minimal 1.');
-      return;
+    if (legacyEdit) {
+      if (!newSpec.trim()) {
+        showToast('Isi spesifikasi pengadaan.');
+        return;
+      }
+    } else {
+      if (!newItems.length) {
+        showToast('Pilih minimal satu barang yang diadakan.');
+        return;
+      }
+      if (newItems.some((i) => !Number.isFinite(i.qty) || i.qty < 1)) {
+        showToast('Jumlah setiap barang minimal 1.');
+        return;
+      }
     }
     const address = masterAddresses.find((a) => a.addressCode === newAddressCode);
-    if (!address) {
+    if (!legacyEdit && !address) {
       showToast('Pilih alamat pengiriman.');
       return;
     }
@@ -875,11 +947,12 @@ export default function ReverseAuctionPage({
       return;
     }
     const deadlineMs = new Date(`${newDate}T${newTime}:00`).getTime();
-    if (!Number.isFinite(deadlineMs) || deadlineMs <= Date.now()) {
+    const originalDeadline = isEdit ? selectedAuction!.createOptions?.deadline : undefined;
+    if (!Number.isFinite(deadlineMs) || (deadlineMs <= Date.now() && deadlineMs !== originalDeadline)) {
       showToast('Batas penawaran harus di masa depan.');
       return;
     }
-    if (!newVendorIds.length) {
+    if (!isEdit && !newVendorIds.length) {
       showToast('Pilih minimal satu vendor yang diundang.');
       return;
     }
@@ -887,26 +960,77 @@ export default function ReverseAuctionPage({
       showToast('Pengaturan perpanjangan waktu tidak valid.');
       return;
     }
-    const itemLines = newItems
-      .map((i, n) => `${String.fromCharCode(65 + n)}. ${i.qty} ${i.uom} @ ${i.name} (${i.code})`)
-      .join('\n');
-    const notes = newSpec.trim();
-    const displaySpec = `${notes ? `Catatan tambahan: ${notes}\n\n` : ''}Barang yang diadakan:\n${itemLines}`;
-    const dataFooter = `\n%%RA-DATA%%${JSON.stringify({
-      items: newItems,
-      addr: { code: address.addressCode, name: address.addressName, detail: address.deliveryLocationDetail },
-      notes,
-    })}`;
-    const fullSpec = displaySpec + dataFooter;
+    let fullSpec: string;
+    let qtyLabel: string;
+    let addressLabel: string;
+    if (legacyEdit) {
+      fullSpec = newSpec.trim();
+      qtyLabel = selectedAuction!.qty;
+      addressLabel = selectedAuction!.address;
+    } else {
+      const itemLines = newItems
+        .map((i, n) => `${String.fromCharCode(65 + n)}. ${i.qty} ${i.uom} @ ${i.name} (${i.code})`)
+        .join('\n');
+      const notes = newSpec.trim();
+      const displaySpec = `${notes ? `Catatan tambahan: ${notes}\n\n` : ''}Barang yang diadakan:\n${itemLines}`;
+      const dataFooter = `\n%%RA-DATA%%${JSON.stringify({
+        items: newItems,
+        addr: { code: address!.addressCode, name: address!.addressName, detail: address!.deliveryLocationDetail },
+        notes,
+      })}`;
+      fullSpec = displaySpec + dataFooter;
+      const totalQty = newItems.reduce((sum, i) => sum + i.qty, 0);
+      qtyLabel =
+        newItems.length === 1 ? `${newItems[0].qty} ${newItems[0].uom}` : `${newItems.length} barang · ${totalQty} unit`;
+      addressLabel = `${address!.addressName} — ${address!.deliveryLocationDetail}`;
+    }
     if (fullSpec.length > 4000) {
       showToast('Spesifikasi melebihi batas 4000 karakter. Kurangi barang atau catatan.');
       return;
     }
-    const totalQty = newItems.reduce((sum, i) => sum + i.qty, 0);
-    const qtyLabel =
-      newItems.length === 1 ? `${newItems[0].qty} ${newItems[0].uom}` : `${newItems.length} barang · ${totalQty} unit`;
-    const id = String(Date.now()).slice(-12);
     const deadlineLabel = `Batas: ${new Date(deadlineMs).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB`;
+    const ruleLabel =
+      newCloseMethod === 'auto'
+        ? `Perpanjangan otomatis ${extSeconds} detik bila penawaran masuk ${extWindow} detik terakhir (maks. ${extLimit}x)`
+        : 'Reverse Auction ditutup saat batas penawaran tercapai';
+
+    if (isEdit) {
+      const updated: ReverseAuction = {
+        ...selectedAuction!,
+        title: newTitle.trim(),
+        spec: fullSpec,
+        qty: qtyLabel,
+        address: addressLabel,
+        deadline: deadlineLabel,
+        secondsLeft: Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000)),
+        rule: ruleLabel,
+        createOptions: {
+          currency: newCurrency,
+          deadline: deadlineMs,
+          closeMethod: newCloseMethod,
+          extensionWindow: extWindow,
+          extensionSeconds: extSeconds,
+          extensionLimit: extLimit,
+          vendorIds: selectedAuction!.createOptions?.vendorIds ?? [],
+        },
+      };
+      if (onEditAuction) {
+        try {
+          await onEditAuction(updated, editReason.trim() || 'Perubahan data pengadaan');
+        } catch (err) {
+          showToast((err as Error).message);
+          return;
+        }
+      } else {
+        onUpdateAuctions((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      }
+      setEditMode(false);
+      resetAuctionForm();
+      showToast('Perubahan pengadaan berhasil disimpan!');
+      return;
+    }
+
+    const id = String(Date.now()).slice(-12);
     const invitedNames = invitableVendors
       .filter((v) => newVendorIds.includes(v.id))
       .map((v) => ({ name: v.name, status: 'Menunggu konfirmasi' as const }));
@@ -917,13 +1041,10 @@ export default function ReverseAuctionPage({
       status: newStatus,
       secondsLeft: Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000)),
       deadline: deadlineLabel,
-      rule:
-        newCloseMethod === 'auto'
-          ? `Perpanjangan otomatis ${extSeconds} detik bila penawaran masuk ${extWindow} detik terakhir (maks. ${extLimit}x)`
-          : 'Reverse Auction ditutup saat batas penawaran tercapai',
+      rule: ruleLabel,
       spec: fullSpec,
       qty: qtyLabel,
-      address: `${address.addressName} — ${address.deliveryLocationDetail}`,
+      address: addressLabel,
       bids: [],
       history: [
         {
@@ -961,21 +1082,7 @@ export default function ReverseAuctionPage({
     }
     setSelectedId(id);
     setCreateMode(false);
-    setNewTitle('');
-    setNewSpec('');
-    setNewItems([]);
-    setNewAddressCode('');
-    setItemQuery('');
-    setNewStatus('Live');
-    setNewCurrency('IDR');
-    setNewDate('');
-    setNewTime('');
-    setNewCloseMethod('hard');
-    setExtWindow(120);
-    setExtSeconds(120);
-    setExtLimit(3);
-    setNewVendorIds([]);
-    setVendorQuery('');
+    resetAuctionForm();
     showToast('Reverse Auction baru berhasil dibuat!');
   };
 
@@ -1499,22 +1606,24 @@ export default function ReverseAuctionPage({
             inDetailMobile ? 'flex' : 'hidden md:flex'
           } flex-1 flex-col overflow-hidden bg-slate-50 min-w-0 min-h-0`}
         >
-          {createMode ? (
+          {createMode || formIsEdit ? (
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
               <header className="px-4 py-3 bg-white border-b border-slate-200 flex items-center gap-3 shrink-0">
                 <button
                   type="button"
-                  onClick={() => { setCreateMode(false); setInDetailMobile(false); }}
+                  onClick={() => { setCreateMode(false); setEditMode(false); setInDetailMobile(false); }}
                   aria-label="Kembali ke daftar"
                   className="md:hidden text-slate-500 bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
-                <h2 className="m-0 text-base font-bold text-slate-900 flex-1">Buat Reverse Auction Baru</h2>
+                <h2 className="m-0 text-base font-bold text-slate-900 flex-1">
+                  {formIsEdit ? `Edit Pengadaan · ${selectedAuction!.rfq}` : 'Buat Reverse Auction Baru'}
+                </h2>
                 <button
                   type="button"
-                  onClick={() => setCreateMode(false)}
-                  aria-label="Tutup form buat lelang"
+                  onClick={() => { setCreateMode(false); setEditMode(false); }}
+                  aria-label="Tutup form"
                   className="text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-x-lg" />
@@ -1536,6 +1645,7 @@ export default function ReverseAuctionPage({
                       className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
                     />
                   </div>
+                  {!formLegacyEdit && (
                   <div>
                     <label htmlFor="create-auction-item-search" className="block font-semibold mb-1">
                       Barang yang Dibeli <span className="text-[#d01f3c]">*</span>
@@ -1624,6 +1734,8 @@ export default function ReverseAuctionPage({
                       </ul>
                     )}
                   </div>
+                  )}
+                  {!formLegacyEdit && (
                   <div>
                     <label htmlFor="create-auction-address" className="block font-semibold mb-1">
                       Alamat Pengiriman <span className="text-[#d01f3c]">*</span>
@@ -1650,6 +1762,7 @@ export default function ReverseAuctionPage({
                       </p>
                     )}
                   </div>
+                  )}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="create-auction-currency" className="block font-semibold mb-1">
@@ -1671,17 +1784,26 @@ export default function ReverseAuctionPage({
                     </div>
                     <div>
                       <label htmlFor="create-auction-status" className="block font-semibold mb-1">
-                        Status Awal
+                        {formIsEdit ? 'Status Saat Ini' : 'Status Awal'}
                       </label>
-                      <select
-                        id="create-auction-status"
-                        value={newStatus}
-                        onChange={(e) => setNewStatus(e.target.value as 'Live' | 'Draf')}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
-                      >
-                        <option value="Live">Live</option>
-                        <option value="Draf">Draf</option>
-                      </select>
+                      {formIsEdit ? (
+                        <>
+                          <div className="w-full bg-slate-100 border border-slate-200 rounded-lg px-3 py-2 text-slate-600">
+                            {selectedAuction!.status}
+                          </div>
+                          <p className="mt-1 mb-0 text-slate-400">Status diubah lewat tombol Jeda / Tutup Lelang.</p>
+                        </>
+                      ) : (
+                        <select
+                          id="create-auction-status"
+                          value={newStatus}
+                          onChange={(e) => setNewStatus(e.target.value as 'Live' | 'Draf')}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                        >
+                          <option value="Live">Live</option>
+                          <option value="Draf">Draf</option>
+                        </select>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1772,6 +1894,7 @@ export default function ReverseAuctionPage({
                       </div>
                     )}
                   </div>
+                  {!formIsEdit && (
                   <div className="border border-slate-200 rounded-lg p-3 space-y-2">
                     <p className="m-0 font-semibold">
                       Vendor yang Diundang <span className="text-[#d01f3c]">*</span>
@@ -1818,23 +1941,50 @@ export default function ReverseAuctionPage({
                       )}
                     </div>
                   </div>
+                  )}
+                  {formIsEdit && (
+                    <p className="m-0 text-slate-400">
+                      <i className="bi bi-info-circle mr-1" />
+                      Vendor undangan dikelola lewat tab Vendor Diundang → Edit Vendor. Menyimpan perubahan akan menaikkan versi RFQ dan meminta vendor konfirmasi ulang.
+                    </p>
+                  )}
                   <div>
                     <label htmlFor="create-auction-spec" className="block font-semibold mb-1">
-                      Catatan / Spesifikasi Tambahan <span className="text-slate-400 font-normal">(opsional)</span>
+                      {formLegacyEdit ? (
+                        <>Spesifikasi Pengadaan <span className="text-[#d01f3c]">*</span></>
+                      ) : (
+                        <>Catatan / Spesifikasi Tambahan <span className="text-slate-400 font-normal">(opsional)</span></>
+                      )}
                     </label>
                     <textarea
                       id="create-auction-spec"
-                      rows={2}
+                      required={formLegacyEdit}
+                      rows={formLegacyEdit ? 6 : 2}
                       value={newSpec}
                       onChange={(e) => setNewSpec(e.target.value)}
-                      placeholder="Catatan tambahan untuk vendor (opsional)..."
+                      placeholder={formLegacyEdit ? 'Spesifikasi pengadaan lengkap...' : 'Catatan tambahan untuk vendor (opsional)...'}
                       className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
                     />
                   </div>
+                  {formIsEdit && (
+                    <div>
+                      <label htmlFor="edit-auction-reason" className="block font-semibold mb-1">
+                        Alasan Perubahan <span className="text-slate-400 font-normal">(opsional, tercatat di riwayat)</span>
+                      </label>
+                      <input
+                        id="edit-auction-reason"
+                        type="text"
+                        value={editReason}
+                        onChange={(e) => setEditReason(e.target.value)}
+                        placeholder="Contoh: Revisi jumlah barang sesuai kebutuhan user..."
+                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                      />
+                    </div>
+                  )}
                   <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                     <button
                       type="button"
-                      onClick={() => setCreateMode(false)}
+                      onClick={() => { setCreateMode(false); setEditMode(false); }}
                       className="px-4 py-2 text-xs rounded-lg border border-slate-300 bg-white cursor-pointer"
                     >
                       Batal
@@ -1843,7 +1993,7 @@ export default function ReverseAuctionPage({
                       type="submit"
                       className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer"
                     >
-                      Simpan Lelang
+                      {formIsEdit ? 'Simpan Perubahan' : 'Simpan Lelang'}
                     </button>
                   </div>
                 </div>
@@ -2041,6 +2191,13 @@ export default function ReverseAuctionPage({
                           )
                         ) : (
                           <>
+                            <button
+                              type="button"
+                              onClick={openEditForm}
+                              className="px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                            >
+                              <i className="bi bi-pencil mr-1" />Edit
+                            </button>
                             <button
                               type="button"
                               onClick={() =>

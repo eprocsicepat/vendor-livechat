@@ -33,6 +33,7 @@ type AuctionRow = {
   title: string;
   specification: string;
   status: 'draft' | 'live' | 'paused' | 'closed' | 'cancelled';
+  currency: string;
   deadline: number;
   paused_remaining_ms: number | null;
   rfq_version: number;
@@ -83,6 +84,7 @@ function parseAuctionSpec(specification: string): {
   address: string;
   specItems?: { code: string; name: string; qty: number; uom: string }[];
   specNotes?: string;
+  specAddressCode?: string;
 } {
   const idx = specification.indexOf(RA_DATA_MARKER);
   if (idx === -1) return { spec: specification, qty: 'Sesuai spesifikasi', address: DEFAULT_ADDRESS };
@@ -106,7 +108,7 @@ function parseAuctionSpec(specification: string): {
       const noteIdx = spec.indexOf('Catatan tambahan:');
       if (noteIdx !== -1) notes = spec.slice(noteIdx + 'Catatan tambahan:'.length).trim();
     }
-    return { spec, qty, address, specItems: items.length ? items : undefined, specNotes: notes || undefined };
+    return { spec, qty, address, specItems: items.length ? items : undefined, specNotes: notes || undefined, specAddressCode: data.addr?.code || undefined };
   } catch {
     return { spec, qty: 'Sesuai spesifikasi', address: DEFAULT_ADDRESS };
   }
@@ -160,6 +162,18 @@ function ruleLabel(row: AuctionRow): string {
     return `Perpanjangan otomatis ${row.extension_seconds} detik bila penawaran masuk ${row.extension_window} detik terakhir (maks. ${row.extension_limit}x)`;
   }
   return 'Reverse Auction ditutup saat batas penawaran tercapai';
+}
+
+function rowCreateOptions(row: AuctionRow) {
+  return {
+    currency: row.currency,
+    deadline: row.deadline,
+    closeMethod: row.close_method,
+    extensionWindow: row.extension_window,
+    extensionSeconds: row.extension_seconds,
+    extensionLimit: row.extension_limit,
+    vendorIds: [] as string[],
+  };
 }
 
 function describeEvent(e: EventRow): string {
@@ -339,6 +353,7 @@ export default function ReverseAuctionReal({
         deadline: deadlineLabel(row),
         rule: ruleLabel(row),
         ...parseAuctionSpec(row.specification),
+        createOptions: rowCreateOptions(row),
         bids: [],
         history: [],
         // Vendor hanya menerima lelang yang diikutinya dari server; tandai agar filter "Di Ikuti" benar.
@@ -504,6 +519,28 @@ export default function ReverseAuctionReal({
     await refreshRef.current();
   };
 
+  const handleEditAuction = async (updated: ReverseAuction, reason: string) => {
+    const uuid = requireUuid(updated);
+    const opts = updated.createOptions;
+    if (!opts) throw new Error('Data perubahan tidak lengkap.');
+    const rfqVersion = detail?.auction.id === uuid ? detail.auction.rfq_version : rows.find((r) => r.id === uuid)?.rfq_version;
+    if (!rfqVersion) throw new Error('Versi RFQ belum termuat. Coba lagi.');
+    await apiJson(`/api/auctions/${uuid}/edit`, {
+      title: updated.title,
+      specification: updated.spec,
+      currency: opts.currency,
+      deadline: opts.deadline,
+      closeMethod: opts.closeMethod,
+      extensionWindow: opts.extensionWindow,
+      extensionSeconds: opts.extensionSeconds,
+      extensionLimit: opts.extensionLimit,
+      reason,
+      rfqVersion,
+    });
+    revisionRef.current = null;
+    await refreshRef.current();
+  };
+
   const handleChangeAuctionStatus = async (auction: ReverseAuction, newStatus: AuctionStatus) => {
     if (isVendor) {
       // Penutupan otomatis ditangani server; vendor tidak boleh mengubah status.
@@ -599,6 +636,7 @@ export default function ReverseAuctionReal({
         onSelectedAuctionChange={handleSelectedAuctionChange}
         onUpdateAuctions={handleUpdateAuctions}
         onCreateAuction={handleCreateAuction}
+        onEditAuction={handleEditAuction}
         onChangeAuctionStatus={handleChangeAuctionStatus}
         onSubmitAuctionBid={handleSubmitAuctionBid}
         onSendAuctionDiscussion={handleSendAuctionDiscussion}

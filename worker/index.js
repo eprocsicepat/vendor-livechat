@@ -702,6 +702,32 @@ async function auctionOperations(request, db, user, id, action) {
     if (!result.meta.changes) return problem("Revisi hanya tersedia sebelum bid pertama. Periksa status, versi, dan perubahan spesifikasi.", 409);
     return respond({ ok: true });
   }
+  if (action === "edit" && staff) {
+    const title = field(body?.title, 4e3), spec = field(body?.specification, 4e3);
+    const reason = field(body?.reason, 1e3) || "Perubahan data pengadaan";
+    const currency = typeof body?.currency === "string" ? body.currency.trim().toUpperCase() : "";
+    const deadline = body?.deadline;
+    const closeMethod = body?.closeMethod ?? "hard";
+    const extensionWindow = body?.extensionWindow ?? 120, extensionSeconds = body?.extensionSeconds ?? 120, extensionLimit = body?.extensionLimit ?? 3;
+    if (!title || !spec || !/^[A-Z]{3}$/.test(currency) || !Number.isSafeInteger(deadline) || !Number.isSafeInteger(body?.rfqVersion)) {
+      return problem("Lengkapi judul, spesifikasi, mata uang, batas waktu, dan versi RFQ.", 400);
+    }
+    if (!["hard", "auto"].includes(closeMethod) || ![extensionWindow, extensionSeconds, extensionLimit].every((n) => Number.isSafeInteger(n) && n > 0) || extensionWindow > 86400 || extensionSeconds > 86400 || extensionLimit > 100) {
+      return problem("Pengaturan perpanjangan waktu tidak valid.", 400);
+    }
+    const current = await db.prepare("SELECT status,deadline FROM auctions WHERE id=?").bind(id).first();
+    if (!current) return problem("Auction tidak ditemukan.", 404);
+    if (!["draft", "live", "paused"].includes(current.status)) return problem("Lelang yang sudah ditutup atau dibatalkan tidak dapat diedit.", 409);
+    if (deadline !== current.deadline && deadline <= now2) return problem("Batas penawaran baru harus di masa depan.", 400);
+    const results = await db.batch([
+      db.prepare(`UPDATE auction_rfqs SET title=?1 WHERE id=(SELECT rfq_id FROM auctions WHERE id=?2 AND rfq_version=?3 AND status IN ('draft','live','paused'))`).bind(title, id, body.rfqVersion),
+      db.prepare(`UPDATE auctions SET currency=?1,deadline=?2,close_method=?3,extension_window=?4,extension_seconds=?5,extension_limit=?6 WHERE id=?7 AND rfq_version=?8 AND status IN ('draft','live','paused')`).bind(currency, deadline, closeMethod, extensionWindow, extensionSeconds, extensionLimit, id, body.rfqVersion),
+      db.prepare(`INSERT INTO auction_revisions(auction_id,version,specification,reason,actor_id,created_at)
+        SELECT a.id,a.rfq_version+1,?1,?2,?3,?4 FROM auctions a WHERE a.id=?5 AND a.rfq_version=?6 AND a.status IN ('draft','live','paused')`).bind(spec, reason, user.id, now2, id, body.rfqVersion)
+    ]);
+    if (!results[2].meta.changes) return problem("Edit gagal: versi RFQ berubah atau status lelang tidak mengizinkan. Muat ulang halaman.", 409);
+    return respond({ ok: true });
+  }
   if (action === "questions" && !staff) {
     const question = field(body?.question, 2e3);
     if (!question) return problem("Isi pertanyaan (maksimum 2.000 karakter).", 400);
@@ -3649,7 +3675,7 @@ async function routeApi(request, env, executionContext) {
   }
   if (path === "/api/auctions" || path.startsWith("/api/auctions/")) {
     const user = (await getSession(request, env))?.user;
-    const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|questions|answer)$/.exec(path);
+    const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|edit|questions|answer)$/.exec(path);
     if (operation) return auctionOperations(request, env.DB, user, operation[1], operation[2]);
     return auctionApi(request, env, user);
   }

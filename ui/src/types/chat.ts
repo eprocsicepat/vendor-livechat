@@ -122,6 +122,7 @@ export interface ReverseAuction {
   };
   specItems?: { code: string; name: string; qty: number; uom: string }[];
   specNotes?: string;
+  specAddressCode?: string;
 }
 
 export type SimulationRole = 'vendor' | 'procurement';
