@@ -79,7 +79,7 @@ function TopicCard({topic, signedIn}: {topic: PublicTopic; signedIn: boolean}) {
           </div>
         </div>
       </div>
-      <a href={signedIn ? '#/chat/' + encodeURIComponent(topic.project_id) + '/' + encodeURIComponent(topic.id) : '#/login/topic/' + encodeURIComponent(topic.project_id) + '/' + encodeURIComponent(topic.id)}
+      <a href={signedIn ? '#/workspace/' + encodeURIComponent(topic.id) : '#/login/topic/' + encodeURIComponent(topic.project_id) + '/' + encodeURIComponent(topic.id)}
         aria-label={'View Details · ' + topic.title}
         className="block text-center w-full py-2 px-4 rounded-full bg-white hover:bg-[#fdf2f4] border border-[#d01f3c]/60 text-[#a91d32] text-xs font-semibold transition-colors">
         View Details
