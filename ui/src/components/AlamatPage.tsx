@@ -27,16 +27,14 @@ interface AlamatPageProps {
 }
 
 interface FilterState {
-  addressCode: string;
-  addressName: string;
+  search: string;
   province: string;
   city: string;
   status: string;
 }
 
 const EMPTY_FILTERS: FilterState = {
-  addressCode: '',
-  addressName: '',
+  search: '',
   province: '',
   city: '',
   status: '',
@@ -57,8 +55,7 @@ export default function AlamatPage({
   onNavigate,
   onSignOut,
 }: AlamatPageProps) {
-  const [draftFilters, setDraftFilters] = useState<FilterState>(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
@@ -83,30 +80,37 @@ export default function AlamatPage({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [addresses]);
 
+  const updateFilter = (key: keyof FilterState, value: string) => {
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setCurrentPage(1);
+  };
+
   const cityOptions = useMemo(() => {
     const set = new Set<string>(CITY_PROVINCE_POOL.map((x) => x.city));
     addresses.forEach((a) => {
-      if (!draftFilters.province || a.province === draftFilters.province) {
+      if (!filters.province || a.province === filters.province) {
         set.add(a.city);
       }
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [addresses, draftFilters.province]);
+  }, [addresses, filters.province]);
 
   const filteredAddresses = useMemo(() => {
-    const qCode = appliedFilters.addressCode.trim().toLowerCase();
-    const qName = appliedFilters.addressName.trim().toLowerCase();
+    const q = filters.search.trim().toLowerCase();
 
     return addresses.filter((item) => {
-      if (qCode && !item.addressCode.toLowerCase().includes(qCode)) return false;
-      if (qName && !item.addressName.toLowerCase().includes(qName)) return false;
-      if (appliedFilters.province && item.province !== appliedFilters.province)
+      if (
+        q &&
+        !item.addressCode.toLowerCase().includes(q) &&
+        !item.addressName.toLowerCase().includes(q)
+      )
         return false;
-      if (appliedFilters.city && item.city !== appliedFilters.city) return false;
-      if (appliedFilters.status && item.status !== appliedFilters.status) return false;
+      if (filters.province && item.province !== filters.province) return false;
+      if (filters.city && item.city !== filters.city) return false;
+      if (filters.status && item.status !== filters.status) return false;
       return true;
     });
-  }, [addresses, appliedFilters]);
+  }, [addresses, filters]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAddresses.length / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -116,15 +120,8 @@ export default function AlamatPage({
     return filteredAddresses.slice(start, start + rowsPerPage);
   }, [filteredAddresses, safePage, rowsPerPage]);
 
-  const handleApplyFilter = (e: FormEvent) => {
-    e.preventDefault();
-    setAppliedFilters(draftFilters);
-    setCurrentPage(1);
-  };
-
   const handleResetFilter = () => {
-    setDraftFilters(EMPTY_FILTERS);
-    setAppliedFilters(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
     setCurrentPage(1);
   };
 
@@ -251,48 +248,21 @@ export default function AlamatPage({
               </button>
             </div>
 
-            <form onSubmit={handleApplyFilter} className="space-y-3.5">
+            <div className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
                   <label
-                    htmlFor="fltAddrCode"
+                    htmlFor="fltAddrSearch"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Address Code
+                    Cari Alamat
                   </label>
                   <input
-                    id="fltAddrCode"
+                    id="fltAddrSearch"
                     type="text"
-                    value={draftFilters.addressCode}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({
-                        ...prev,
-                        addressCode: e.target.value,
-                      }))
-                    }
-                    placeholder="Cari address code..."
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="fltAddrName"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Address Name
-                  </label>
-                  <input
-                    id="fltAddrName"
-                    type="text"
-                    value={draftFilters.addressName}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({
-                        ...prev,
-                        addressName: e.target.value,
-                      }))
-                    }
-                    placeholder="Cari address name..."
+                    value={filters.search}
+                    onChange={(e) => updateFilter('search', e.target.value)}
+                    placeholder="Cari address code / address name..."
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   />
                 </div>
@@ -306,14 +276,15 @@ export default function AlamatPage({
                   </label>
                   <select
                     id="fltProvince"
-                    value={draftFilters.province}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({
+                    value={filters.province}
+                    onChange={(e) => {
+                      setFilters((prev) => ({
                         ...prev,
                         province: e.target.value,
                         city: '',
-                      }))
-                    }
+                      }));
+                      setCurrentPage(1);
+                    }}
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   >
                     <option value="">Pilih province</option>
@@ -334,10 +305,8 @@ export default function AlamatPage({
                   </label>
                   <select
                     id="fltAddrCity"
-                    value={draftFilters.city}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({ ...prev, city: e.target.value }))
-                    }
+                    value={filters.city}
+                    onChange={(e) => updateFilter('city', e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   >
                     <option value="">Pilih city</option>
@@ -358,10 +327,8 @@ export default function AlamatPage({
                   </label>
                   <select
                     id="fltAddrStatus"
-                    value={draftFilters.status}
-                    onChange={(e) =>
-                      setDraftFilters((prev) => ({ ...prev, status: e.target.value }))
-                    }
+                    value={filters.status}
+                    onChange={(e) => updateFilter('status', e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   >
                     <option value="">Pilih status</option>
@@ -372,13 +339,6 @@ export default function AlamatPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <button
-                  type="submit"
-                  className="py-2 px-4 bg-[#a91d32] hover:bg-[#8f182a] text-white text-xs font-semibold rounded-md border-0 cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <i className="bi bi-search" />
-                  <span>Tampilkan</span>
-                </button>
                 <button
                   type="button"
                   onClick={handleResetFilter}
@@ -396,7 +356,7 @@ export default function AlamatPage({
                   <span>Download</span>
                 </button>
               </div>
-            </form>
+            </div>
           </section>
 
           {/* Table Card */}
