@@ -102,6 +102,7 @@ export default function TopikPage({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [inChatMobile, setInChatMobile] = useState(false);
+  const infoRef = useRef<HTMLDialogElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const selectedTopic = useMemo(
@@ -314,6 +315,21 @@ export default function TopikPage({
                     {selectedTopic.isPrivate ? ' · Privat' : ''}
                   </p>
                 </div>
+                <button type="button" aria-haspopup="dialog" onClick={() => infoRef.current?.showModal()}
+                  className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                  Informasi Lengkap
+                </button>
+                <dialog key={selectedTopic.id} ref={infoRef} aria-labelledby="topic-info-title"
+                  className="m-auto w-[min(36rem,92vw)] max-h-[80dvh] rounded-xl border border-slate-200 bg-white p-0 text-slate-800 shadow-xl backdrop:bg-black/40">
+                  <div className="sticky top-0 flex items-start justify-between gap-3 border-b bg-white p-4">
+                    <h2 id="topic-info-title" className="m-0 break-words text-base font-bold min-w-0">{selectedTopic.title}</h2>
+                    <button type="button" onClick={() => infoRef.current?.close()} className="shrink-0 rounded border px-2 py-1 text-xs">Tutup</button>
+                  </div>
+                  <div className="p-4">
+                    <h3 className="mb-2 text-sm font-semibold">Keterangan topik</h3>
+                    <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed">{selectedTopic.description.trim() ? selectedTopic.description : 'Belum ada keterangan untuk topik ini.'}</p>
+                  </div>
+                </dialog>
                 <button
                   type="button"
                   onClick={() => onSelectTopic(null)}
