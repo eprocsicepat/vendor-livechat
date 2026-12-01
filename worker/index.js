@@ -3832,11 +3832,11 @@ async function routeApi(request, env, executionContext) {
       getUser(request, env)
     ]);
     const updates = row ? await hydrateTimelineTopicLinks(env, JSON.parse(row.content_json)) : null;
-    return json({ updates, revision: row?.updated_at ?? 0, canEdit: isProcurement(user) });
+    return json({ updates, revision: row?.updated_at ?? 0, canEdit: user?.role === "admin" });
   }
   if (path === "/api/timeline-updates" && method === "PUT") {
     const user = await requireUser(request, env);
-    if (!isProcurement(user)) return error("Hanya Procurement dan Super Admin yang dapat mengubah Update Pengadaan.", 403);
+    if (user?.role !== "admin") return error("Hanya Super Admin yang dapat mengubah Update Pengadaan.", 403);
     const body = await request.json().catch(() => null);
     if (!Number.isSafeInteger(body?.revision) || body.revision < 0 || body.revision >= Number.MAX_SAFE_INTEGER) {
       return error("Muat ulang daftar update sebelum menyimpan perubahan.", 409);
