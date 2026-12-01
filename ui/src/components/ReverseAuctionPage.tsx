@@ -382,11 +382,7 @@ export default function ReverseAuctionPage({
   const [driveConnected, setDriveConnected] = useState(true);
   const [driveSyncNote, setDriveSyncNote] = useState('Terhubung ke folder eProc_Penawaran_2026');
 
-  // Send attachments form state
-  const [attachmentRecipient, setAttachmentRecipient] = useState('procurement@sicepat.com');
-  const [attachmentNotes, setAttachmentNotes] = useState(
-    'Berikut terlampir seluruh dokumen penawaran resmi peserta Reverse Auction.'
-  );
+  // Lampiran penawaran: PDF terbaru dari tiap vendor (diunduh dari dokumen asli).
 
   // Edit vendor form state
   const [newVendorName, setNewVendorName] = useState('');
@@ -1134,13 +1130,37 @@ export default function ReverseAuctionPage({
     showToast(`Rincian dokumen ${bid.file} diunduh.`);
   };
 
+  const latestAttachments = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { actor: string; time: string; bidId: string; filename: string }[] = [];
+    for (const h of selectedAuction?.history ?? []) {
+      if (h.bidId && h.filename && !seen.has(h.actor)) {
+        seen.add(h.actor);
+        out.push({ actor: h.actor, time: h.time, bidId: h.bidId, filename: h.filename });
+      }
+    }
+    return out;
+  }, [selectedAuction]);
+
+  const downloadAttachment = (bidId: string) => {
+    if (!selectedAuction) return;
+    const link = document.createElement('a');
+    link.href = `/api/auctions/${selectedAuction.id}/document?bid=${encodeURIComponent(bidId)}`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   const handleSendAllAttachments = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedAuction) return;
-    const targetEmail = attachmentRecipient.trim() || 'procurement@sicepat.com';
-    const fileCount = selectedAuction.bids.length;
+    if (!selectedAuction || latestAttachments.length === 0) return;
+    latestAttachments.forEach((item, idx) => {
+      window.setTimeout(() => downloadAttachment(item.bidId), idx * 700);
+    });
+    const fileCount = latestAttachments.length;
     if (onLogAttachmentsSent) {
-      await onLogAttachmentsSent(selectedAuction, targetEmail, fileCount);
+      await onLogAttachmentsSent(selectedAuction, 'procurement@sicepat.com', fileCount);
     } else {
       onUpdateAuctions((prev) =>
         prev.map((a) =>
@@ -1150,7 +1170,7 @@ export default function ReverseAuctionPage({
                 history: [
                   {
                     time: 'Baru saja',
-                    text: `Mengirim ${fileCount} lampiran penawaran ke ${targetEmail}`,
+                    text: `Mengunduh ${fileCount} PDF penawaran terbaru per vendor`,
                     actor: userName,
                   },
                   ...a.history,
@@ -1161,7 +1181,7 @@ export default function ReverseAuctionPage({
       );
     }
     setSendAttachmentsOpen(false);
-    showToast(`${fileCount} lampiran penawaran dikirim ke ${targetEmail}.`);
+    showToast(`${fileCount} PDF penawaran terbaru (per vendor) diunduh.`);
   };
 
   const handleAddVendorToAuction = async (e: FormEvent<HTMLFormElement>) => {
@@ -2162,7 +2182,7 @@ export default function ReverseAuctionPage({
                               onClick={() => setSendAttachmentsOpen(true)}
                               className="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 border-0 rounded-lg cursor-pointer whitespace-nowrap"
                             >
-                              Send All Attachments
+                              Unduh Semua PDF
                             </button>
                           )}
                         </div>
@@ -2512,6 +2532,17 @@ export default function ReverseAuctionPage({
                           >
                             {h.text}
                           </p>
+                          {h.filename && h.bidId && (
+                            <a
+                              href={`/api/auctions/${selectedAuction.id}/document?bid=${encodeURIComponent(h.bidId)}`}
+                              download
+                              className="mt-1 inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-900 hover:underline font-medium break-all"
+                            >
+                              <i className="bi bi-file-earmark-pdf shrink-0" />
+                              <span>{h.filename}</span>
+                              <i className="bi bi-download text-[0.7rem] shrink-0" />
+                            </a>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2897,7 +2928,7 @@ export default function ReverseAuctionPage({
           >
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 m-0 text-base">
-                Kirim Semua Lampiran Penawaran
+                Unduh Semua Lampiran Penawaran
               </h3>
               <button
                 type="button"
@@ -2909,47 +2940,33 @@ export default function ReverseAuctionPage({
               </button>
             </div>
             <div className="space-y-3 text-xs">
-              <div>
-                <label htmlFor="attachment-recipient" className="block font-semibold mb-1">
-                  Email Tujuan
-                </label>
-                <input
-                  id="attachment-recipient"
-                  required
-                  type="email"
-                  value={attachmentRecipient}
-                  onChange={(e) => setAttachmentRecipient(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
-                />
-              </div>
+              <p className="m-0 text-slate-500">
+                PDF <strong>terbaru dari tiap vendor</strong> yang mengajukan penawaran. Klik nama
+                file untuk mengunduh satu per satu, atau unduh semua sekaligus.
+              </p>
               <div>
                 <span className="block font-semibold mb-1">
-                  Daftar File PDF ({selectedAuction.bids.length} file)
+                  Daftar PDF Terbaru ({latestAttachments.length} vendor)
                 </span>
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-1 max-h-32 overflow-y-auto">
-                  {selectedAuction.bids.length === 0 ? (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-1.5 max-h-48 overflow-y-auto">
+                  {latestAttachments.length === 0 ? (
                     <span className="text-slate-400">Belum ada dokumen penawaran.</span>
                   ) : (
-                    selectedAuction.bids.map((b, idx) => (
-                      <div key={`${b.file}-${idx}`} className="flex items-center gap-2 text-slate-700">
-                        <i className="bi bi-file-earmark-pdf text-[#d01f3c]" />
-                        <span className="truncate">{b.file}</span>
+                    latestAttachments.map((item) => (
+                      <div key={item.bidId} className="flex items-center justify-between gap-2 text-slate-700">
+                        <a
+                          href={`/api/auctions/${selectedAuction.id}/document?bid=${encodeURIComponent(item.bidId)}`}
+                          download
+                          className="flex items-center gap-2 min-w-0 text-sky-600 hover:text-sky-800 hover:underline"
+                        >
+                          <i className="bi bi-file-earmark-pdf text-[#d01f3c] shrink-0" />
+                          <span className="truncate">{item.filename}</span>
+                        </a>
+                        <span className="text-slate-400 shrink-0 ml-2 truncate max-w-[8rem]">{item.actor}</span>
                       </div>
                     ))
                   )}
                 </div>
-              </div>
-              <div>
-                <label htmlFor="attachment-notes" className="block font-semibold mb-1">
-                  Catatan Email
-                </label>
-                <textarea
-                  id="attachment-notes"
-                  rows={2}
-                  value={attachmentNotes}
-                  onChange={(e) => setAttachmentNotes(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
-                />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -2962,10 +2979,10 @@ export default function ReverseAuctionPage({
               </button>
               <button
                 type="submit"
-                disabled={selectedAuction.bids.length === 0}
+                disabled={latestAttachments.length === 0}
                 className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer disabled:opacity-50"
               >
-                Kirim Lampiran
+                Unduh Semua PDF
               </button>
             </div>
           </form>

@@ -179,7 +179,7 @@ function describeEvent(e: EventRow): string {
     }
     case 'bid': {
       const amount = typeof detail.amount === 'number' ? rupiah(detail.amount) : '';
-      return `Penawaran ${amount}${e.filename ? ` · ${e.filename}` : ''}`;
+      return `Penawaran ${amount}`;
     }
     case 'ack':
       return 'Konfirmasi penerimaan RFQ';
@@ -386,6 +386,7 @@ export default function ReverseAuctionReal({
         text: describeEvent(e),
         actor: e.actor_name ?? 'Sistem',
         highlight: e.type === 'bid',
+        ...(e.type === 'bid' && e.filename ? { bidId: e.id, filename: e.filename } : {}),
       }));
     const discussions: AuctionDiscussionMessage[] = [];
     const sortedQuestions = questions.slice().sort((a, b) => a.created_at - b.created_at);

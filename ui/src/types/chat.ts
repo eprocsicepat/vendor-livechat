@@ -56,6 +56,8 @@ export interface AuctionHistoryItem {
   text: string;
   actor: string;
   highlight?: boolean;
+  bidId?: string;
+  filename?: string;
 }
 
 export type InvitedVendorStatus =
