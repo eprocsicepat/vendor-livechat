@@ -98,10 +98,15 @@ function makeCard(update, index) {
   }
   const date = makeElement("span", `date status-${updateStatus(update)}`, updateDateLabel(update));
   head.append(icon, date, heading);
-  const description=makeElement("p");
-  const details=update.description.split(/\s*\|\s*(?=(?:[\p{Extended_Pictographic}\uFE0F\s]*)?(?:Wilayah|Mulai Pekerjaan|Status)\s*:)/iu);
-  details.forEach((detail,i)=>description.append(makeElement("span","update-detail-line",(i?" ":"")+detail)));
-  card.append(head,description);
+  card.append(head);
+  if (update.source) card.append(makeElement("p", "card-source", update.source));
+  const body = String(update.description || "");
+  if (body.trim()) {
+    const description=makeElement("p");
+    const details=body.split(/\s*\|\s*(?=(?:[\p{Extended_Pictographic}\uFE0F\s]*)?(?:Wilayah|Mulai Pekerjaan|Status)\s*:)/iu);
+    details.forEach((detail,i)=>description.append(makeElement("span","update-detail-line",(i?" ":"")+detail)));
+    card.append(description);
+  }
   if (canEdit && update.kind !== "topic" && !update.topicProjectId) card.append(makeElement("small", "topic-link-help", "Belum terhubung ke topik"));
   item.append(card);
   return item;
@@ -214,7 +219,8 @@ function topicEntries() {
         date,
         status: topic.topic_status === "closed" ? "closed" : "open",
         title: topic.topic_title,
-        description: `${topic.project_name} · ${count} pesan${description ? `\n${description}` : ""}`,
+        source: `${topic.project_name} · ${count} pesan`,
+        description,
         topicId: topic.topic_id,
       };
     })
