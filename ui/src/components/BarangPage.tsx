@@ -27,16 +27,14 @@ interface BarangPageProps {
 }
 
 interface FilterState {
-  itemCode: string;
-  itemName: string;
+  search: string;
   materialGroup: string;
   uom: string;
   status: string;
 }
 
 const EMPTY_FILTERS: FilterState = {
-  itemCode: '',
-  itemName: '',
+  search: '',
   materialGroup: '',
   uom: '',
   status: '',
@@ -84,12 +82,15 @@ export default function BarangPage({
   };
 
   const filteredItems = useMemo(() => {
-    const qCode = filters.itemCode.trim().toLowerCase();
-    const qName = filters.itemName.trim().toLowerCase();
+    const q = filters.search.trim().toLowerCase();
 
     const list = items.filter((item) => {
-      if (qCode && !item.itemCode.toLowerCase().includes(qCode)) return false;
-      if (qName && !item.itemName.toLowerCase().includes(qName)) return false;
+      if (
+        q &&
+        !item.itemCode.toLowerCase().includes(q) &&
+        !item.itemName.toLowerCase().includes(q)
+      )
+        return false;
       if (filters.materialGroup && item.materialGroup !== filters.materialGroup)
         return false;
       if (filters.uom && item.uom !== filters.uom) return false;
@@ -251,34 +252,17 @@ export default function BarangPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
                   <label
-                    htmlFor="fltItemCode"
+                    htmlFor="fltItemSearch"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Item Code
+                    Cari Barang
                   </label>
                   <input
-                    id="fltItemCode"
+                    id="fltItemSearch"
                     type="text"
-                    value={filters.itemCode}
-                    onChange={(e) => updateFilter('itemCode', e.target.value)}
-                    placeholder="Cari item code..."
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="fltItemName"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Item Name
-                  </label>
-                  <input
-                    id="fltItemName"
-                    type="text"
-                    value={filters.itemName}
-                    onChange={(e) => updateFilter('itemName', e.target.value)}
-                    placeholder="Cari item name..."
+                    value={filters.search}
+                    onChange={(e) => updateFilter('search', e.target.value)}
+                    placeholder="Cari item code / item name..."
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-[#d01f3c] focus:ring-1 focus:ring-[#d01f3c]"
                   />
                 </div>
