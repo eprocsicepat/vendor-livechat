@@ -1621,8 +1621,8 @@ export default function ReverseAuctionPage({
           } flex-1 flex-col overflow-hidden bg-slate-50 min-w-0 min-h-0`}
         >
           {createMode || formIsEdit ? (
-            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <header className="px-4 py-3 bg-white border-b border-slate-200 flex items-center gap-3 shrink-0">
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
+              <header className="px-4 pt-4 pb-2 md:px-6 md:pt-6 flex items-center gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => { setCreateMode(false); setEditMode(false); setInDetailMobile(false); }}
@@ -1631,7 +1631,7 @@ export default function ReverseAuctionPage({
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
-                <h2 className="m-0 text-base font-bold text-slate-900 flex-1">
+                <h2 className="m-0 text-lg font-bold text-slate-900 flex-1">
                   {formIsEdit ? `Edit Pengadaan · ${selectedAuction!.rfq}` : 'Buat Reverse Auction Baru'}
                 </h2>
                 <button
@@ -1643,8 +1643,8 @@ export default function ReverseAuctionPage({
                   <i className="bi bi-x-lg" />
                 </button>
               </header>
-              <form onSubmit={handleCreateAuction} className="flex-1 overflow-y-auto min-h-0">
-                <div className="max-w-2xl mx-auto p-4 sm:p-6 space-y-4 text-xs">
+              <form onSubmit={handleCreateAuction} className="flex-1 overflow-y-auto min-h-0 px-4 pb-6 md:px-6">
+                <div className="w-full max-w-2xl pt-3 space-y-4 text-sm">
                   <div>
                     <label htmlFor="create-auction-title" className="block font-semibold mb-1">
                       Judul Pengadaan <span className="text-[#d01f3c]">*</span>
@@ -1656,7 +1656,7 @@ export default function ReverseAuctionPage({
                       value={newTitle}
                       onChange={(e) => setNewTitle(e.target.value)}
                       placeholder="Contoh: Pengadaan Monitor Dell 27 Inch IT"
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                      className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                     />
                   </div>
                   {!formLegacyEdit && (
@@ -1673,7 +1673,7 @@ export default function ReverseAuctionPage({
                         onChange={(e) => setItemQuery(e.target.value)}
                         placeholder="Cari kode / nama barang, lalu klik untuk menambah..."
                         autoComplete="off"
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-2"
+                        className="w-full bg-white border border-slate-300 rounded-md pl-8 pr-3 py-2"
                       />
                       {itemQuery.trim() && (
                         <div className="absolute z-20 mt-1 w-full max-h-48 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg">
@@ -1758,7 +1758,7 @@ export default function ReverseAuctionPage({
                       id="create-auction-address"
                       value={newAddressCode}
                       onChange={(e) => setNewAddressCode(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                      className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                     >
                       <option value="">Pilih alamat pengiriman...</option>
                       {masterAddresses
@@ -1777,7 +1777,7 @@ export default function ReverseAuctionPage({
                     )}
                   </div>
                   )}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="create-auction-currency" className="block font-semibold mb-1">
                         Mata Uang
@@ -1786,7 +1786,7 @@ export default function ReverseAuctionPage({
                         id="create-auction-currency"
                         value={newCurrency}
                         onChange={(e) => setNewCurrency(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                        className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                       >
                         <option value="IDR">IDR — Rupiah</option>
                         <option value="USD">USD — Dolar AS</option>
@@ -1812,7 +1812,7 @@ export default function ReverseAuctionPage({
                           id="create-auction-status"
                           value={newStatus}
                           onChange={(e) => setNewStatus(e.target.value as 'Live' | 'Draf')}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                          className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                         >
                           <option value="Live">Live</option>
                           <option value="Draf">Draf</option>
@@ -1820,7 +1820,7 @@ export default function ReverseAuctionPage({
                       )}
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="create-auction-date" className="block font-semibold mb-1">
                         Tanggal Batas Penawaran <span className="text-[#d01f3c]">*</span>
@@ -1831,7 +1831,7 @@ export default function ReverseAuctionPage({
                         type="date"
                         value={newDate}
                         onChange={(e) => setNewDate(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                        className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                       />
                     </div>
                     <div>
@@ -1844,7 +1844,7 @@ export default function ReverseAuctionPage({
                         type="time"
                         value={newTime}
                         onChange={(e) => setNewTime(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                        className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                       />
                     </div>
                   </div>
@@ -1856,13 +1856,13 @@ export default function ReverseAuctionPage({
                       id="create-auction-close-method"
                       value={newCloseMethod}
                       onChange={(e) => setNewCloseMethod(e.target.value as 'hard' | 'auto')}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                      className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                     >
                       <option value="hard">Tutup saat batas waktu</option>
                       <option value="auto">Perpanjangan otomatis bila ada penawaran terakhir</option>
                     </select>
                     {newCloseMethod === 'auto' && (
-                      <div className="grid grid-cols-3 gap-3 mt-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
                         <div>
                           <label htmlFor="create-ext-window" className="block text-slate-500 mb-1">
                             Detik terakhir
@@ -1874,7 +1874,7 @@ export default function ReverseAuctionPage({
                             max={86400}
                             value={extWindow}
                             onChange={(e) => setExtWindow(Math.floor(Number(e.target.value) || 0))}
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                            className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                           />
                         </div>
                         <div>
@@ -1888,7 +1888,7 @@ export default function ReverseAuctionPage({
                             max={86400}
                             value={extSeconds}
                             onChange={(e) => setExtSeconds(Math.floor(Number(e.target.value) || 0))}
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                            className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                           />
                         </div>
                         <div>
@@ -1902,18 +1902,18 @@ export default function ReverseAuctionPage({
                             max={100}
                             value={extLimit}
                             onChange={(e) => setExtLimit(Math.floor(Number(e.target.value) || 0))}
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                            className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                           />
                         </div>
                       </div>
                     )}
                   </div>
                   {!formIsEdit && (
-                  <div className="border border-slate-200 rounded-lg p-3 space-y-2">
+                  <div className="space-y-2">
                     <p className="m-0 font-semibold">
                       Vendor yang Diundang <span className="text-[#d01f3c]">*</span>
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
                       <input
                         type="search"
                         value={vendorQuery}
@@ -1977,7 +1977,7 @@ export default function ReverseAuctionPage({
                       value={newSpec}
                       onChange={(e) => setNewSpec(e.target.value)}
                       placeholder={formLegacyEdit ? 'Spesifikasi pengadaan lengkap...' : 'Catatan tambahan untuk vendor (opsional)...'}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                      className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                     />
                   </div>
                   {formIsEdit && (
@@ -1991,21 +1991,21 @@ export default function ReverseAuctionPage({
                         value={editReason}
                         onChange={(e) => setEditReason(e.target.value)}
                         placeholder="Contoh: Revisi jumlah barang sesuai kebutuhan user..."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                        className="w-full bg-white border border-slate-300 rounded-md px-3 py-2"
                       />
                     </div>
                   )}
-                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <div className="flex flex-wrap gap-2 pt-2">
                     <button
                       type="button"
                       onClick={() => { setCreateMode(false); setEditMode(false); }}
-                      className="px-4 py-2 text-xs rounded-lg border border-slate-300 bg-white cursor-pointer"
+                      className="px-4 py-2 text-sm rounded-lg border border-slate-300 bg-white cursor-pointer"
                     >
                       Batal
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer"
+                      className="px-4 py-2 text-sm font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer"
                     >
                       {formIsEdit ? 'Simpan Perubahan' : 'Simpan Lelang'}
                     </button>
