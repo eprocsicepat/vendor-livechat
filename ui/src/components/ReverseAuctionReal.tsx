@@ -47,7 +47,7 @@ type AuctionRow = {
 
 type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
-type EventRow = { id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
+type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
 type RoomDetail = { auction: AuctionRow; bids: BidRow[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
 
@@ -644,6 +644,13 @@ export default function ReverseAuctionReal({
         activeProcurementId={isVendor ? procurementMembers[0]?.id ?? '' : person.id}
         vendors={vendors}
         procurementMembers={procurementMembers}
+        summaryPdfUrl={selectedUuid ? '/api/auctions/' + encodeURIComponent(selectedUuid) + '/summary-pdf?inline=1' : undefined}
+        onDownloadDraft={async auction => {
+          const id = requireUuid(auction);
+          if (!detail || detail.auction.id !== id) throw new Error('Tunggu rincian penawaran selesai dimuat.');
+          const { downloadDraft } = await import('../auctionDraft');
+          await downloadDraft(id, auction.id, auction.title, detail.events);
+        }}
         masterItems={masterItems}
         masterAddresses={masterAddresses}
         invitableVendors={invitableVendors}

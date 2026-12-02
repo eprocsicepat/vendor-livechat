@@ -630,7 +630,7 @@ async function auctionApi(request, env, user) {
       "content-type": "application/pdf",
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
-      "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(filename).replace(/'/g, "%27")
+      "content-disposition": (new URL(request.url).searchParams.get("inline") === "1" ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(filename).replace(/'/g, "%27")
     }});
   }
   if (method === "GET" && action === "report") {

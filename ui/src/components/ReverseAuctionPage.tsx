@@ -18,6 +18,8 @@ import type {
 import AppSidebar from './AppSidebar';
 
 interface ReverseAuctionPageProps {
+  summaryPdfUrl?: string;
+  onDownloadDraft?: (auction: ReverseAuction) => Promise<void>;
   userName: string;
   userAvatarUrl?: string;
   userRoleLabel: string;
@@ -338,7 +340,7 @@ export default function ReverseAuctionPage({
   onAddInvitedVendor,
   onUpdateInvitedVendorStatus,
   onRemoveInvitedVendor,
-  onLogAttachmentsSent,
+  onLogAttachmentsSent, summaryPdfUrl, onDownloadDraft,
   initialAuctionIdToOpen,
   onConsumeInitialAuctionId,
   onNavigate,
@@ -704,7 +706,13 @@ export default function ReverseAuctionPage({
     [printModalOpen, selectedAuction, userName]
   );
 
+  const printFrame = useRef<HTMLIFrameElement>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
   const handlePrintNow = () => {
+    if (summaryPdfUrl) {
+      printFrame.current?.contentWindow?.print();
+      return;
+    }
     if (!summaryHtml) return;
     const win = window.open('', '_blank', 'width=980,height=760');
     if (!win) {
@@ -2362,10 +2370,17 @@ export default function ReverseAuctionPage({
                           {simulationRole === 'procurement' && (
                             <button
                               type="button"
-                              onClick={() => setSendAttachmentsOpen(true)}
+                              disabled={draftBusy || (!!onDownloadDraft && !selectedAuctionDetails)}
+                              onClick={async () => {
+                                if (!onDownloadDraft) { setSendAttachmentsOpen(true); return; }
+                                setDraftBusy(true);
+                                try { await onDownloadDraft(selectedAuction); }
+                                catch (error) { showToast(error instanceof Error ? error.message : 'Gagal membuat draft email.'); }
+                                finally { setDraftBusy(false); }
+                              }}
                               className="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 border-0 rounded-lg cursor-pointer whitespace-nowrap"
                             >
-                              Unduh Semua PDF
+                              {draftBusy ? 'Menyiapkan draf…' : 'Unduh Semua PDF'}
                             </button>
                           )}
                         </div>
@@ -3129,7 +3144,7 @@ export default function ReverseAuctionPage({
             </div>
 
             <iframe
-              srcDoc={summaryHtml}
+              ref={printFrame} src={summaryPdfUrl} srcDoc={summaryPdfUrl ? undefined : summaryHtml}
               title="Pratinjau ringkasan cetak"
               className="w-full flex-1 min-h-[60dvh] border border-slate-200 rounded-lg bg-white"
             />
