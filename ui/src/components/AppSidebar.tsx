@@ -142,6 +142,16 @@ export default function AppSidebar({
       .join('') || 'NP';
 
   const collapsed = isMobileRail ? false : sidebarMini;
+  const menuLinks = [
+    ['dashboard', 'Dashboard', 'speedometer2'],
+    ['reverse-auction', 'Submit Penawaran', 'lightning-charge-fill'],
+    ...availableLinks(portalRole || (userRoleLabel === 'Super Admin' ? 'admin' : simulationRole)),
+  ] as const;
+  const menuButtonClass = (key: string) => [
+    'relative w-full flex items-center gap-2 rounded-md py-2 text-left',
+    collapsed ? 'justify-center px-0' : 'px-3',
+    activePage === key ? 'bg-[#d01f3c] text-white' : 'text-[#c2c7d0] hover:bg-white/10',
+  ].join(' ');
   const isVendor = portalRole === 'vendor' || (!portalRole && simulationRole === 'vendor');
 
 
@@ -333,65 +343,34 @@ export default function AppSidebar({
             </p>
           )}
 
-          <ul className="list-none my-1 px-2">
-            <li>
+          <nav aria-label="Fitur portal" className="mx-2 mt-1 mb-4">
+            {menuLinks.map(([key, label, icon]) => (
               <button
+                key={key}
                 type="button"
-                title="Dashboard"
-                aria-current={activePage === 'dashboard' ? 'page' : undefined}
+                aria-current={activePage === key ? 'page' : undefined}
+                aria-label={label}
+                title={label}
                 onClick={() => {
                   setMobileOpen(false);
-                  onNavigate('dashboard');
+                  onNavigate(key as PageRoute);
                 }}
-                className={`w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
-                  collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
-                } ${
-                  activePage === 'dashboard'
-                    ? 'bg-[#d01f3c] text-white'
-                    : 'bg-transparent text-[#c2c7d0] hover:bg-white/[0.08] hover:text-white'
-                }`}
+                className={menuButtonClass(key)}
               >
-                <i className="bi bi-speedometer2 text-[1rem]" />
-                {!collapsed && <span>Dashboard</span>}
+                <i className={'bi bi-' + icon} />
+                {!collapsed && label}
+                {(key === 'workspace' || key === 'live-chat') && (
+                  <UnreadBadge count={key === 'workspace' ? unread.topic : unread.chat} active={activePage === key} collapsed={collapsed} />
+                )}
               </button>
-            </li>
-            <li>
-              <button
-                type="button"
-                title="Submit Penawaran"
-                aria-current={activePage === 'reverse-auction' ? 'page' : undefined}
-                onClick={() => {
-                  setMobileOpen(false);
-                  onNavigate('reverse-auction');
-                }}
-                className={`w-full flex items-center gap-[0.6rem] mb-0.5 rounded-[0.375rem] border-0 cursor-pointer text-[1rem] transition-colors ${
-                  collapsed ? 'justify-center py-2.5 px-0' : 'px-3 py-2.5'
-                } ${
-                  activePage === 'reverse-auction'
-                    ? 'bg-[#d01f3c] text-white'
-                    : 'bg-transparent text-[#c2c7d0] hover:bg-white/[0.08] hover:text-white'
-                }`}
-              >
-                <i className="bi bi-lightning-charge-fill text-[1rem]" />
-                {!collapsed && <span>Submit Penawaran</span>}
-              </button>
-            </li>
-
-          </ul>
-
-          <nav aria-label="Fitur portal" className="mx-2 mb-4">
-            {availableLinks(portalRole || (userRoleLabel==='Super Admin'?'admin':simulationRole)).map(([key,label,icon])=>
-              <button key={key} aria-current={activePage===key?'page':undefined} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} className={'relative w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
-                <i className={'bi bi-'+icon}/>{!collapsed&&label}
-                {(key==='workspace'||key==='live-chat')&&<UnreadBadge count={key==='workspace'?unread.topic:unread.chat} active={String(activePage)===key} collapsed={collapsed}/>}
-              </button>)}
+            ))}
           </nav>
 
           {simulationRole === 'procurement' && (
             <nav aria-label="Data Procurement" className="mx-2 mb-4">
               {([['vendor','Vendor','people'],['barang','Barang','box-seam'],['alamat','Alamat','geo-alt']] as const).map(([key,label,icon])=>(
                 <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} aria-current={activePage===key?'page':undefined}
-                  className={'w-full flex items-center gap-2 rounded-md py-2 px-3 text-left '+(String(activePage)===key?'bg-[#d01f3c] text-white':'text-[#c2c7d0] hover:bg-white/10')}>
+                  className={menuButtonClass(key)}>
                   <i className={'bi bi-'+icon}/>{!collapsed&&label}
                 </button>
               ))}

@@ -82,6 +82,11 @@ async function api(path: string, data?: unknown, method?: string) {
   return result;
 }
 
+const messageTimestamp = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
 function fmtTime(ms: number): string {
   return new Date(ms).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
@@ -182,7 +187,7 @@ export default function LiveChatReal({
       senderName: name,
       senderRoleLabel: m.sender_role === 'procurement' ? member?.section ?? 'Procurement' : undefined,
       text: m.body,
-      time: fmtTime(m.created_at),
+      time: messageTimestamp.format(m.created_at) + ' WIB',
     };
   }
 

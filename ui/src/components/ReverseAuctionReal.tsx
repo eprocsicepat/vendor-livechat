@@ -42,13 +42,16 @@ type AuctionRow = {
   extension_window: number;
   extension_seconds: number;
   extension_limit: number;
+  bid_count: number;
+  vendor_count: number;
+  my_acknowledged_at?: number | null;
   created_at: number;
 };
 
 type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
 type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
-type QuestionRow = { id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
+type QuestionRow = { id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
 type RoomDetail = { auction: AuctionRow; bids: BidRow[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
 
 const STATUS_TO_UI: Record<AuctionRow['status'], AuctionStatus> = {
@@ -131,11 +134,6 @@ function formatDateTimeWIB(ms: number): string {
   return `${p.day} ${p.month} ${p.year}, ${p.hh}.${p.mm} WIB`;
 }
 
-function formatClockWIB(ms: number): string {
-  const p = wibParts(ms);
-  return `${p.hh}.${p.mm} WIB`;
-}
-
 function rupiah(amount: number): string {
   return 'Rp ' + amount.toLocaleString('id-ID', { maximumFractionDigits: 2 });
 }
@@ -213,8 +211,8 @@ function describeEvent(e: EventRow): string {
   }
 }
 
-async function apiJson<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, body === undefined ? {} : {
+async function apiJson<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, body === undefined ? { signal } : {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -249,22 +247,15 @@ export default function ReverseAuctionReal({
   useEffect(() => {
     if (isVendor) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const [items, addrs, vendorList] = await Promise.all([
-          apiJson<{ records: MasterItem[] }>('/api/catalog/barang'),
-          apiJson<{ records: MasterAddress[] }>('/api/catalog/alamat'),
-          apiJson<{ vendors: { id: string; name: string }[] }>('/api/auctions/vendors'),
-        ]);
-        if (!cancelled) {
-          setMasterItems(items.records);
-          setMasterAddresses(addrs.records);
-          setInvitableVendors(vendorList.vendors);
-        }
-      } catch {
-        // Katalog master bersifat opsional; form akan menampilkan petunjuk bila kosong.
-      }
-    })();
+    // Keep each available directory usable even if another request fails.
+    void Promise.allSettled([
+      apiJson<{ records: MasterItem[] }>('/api/catalog/barang')
+        .then(data => { if (!cancelled) setMasterItems(data.records); }),
+      apiJson<{ records: MasterAddress[] }>('/api/catalog/alamat')
+        .then(data => { if (!cancelled) setMasterAddresses(data.records); }),
+      apiJson<{ vendors: { id: string; name: string }[] }>('/api/auctions/vendors')
+        .then(data => { if (!cancelled) setInvitableVendors(data.vendors); }),
+    ]);
     return () => { cancelled = true; };
   }, [isVendor]);
 
@@ -272,6 +263,7 @@ export default function ReverseAuctionReal({
   const revisionRef = useRef<string | null>(null);
   const selectedUuidRef = useRef<string | null>(null);
   const errorTimerRef = useRef<number | undefined>(undefined);
+  const activeRequest = useRef<AbortController | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
 
   selectedUuidRef.current = selectedUuid;
@@ -283,17 +275,22 @@ export default function ReverseAuctionReal({
   }, []);
 
   const refresh = useCallback(async () => {
+    activeRequest.current?.abort();
+    const request = new AbortController();
+    activeRequest.current = request;
+    const uuid = selectedUuidRef.current;
+    const current = () => !request.signal.aborted && selectedUuidRef.current === uuid;
     try {
       const params = new URLSearchParams();
-      const uuid = selectedUuidRef.current;
       if (uuid) {
         params.set('selected', uuid);
         if (revisionRef.current) params.set('revision', revisionRef.current);
       }
       const query = params.toString();
       const data = await apiJson<{ auctions: AuctionRow[]; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
-        '/api/auctions' + (query ? '?' + query : '')
+        '/api/auctions' + (query ? '?' + query : ''), undefined, request.signal
       );
+      if (!current()) return;
       setRows(data.auctions);
       setServerTime(data.serverTime);
       if (initialUuidRef.current) {
@@ -303,35 +300,48 @@ export default function ReverseAuctionReal({
           initialUuidRef.current = null;
         }
       }
-      if (data.selectedDetail && !data.selectedDetail.unchanged) {
-        revisionRef.current = data.selectedDetail.revision;
+      if (!data.selectedDetail) {
+        revisionRef.current = null;
+        setDetail(null);
+        setQuestions([]);
+      } else if (!data.selectedDetail.unchanged) {
+        revisionRef.current = null;
         setDetail(data.selectedDetail);
         try {
-          const ops = await apiJson<{ questions: QuestionRow[] }>(`/api/auctions/${data.selectedDetail.auction.id}/operations`);
+          const ops = await apiJson<{ questions: QuestionRow[] }>(`/api/auctions/${data.selectedDetail.auction.id}/operations`, undefined, request.signal);
+          if (!current()) return;
           setQuestions(ops.questions);
+          revisionRef.current = data.selectedDetail.revision;
         } catch {
-          setQuestions([]);
+          if (current()) setQuestions([]);
         }
       }
     } catch (e) {
-      showError((e as Error).message);
+      if (current()) showError((e as Error).message);
+    } finally {
+      if (activeRequest.current === request) activeRequest.current = null;
     }
   }, [showError]);
 
   refreshRef.current = refresh;
 
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refreshRef.current(), 8000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
-
-  useEffect(() => {
     revisionRef.current = null;
     setDetail(null);
     setQuestions([]);
-    void refreshRef.current();
-  }, [selectedUuid]);
+    const poll = () => {
+      if (!document.hidden && !activeRequest.current) void refresh();
+    };
+    poll();
+    const timer = window.setInterval(poll, 8000);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', poll);
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+    };
+  }, [selectedUuid, refresh]);
 
   useEffect(() => () => {
     if (errorTimerRef.current !== undefined) window.clearTimeout(errorTimerRef.current);
@@ -355,10 +365,12 @@ export default function ReverseAuctionReal({
         rule: ruleLabel(row),
         ...parseAuctionSpec(detail?.auction.id === row.id ? detail.auction.specification : row.specification),
         createOptions: rowCreateOptions(row),
+        bidCount: row.bid_count,
+        vendorCount: row.vendor_count,
         bids: [],
         history: [],
-        // Vendor hanya menerima lelang yang diikutinya dari server; tandai agar filter "Di Ikuti" benar.
-        vendors: isVendor ? [{ name: person.name, status: 'RFQ Dikonfirmasi' as const }] : [],
+        myParticipation: isVendor ? row.bid_count > 0 || row.my_acknowledged_at != null : undefined,
+        vendors: isVendor ? [{ name: person.name, status: row.bid_count > 0 ? 'Sudah Bid' as const : row.my_acknowledged_at != null ? 'RFQ Dikonfirmasi' as const : 'Menunggu konfirmasi' as const }] : [],
         discussions: [],
       })),
     [rows, detail, serverTime, isVendor, person.name]
@@ -416,20 +428,20 @@ export default function ReverseAuctionReal({
         highlight: e.type === 'bid',
         ...(e.type === 'bid' && e.filename ? { bidId: e.id, filename: e.filename } : {}),
       }));
-    const discussions: AuctionDiscussionMessage[] = [];
-    const sortedQuestions = questions.slice().sort((a, b) => a.created_at - b.created_at);
-    for (const q of sortedQuestions) {
-      const assignment = detail.assignments.find((a) => a.vendor_name === q.vendor_name);
-      const vendorKey = isVendor ? person.id : assignment?.vendor_id ?? q.vendor_name;
+    const discussions: (AuctionDiscussionMessage & { sentAt: number })[] = [];
+    for (const q of questions) {
+      const vendorKey = q.vendor_id ?? (isVendor ? person.id : q.vendor_name);
       const parts = splitVendorName(q.vendor_name);
       discussions.push({
         id: q.id,
         senderRole: 'vendor',
+        vendorId: vendorKey,
         alias: getVendorAliasForAuction(detail.auction.reference, vendorKey),
         vendorCompany: parts.company,
         vendorName: parts.name,
         text: q.question,
-        time: formatClockWIB(q.created_at),
+        time: formatDateTimeWIB(q.created_at),
+        sentAt: q.created_at,
       });
       if (q.answer && q.answered_at) {
         discussions.push({
@@ -438,10 +450,12 @@ export default function ReverseAuctionReal({
           alias: 'PR',
           procurementPic: 'Tim Procurement',
           text: q.answer,
-          time: formatClockWIB(q.answered_at),
+          time: formatDateTimeWIB(q.answered_at),
+          sentAt: q.answered_at,
         });
       }
     }
+    discussions.sort((a, b) => a.sentAt - b.sentAt);
     return { bids, history, vendors, discussions, bidDocIdsByVendor: {}, vendorDocIdsByName: {} };
   }, [detail, questions, selectedUuid, isVendor, person.id]);
 
@@ -656,6 +670,7 @@ export default function ReverseAuctionReal({
         invitableVendors={invitableVendors}
         auctions={auctions}
         selectedAuctionDetails={selectedAuctionDetails}
+        detailReference={detail?.auction.reference}
         onSelectedAuctionChange={handleSelectedAuctionChange}
         onUpdateAuctions={handleUpdateAuctions}
         onCreateAuction={handleCreateAuction}

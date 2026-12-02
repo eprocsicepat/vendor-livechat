@@ -62,7 +62,7 @@ export default function App() {
     if (!nativePage || person?.role !== 'vendor' || restricted) return;
     const report = () => {
       if (document.visibilityState === 'visible') {
-        void fetch('/api/presence', {method:'PATCH'}).catch(()=>{});
+        void fetch('/api/presence?count=0', {method:'PATCH'}).catch(()=>{});
       }
     };
     report();

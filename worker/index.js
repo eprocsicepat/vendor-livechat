@@ -425,11 +425,12 @@ async function roomDetails(db, auction, user, staff) {
   };
 }
 __name(roomDetails, "roomDetails");
-async function roomRevision(db, auctionId, staff) {
+async function roomRevision(db, auctionId, staff, viewerId) {
   const row = await db.prepare(`SELECT
     COALESCE((SELECT rowid FROM auction_events WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0) AS event_revision,
-    ${staff ? "COALESCE((SELECT rowid FROM auction_audit WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0)" : "0"} AS audit_revision`).bind(auctionId).first();
-  return `${row?.event_revision || 0}:${row?.audit_revision || 0}`;
+    ${staff ? "COALESCE((SELECT rowid FROM auction_audit WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0)" : "0"} AS audit_revision,
+    COALESCE((SELECT revision FROM auction_discussion_revisions WHERE auction_id=?1 AND viewer_id=?2),0) AS discussion_revision`).bind(auctionId, staff ? "" : viewerId).first();
+  return `${row?.event_revision || 0}:${row?.audit_revision || 0}:${row?.discussion_revision || 0}`;
 }
 __name(roomRevision, "roomRevision");
 async function changeStatus(db, auction, user, next, timestamp) {
@@ -599,7 +600,7 @@ async function auctionApi(request, env, user) {
     const selected = results.find((item) => item.id === params.get("selected"));
     let selectedDetail = null;
     if (selected) {
-      const revision = await roomRevision(db, selected.id, staff);
+      const revision = await roomRevision(db, selected.id, staff, user.id);
       selectedDetail = params.get("revision") === revision ? { unchanged: true, auctionId: selected.id, revision, serverTime: timestamp } : await roomDetails(db, { ...selected, revision }, user, staff);
     }
     return reply({ auctions: results, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
@@ -647,7 +648,7 @@ async function auctionApi(request, env, user) {
     return reply({ report: summary.results[0], results: rows.results, userScope: staff ? "staff" : "vendor" });
   }
   if (method === "GET" && !action) {
-    const revision = await roomRevision(db, id, staff);
+    const revision = await roomRevision(db, id, staff, user.id);
     if (new URL(request.url).searchParams.get("revision") === revision) {
       return reply({ unchanged: true, auctionId: id, revision, serverTime: timestamp });
     }
@@ -739,7 +740,7 @@ async function auctionOperations(request, db, user, id, action) {
     const [allowed, revisions, questions] = await db.batch([
       accessibleAuction,
       db.prepare("SELECT version,specification,reason,created_at FROM auction_revisions WHERE auction_id=? ORDER BY version DESC").bind(id),
-      db.prepare(`SELECT q.id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
+      db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
         FROM auction_questions q JOIN users u ON u.id=q.vendor_id
         WHERE q.auction_id=? AND (?=1 OR q.vendor_id=?) ORDER BY q.created_at DESC,q.id`).bind(id, Number(staff), user.id)
     ]);
@@ -2227,15 +2228,23 @@ var makeId = /* @__PURE__ */ __name((prefix = "id") => `${prefix}_${crypto.rando
 async function touchPortalPresence(env, session) {
   if (!["vendor", "procurement"].includes(session.user.role)) return;
   const seenAt = now();
-  const [previous] = await env.DB.batch([
-    env.DB.prepare("SELECT seen_at FROM portal_presence WHERE user_id = ? AND session_hash = ?").bind(session.user.id, session.tokenHash),
-    env.DB.prepare(
+  const update = env.DB.prepare(
       `INSERT INTO portal_presence (user_id, session_hash, seen_at) VALUES (?, ?, ?)
        ON CONFLICT(user_id, session_hash) DO UPDATE SET seen_at = excluded.seen_at
        WHERE portal_presence.seen_at < excluded.seen_at - 10000`
-    ).bind(session.user.id, session.tokenHash, seenAt)
-  ]);
-  if (!(previous.results?.[0]?.seen_at >= seenAt - PORTAL_PRESENCE_MS)) portalCountCache.delete(env.DB);
+    ).bind(session.user.id, session.tokenHash, seenAt);
+  const cached = portalCountCache.get(env.DB);
+  if (cached?.pending || cached?.until > seenAt) {
+    const [previous] = await env.DB.batch([
+      env.DB.prepare("SELECT seen_at FROM portal_presence WHERE user_id = ? AND session_hash = ?").bind(session.user.id, session.tokenHash),
+      update
+    ]);
+    if (!(previous.results?.[0]?.seen_at >= seenAt - PORTAL_PRESENCE_MS)) portalCountCache.delete(env.DB);
+  } else {
+    const result = await update.run();
+    // Another request may have started computing the count while the write was in flight.
+    if (result.meta.changes) portalCountCache.delete(env.DB);
+  }
   await maintainPortalPresence(env, seenAt);
 }
 __name(touchPortalPresence, "touchPortalPresence");
@@ -3333,6 +3342,24 @@ async function getSupportMessages(env, vendorId) {
   return result.results || [];
 }
 __name(getSupportMessages, "getSupportMessages");
+async function supportVendorUnreadCount(db, vendorId, since) {
+  // Automatic greetings are displayed as Procurement messages at conversation creation.
+  const result = await db.prepare(`SELECT
+    (SELECT COUNT(*) FROM support_conversations c JOIN support_messages m ON m.conversation_id = c.id
+     WHERE c.vendor_id = ?1 AND m.sender_role = 'procurement' AND m.created_at > ?2)
+    + (SELECT COUNT(*) FROM support_conversations c WHERE c.vendor_id = ?1
+       AND c.greeting_text IS NOT NULL AND c.created_at > ?2) AS unread`).bind(vendorId, since).first();
+  return result.unread;
+}
+async function supportUnreadTimestamps(db) {
+  // Use the same active-first order as the full inbox, including its tie breaker.
+  const result = await db.prepare(`SELECT c.vendor_id, c.last_message_at, c.created_at
+    FROM support_thread_stats pending
+    JOIN users v ON v.id = pending.vendor_id AND v.removal_batch IS NULL
+    JOIN support_conversations c ON c.id = ${latestSupportConversationFor("pending.vendor_id")}
+    WHERE pending.last_sender_role = 'vendor'`).all();
+  return result.results;
+}
 async function countSupportAwaiting(env) {
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS count FROM support_thread_stats stats
@@ -3805,6 +3832,7 @@ async function routeApi(request, env, executionContext) {
     const session = await getSession(request, env, true);
     if (!session?.user || session.passwordChangeRequired) return error("Silakan login untuk memperbarui presence.", 401);
     await touchPortalPresence(env, session);
+    if (url.searchParams.get("count") === "0") return json({ ok: true });
     return json({ online: await portalOnlineCount(env) });
   }
   if (path === "/api/session/activity" && method === "PATCH") {
@@ -4309,8 +4337,7 @@ async function routeApi(request, env, executionContext) {
     const session = await getSession(request, env);
     if (!session) return error("Masuk untuk melihat daftar topik.", 401);
     const staff = isProcurement(session.user);
-    const [{ results }, { byTopic, totalUnread }] = await Promise.all([
-      env.DB.prepare(
+    const { results } = await env.DB.prepare(
         `WITH directory_topics AS (
            SELECT t.id AS topic_id, t.title AS topic_title, t.description AS topic_description,
                   t.status AS topic_status, t.created_at, t.pinned_at, t.is_hidden, t.is_priority,
@@ -4326,12 +4353,17 @@ async function routeApi(request, env, executionContext) {
          SELECT d.*,
                 CASE WHEN d.can_read THEN COALESCE(ms.message_count, 0) END AS message_count,
                 CASE WHEN d.can_read THEN ms.last_message_at END AS last_activity,
-                CASE WHEN d.can_read THEN ms.last_message_body END AS last_message
+                CASE WHEN d.can_read THEN ms.last_message_body END AS last_message,
+                CASE WHEN d.can_read THEN (
+                  SELECT COUNT(*) FROM messages m
+                  WHERE m.topic_id = d.topic_id AND m.unread_eligible = 1 AND m.visibility = 'visible'
+                    AND m.sender_id <> ?3 AND m.created_at >= (SELECT created_at FROM users WHERE id = ?3)
+                    AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.user_id = ?3 AND r.message_id = m.id)
+                ) ELSE 0 END AS unread_count
          FROM directory_topics d LEFT JOIN topic_message_stats ms ON ms.topic_id = d.topic_id
          ORDER BY d.pinned_at DESC, last_activity DESC, d.created_at DESC, d.topic_id`
-      ).bind(Number(staff), session.tokenHash).all(),
-      countUnreadMessages(env, session)
-    ]);
+      ).bind(Number(staff), session.tokenHash, session.user.id).all();
+    const totalUnread = results.reduce((total, topic) => total + topic.unread_count, 0);
     return json({ total_unread: totalUnread, topics: (results || []).map((topic) => ({
       ...topic,
       is_hidden: Boolean(topic.is_hidden),
@@ -4339,8 +4371,7 @@ async function routeApi(request, env, executionContext) {
       is_private: Boolean(topic.is_private),
       is_pinned: topic.pinned_at != null,
       is_priority: Boolean(topic.is_priority),
-      can_read: Boolean(topic.can_read),
-      unread_count: topic.can_read ? byTopic.get(topic.topic_id) || 0 : 0
+      can_read: Boolean(topic.can_read)
     })) });
   }
   if (path === "/api/public/auctions" && method === "GET") {
@@ -5291,6 +5322,11 @@ async function routeApi(request, env, executionContext) {
     await archiveInactiveSupport(env, { vendorId: session.user.id });
     const renewed = await renewVendorSupport(env, session);
     if (renewed) await releaseStaleSupportAgents(env, renewed.id);
+    if (url.searchParams.has("unreadSince")) {
+      const since = Number(url.searchParams.get("unreadSince"));
+      if (!Number.isSafeInteger(since) || since < 0) return error("Waktu baca tidak valid.");
+      return json({ unread: await supportVendorUnreadCount(env.DB, session.user.id, since) });
+    }
     const conversation = renewed ? await getSupportConversation(env, renewed.id) : null;
     return json({
       conversation: conversation || null,
@@ -5422,6 +5458,9 @@ async function routeApi(request, env, executionContext) {
     if (!["open", "waiting", "active", "closed", "all", "history", "unanswered", "dashboard"].includes(wanted)) return error("Filter status tidak valid.");
     await archiveInactiveSupport(env);
     await releaseStaleSupportAgents(env);
+    if (wanted === "unanswered" && url.searchParams.get("fields") === "timestamps") {
+      return json({ conversations: await supportUnreadTimestamps(env.DB) });
+    }
     if (wanted === "dashboard") {
       const [threads, agents] = await Promise.all([
         supportInboxRows(env, "all"),
@@ -5443,7 +5482,8 @@ async function routeApi(request, env, executionContext) {
       });
     }
     const conversations = await supportInboxRows(env, wanted);
-    const awaitingCount = wanted === "unanswered" ? conversations.length : await countSupportAwaiting(env);
+    const awaitingCount = wanted === "unanswered" ? conversations.length :
+      wanted === "all" ? conversations.filter(row => row.awaiting_reply).length : await countSupportAwaiting(env);
     return json({ conversations, awaitingCount });
   }
   if (path === "/api/admin/live-chat/vendors" && method === "GET") {
@@ -5924,7 +5964,9 @@ var ChatRoom = class extends DurableObject {
           socket.close(1008, "Session revoked");
         } else {
           socket.send(signal);
-          if (noticeId && socket.deserializeAttachment()?.tokenHash) socket.send(JSON.stringify({ type: "portal_notice", noticeId }));
+          if (noticeId && socket.deserializeAttachment()?.tokenHash) socket.send(JSON.stringify({
+            type: "portal_notice", noticeId, scope: supportVendorId ? "support" : undefined
+          }));
         }
       } catch {
         try {

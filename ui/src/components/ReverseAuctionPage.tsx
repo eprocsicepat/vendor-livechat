@@ -33,6 +33,7 @@ interface ReverseAuctionPageProps {
   invitableVendors?: { id: string; name: string }[];
   auctions: ReverseAuction[];
   selectedAuctionDetails?: AuctionDetailsPayload;
+  detailReference?: string;
   onSelectedAuctionChange?: (auctionId: string | null) => void;
   onUpdateAuctions: (updater: (prev: ReverseAuction[]) => ReverseAuction[]) => void;
   onCreateAuction?: (auction: ReverseAuction) => Promise<void>;
@@ -329,7 +330,8 @@ export default function ReverseAuctionPage({
   masterAddresses = [],
   invitableVendors = [],
   auctions,
-  selectedAuctionDetails,
+  selectedAuctionDetails: loadedDetails,
+  detailReference,
   onSelectedAuctionChange,
   onUpdateAuctions,
   onCreateAuction,
@@ -347,6 +349,7 @@ export default function ReverseAuctionPage({
   onSignOut,
 }: ReverseAuctionPageProps) {
   const [selectedId, setSelectedId] = useState<string>(() => initialAuctionIdToOpen ?? '');
+  const selectedAuctionDetails = !detailReference || detailReference === selectedId ? loadedDetails : undefined;
   const [currentFilter, setCurrentFilter] = useState<AuctionFilter>('Semua');
   const [auctionSearch, setAuctionSearch] = useState('');
   const [currentTab, setCurrentTab] = useState<DetailTab>('ringkasan');
@@ -586,6 +589,7 @@ export default function ReverseAuctionPage({
   };
 
   const isAuctionFollowedByActiveVendor = (a: ReverseAuction): boolean => {
+    if (a.myParticipation !== undefined) return a.myParticipation;
     if (!activeVendorObj) return false;
     const companyLower = activeVendorObj.company.toLowerCase();
     const fullLower = `${activeVendorObj.company} - ${activeVendorObj.name}`.toLowerCase();

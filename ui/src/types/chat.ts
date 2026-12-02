@@ -119,6 +119,7 @@ export interface ReverseAuction {
   vendors: AuctionVendorItem[];
   discussions: AuctionDiscussionMessage[];
   bidCount?: number;
+  myParticipation?: boolean;
   vendorCount?: number;
   historyCount?: number;
   discussionCount?: number;

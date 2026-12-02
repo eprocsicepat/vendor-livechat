@@ -2,7 +2,7 @@ import {useEffect} from 'react';
 import {updateUnread,chatReadAt} from './unread';
 
 type ApiOptions={method?:string;body?:unknown;signal?:AbortSignal};
-type PortalNotice={type?:string;noticeId?:string;topicId?:string;messageId?:string};
+type PortalNotice={type?:string;noticeId?:string;topicId?:string;messageId?:string;scope?:'support'};
 type Notifications={setAccount:(id:string|null)=>void;onNotice:(id:string)=>void;onTopicMessage:(notice:PortalNotice)=>void};
 declare global {interface Window{createPortalNotifications?:(settings:{
   api:(path:string,options?:ApiOptions)=>Promise<unknown>;activeTopic:()=>string|null;onChange:()=>void;onHelp:()=>void;
@@ -25,35 +25,47 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
     let refreshTimer=0;
     let refreshing=false;
     let dirty=false;
+    let needsTopic=false;
     const controller=new AbortController();
     async function refresh(){
       refreshTimer=0;
       if(stopped || document.hidden || !navigator.onLine)return;
       if(refreshing){dirty=true;return;}
       refreshing=true;
+      const readTopics=needsTopic;
+      needsTopic=false;
       try{
-        const readMap=chatReadAt();
-        let cleared:Record<string,number>={};
-        try{cleared=JSON.parse(localStorage.getItem('vdp-lc-cleared')||'{}');}catch{/* abaikan */}
+        const vendorReadSince=()=>{
+          let cleared:Record<string,number>={};
+          try{cleared=JSON.parse(localStorage.getItem('vdp-lc-cleared')||'{}');}catch{/* abaikan */}
+          return Math.max(0, Number(chatReadAt()[id??'']) || 0, Number(cleared?.[id??'']) || 0);
+        };
+        const since=staff?0:vendorReadSince();
         const [topic,chat]=await Promise.allSettled([
-          api('/api/topics/unread',{signal:controller.signal}),
-          staff?api('/api/admin/live-chat/conversations?status=unanswered',{signal:controller.signal}):api('/api/live-chat/current',{signal:controller.signal})
+          readTopics ? api('/api/topics/unread',{signal:controller.signal}) : Promise.resolve(null),
+          staff?api('/api/admin/live-chat/conversations?status=unanswered&fields=timestamps',{signal:controller.signal}):api('/api/live-chat/current?unreadSince='+since,{signal:controller.signal})
         ]);
+        if(readTopics && topic.status==='rejected')needsTopic=true;
         let chatCount=window.portalUnread?.chat||0;
         if(chat.status==='fulfilled'&&chat.value){
           if(staff){
+            const readMap=chatReadAt();
             const rows=((chat.value as {conversations?:{vendor_id:string;last_message_at?:number;created_at?:number}[]}).conversations)||[];
             chatCount=rows.filter(row=>(row.last_message_at??row.created_at??0)>(readMap[row.vendor_id]??0)).length;
+          }else if(vendorReadSince()===since){
+            chatCount=chat.value.unread;
           }else{
-            const since=Math.max(readMap[id??'']??0,cleared[id??'']??0);
-            const msgs=((chat.value as {messages?:{sender_role?:string;created_at:number}[]}).messages)||[];
-            chatCount=msgs.filter(m=>m.sender_role!=='vendor'&&m.created_at>since).length;
+            dirty=true;
           }
         }
-        if(!stopped)updateUnread(topic.status==='fulfilled'?topic.value.unread_count:(window.portalUnread?.topic||0),chatCount);
-      }finally{refreshing=false;if(dirty&&!stopped){dirty=false;schedule();}}
+        if(!stopped)updateUnread(topic.status==='fulfilled' && topic.value ? topic.value.unread_count : (window.portalUnread?.topic||0),chatCount);
+      }finally{refreshing=false;if(dirty&&!stopped){dirty=false;schedule(false);}}
     }
-    function schedule(){if(!stopped&&!refreshTimer)refreshTimer=window.setTimeout(refresh,500);}
+    function schedule(includeTopics=true){
+      if(stopped)return;
+      needsTopic ||= includeTopics;
+      if(!refreshTimer)refreshTimer=window.setTimeout(refresh,500);
+    }
     function connect(){
       if(stopped||!navigator.onLine||socket)return;
       const target=new URL('/api/directory/ws',location.href);
@@ -65,7 +77,9 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
         try{notice=JSON.parse(event.data)}catch{return}
         if(notice.type==='portal_notice'&&notice.noticeId)native?.onNotice(notice.noticeId);
         if(notice.type==='topic_notification')native?.onTopicMessage(notice);
-        if(['portal_notice','topic_notification','directory_changed','support_changed'].includes(notice.type||''))schedule();
+        if(['portal_notice','topic_notification','directory_changed','support_changed'].includes(notice.type||'')){
+          schedule(notice.type !== 'support_changed' && notice.scope !== 'support');
+        }
       };
       socket.onclose=()=>{socket=undefined;if(!stopped){timer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(30000,retryDelay*2);}};
     }
