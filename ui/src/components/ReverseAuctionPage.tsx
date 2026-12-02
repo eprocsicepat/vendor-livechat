@@ -2670,17 +2670,19 @@ export default function ReverseAuctionPage({
                           {(b.items?.length || selectedAuction.specItems?.length) ? (
                             <div className="mt-3 border-t border-slate-200">
                               {!b.items?.length && <p className="my-2 text-xs text-slate-500">Daftar barang mengikuti RFQ saat ini. Harga satuan belum tercatat pada penawaran ini.</p>}
-                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => (
+                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => {
+                                const spec = item.spec || selectedAuction.specItems?.find(line => line.code === item.code)?.spec;
+                                return (
                                 <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_7rem_10rem] gap-2 border-b border-slate-100 py-3 text-xs">
                                   <div className="min-w-0 break-words"><p className="m-0 font-semibold">{index+1}. {item.name}{item.code && ` (${item.code})`}</p>
-                                    {item.spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{item.spec}</p>}
+                                    {spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{spec}</p>}
                                   </div>
                                   <div><span className="block text-slate-500">Qty</span>{item.qty} {item.uom}</div>
                                   <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatRupiah(item.unitPrice)}
                                     {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatRupiah(item.qty * item.unitPrice)}</small>}
                                   </div>
                                 </div>
-                              ))}
+                              );})}
                             </div>
                           ) : (
                             <p className="mt-3 text-xs text-slate-500">Rincian barang belum tercatat.</p>

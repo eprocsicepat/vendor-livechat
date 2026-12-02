@@ -395,6 +395,22 @@ async function roomDetails(db, auction, user, staff) {
     WHERE e.auction_id=? ${staff ? "" : "AND (e.actor_id=? OR e.type='lifecycle')"} ORDER BY e.created_at,e.rowid`).bind(...visible);
   const result = await db.batch([bids, assignments, events]);
   if (!staff && !result[1].results.length) return null;
+  const marker = "\n%%RA-DATA%%";
+  const at = auction.specification?.indexOf(marker) ?? -1;
+  if (at >= 0) {
+    let data;
+    try { data = JSON.parse(auction.specification.slice(at + marker.length)); } catch {}
+    const missing = Array.isArray(data?.items) ? data.items.filter(item => item?.code && !item.spec) : [];
+    if (missing.length) {
+      const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
+        json_extract(record,'$.specification') AS spec FROM portal_catalog
+        WHERE kind='barang' AND json_extract(record,'$.itemCode') IN (SELECT value FROM json_each(?))`)
+        .bind(JSON.stringify(missing.map(item => item.code))).all();
+      const specs = new Map(catalog.results.map(row => [row.code, row.spec]));
+      for (const item of missing) if (specs.get(item.code)) item.spec = specs.get(item.code);
+      auction = { ...auction, specification: auction.specification.slice(0, at) + marker + JSON.stringify(data) };
+    }
+  }
   const audit2 = staff ? (await db.prepare(`SELECT t.*,u.name AS vendor_name FROM auction_audit t JOIN users u ON u.id=t.vendor_id
     WHERE t.auction_id=? ORDER BY t.created_at,t.rowid`).bind(auction.id).all()).results : [];
   return {

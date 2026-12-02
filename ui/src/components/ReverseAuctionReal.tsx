@@ -353,7 +353,7 @@ export default function ReverseAuctionReal({
         secondsLeft: secondsLeft(row, serverTime),
         deadline: deadlineLabel(row),
         rule: ruleLabel(row),
-        ...parseAuctionSpec(row.specification),
+        ...parseAuctionSpec(detail?.auction.id === row.id ? detail.auction.specification : row.specification),
         createOptions: rowCreateOptions(row),
         bids: [],
         history: [],
@@ -361,7 +361,7 @@ export default function ReverseAuctionReal({
         vendors: isVendor ? [{ name: person.name, status: 'RFQ Dikonfirmasi' as const }] : [],
         discussions: [],
       })),
-    [rows, serverTime, isVendor, person.name]
+    [rows, detail, serverTime, isVendor, person.name]
   );
 
   const selectedAuctionDetails = useMemo<AuctionDetailsPayload | undefined>(() => {
