@@ -2690,6 +2690,7 @@ async function performRefreshSupportAdmin() {
 }
 
 async function refreshAgentAvailability() {
+  if(document.hidden)return;
   if(conversationWindow&&state.page!=="livechat")return;
   const user = state.user;
   if (!isProc() || state.passwordChangeRequired || agentAvailabilityPending || !networkAvailable()) return;

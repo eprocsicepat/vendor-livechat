@@ -290,6 +290,7 @@ export default function LiveChatReal({
     refreshRef.current = () => void refresh();
     let sequence = 0;
     const presence = async () => {
+      if (document.hidden) return;
       const request = ++sequence;
       const start = Date.now();
       try {
@@ -303,6 +304,7 @@ export default function LiveChatReal({
     void presence();
     void refresh();
     const heartbeat = window.setInterval(presence, PRESENCE_INTERVAL);
+    document.addEventListener('visibilitychange', presence);
     let disposed = false;
     let ws: WebSocket | null = null;
     let retry: number | undefined;
@@ -322,6 +324,7 @@ export default function LiveChatReal({
       stopped = true;
       disposed = true;
       window.clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', presence);
       window.clearTimeout(retry);
       ws?.close();
     };

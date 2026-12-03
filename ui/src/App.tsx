@@ -37,6 +37,8 @@ export default function App() {
   const [person,setPerson]=useState<Person|null>(null);
   const [restricted,setRestricted]=useState(false);
   const [captcha,setCaptcha]=useState({captchaSiteKey:'',localChallenge:false});
+  const [sessionAttempt,setSessionAttempt]=useState(0);
+  const [sessionFailed,setSessionFailed]=useState(false);
   const [ready,setReady]=useState(false);
   const [error,setError]=useState('');
   const [page,setPage]=useState<PageRoute>(readRoute());
@@ -48,9 +50,9 @@ export default function App() {
       setPerson(session.user || null);
       setRestricted(Boolean(session.passwordChangeRequired));
       setReady(true);
-    }).catch(e=>{if(current)setError(e.message)});
+    }).catch(()=>{if(current)setSessionFailed(true)});
     return ()=>{current=false};
-  },[]);
+  },[sessionAttempt]);
   useEffect(()=>{
     if(!person || restricted || page!=='live-chat')return;
     let current=true;
@@ -75,10 +77,16 @@ export default function App() {
   },[person?.id,restricted,page]);
   useEffect(()=>{
     if(!person || restricted || person.role==='vendor')return;
-    const beat=()=>void fetch('/api/admin/live-chat/availability',{method:'PATCH'}).catch(()=>{});
+    const beat=()=>{
+      if (!document.hidden) void fetch('/api/admin/live-chat/availability',{method:'PATCH'}).catch(()=>{});
+    };
     void beat();
     const timer=window.setInterval(beat,45_000);
-    return ()=>window.clearInterval(timer);
+    document.addEventListener('visibilitychange',beat);
+    return ()=>{
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange',beat);
+    };
   },[person?.id,restricted]);
   useEffect(()=>{setBadgeAccount(person?.id||'')},[person?.id]);
   const nativePage=['live-chat','workspace','reverse-auction','home','dashboard','vendor','barang','alamat'].includes(page) && !location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
@@ -122,7 +130,10 @@ export default function App() {
     setPage(next);
   }
   const notice=error && <p role="alert" className="p-3 text-red-800">{error}</p>;
-  if(!ready)return <>{notice || <p>Memuat portal…</p>}</>;
+  if(!ready)return sessionFailed ? <main className="p-4">
+    <p role="alert">Sesi belum berhasil diperiksa. Periksa koneksi Anda lalu coba lagi.</p>
+    <button type="button" className="mt-2 rounded bg-slate-900 px-4 py-2 text-white" onClick={()=>{setSessionFailed(false);setSessionAttempt(n=>n+1)}}>Coba lagi</button>
+  </main> : <p role="status">Memuat portal…</p>;
   if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired/></CaptchaContext.Provider></>;
   if(page==='home')return <>{notice}<PublicHomePage signedIn={Boolean(person)}/></>;
   if(!person){
