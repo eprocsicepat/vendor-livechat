@@ -22,12 +22,12 @@ export async function downloadDraft(id: string, ref: string, title: string, even
   const boundary = 'SiCepat-' + crypto.randomUUID();
   const lines = [
     'X-Unsent: 1', 'Cc: procurement@sicepat.com',
-    'Subject: =?UTF-8?B?' + base64(new TextEncoder().encode('Ringkasan Reverse Auction ' + ref + ' - ' + title)) + '?=',
+    'Subject: =?UTF-8?B?' + base64(new TextEncoder().encode('Ringkasan Submit Penawaran ' + ref + ' - ' + title)) + '?=',
     'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + boundary + '"', '',
     '--' + boundary, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: 8bit', '',
     'Yth. Bapak/Ibu,', '',
-    'Sehubungan dengan telah selesainya proses bidding pada Penawaran ' + ref + ', bersama email ini kami sampaikan ringkasan hasil bidding beserta dokumen penawaran terbaru dari masing-masing vendor sebagaimana terlampir.', '',
-    'Dokumen ini merupakan hasil penarikan (generate) secara otomatis dari sistem SiCepat setelah proses bidding dinyatakan selesai.', '',
+    'Proses Submit Penawaran untuk RFQ ' + ref + ' telah selesai. Terlampir ringkasan hasil dan dokumen penawaran terbaru dari masing-masing vendor.', '',
+    'Sistem SiCepat membuat ringkasan ini secara otomatis setelah proses penawaran selesai.', '',
     'Sebagai informasi:', '', '- Nominal PPN sebesar 11% dan total harga termasuk PPN telah dicantumkan dalam dokumen ringkasan.', '',
     'Mohon dapat dilakukan pengecekan dan peninjauan lebih lanjut sebagai bagian dari proses tindak lanjut internal.', '',
     'Demikian kami sampaikan. Terima kasih atas perhatian dan kerja samanya.', '',

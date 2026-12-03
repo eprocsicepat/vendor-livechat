@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SiCepat Live Reverse Auction — Procurement & Vendor Bidding Room</title>
+<title>SiCepat Submit Penawaran — Procurement & Vendor Bidding Room</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23E01B24'/%3E%3Cpath d='M8 20l8-10 3 4-4 6z' fill='%23fff'/%3E%3Cpath d='M17 22l7-9' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -489,22 +489,22 @@ html.cards-only main { padding: 16px 0 24px; }
 <div class="grain" aria-hidden="true"></div>
 <header class="topbar">
   <div class="brand"><div class="mark" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M4 16L12 5l3.4 4.6L10 17z" fill="#fff"/><path d="M14.5 19L21 10" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg></div>
-  <div><b>Si<em>Cepat</em> Auction</b><span>Live Reverse Auction</span></div></div>
+  <div><b>Si<em>Cepat</em> Auction</b><span>Submit Penawaran</span></div></div>
   <div class="hspace"></div>
   <div class="clock" id="clock"></div>
   <div class="ident" id="identity" hidden><div class="av" id="avatar"></div><div><b id="name"></b><span id="role"></span></div></div>
 </header>
 <main><div class="wrap stack" id="app">
-  <div class="row"><h1 class="grow" id="page-title">Reverse Auction</h1><button type="button" class="btn p" id="new" hidden>+ Buat Reverse Auction</button></div>
-  <p id="feedback" role="status">Memuat data Reverse Auction…</p>
+  <div class="row"><h1 class="grow" id="page-title">Submit Penawaran</h1><button type="button" class="btn p" id="new" hidden>+ Buat Sesi Submit Penawaran</button></div>
+  <p id="feedback" role="status">Memuat data Submit Penawaran…</p>
   <section id="drive-setup" class="card drive-setup" hidden><div class="card-b row">
     <div class="grow"><h2>Google Drive untuk dokumen penawaran</h2><p id="drive-setup-message" role="status" class="hint"></p><code id="drive-callback-url" hidden></code></div>
     <button type="button" class="btn p" id="drive-connect" hidden>Hubungkan Google Drive</button>
     <button type="button" class="btn" id="drive-check-upload" hidden>Uji unggah PDF</button>
   </div></section>
-  <section class="card" id="auctions" hidden><div class="card-b"><div class="list-filters" id="auction-filters" role="group" aria-label="Filter status lelang" hidden></div><label class="field" for="picker"><b id="list-title">Daftar Reverse Auction</b><select id="picker" class="inp"></select></label><p class="empty" id="no-auctions" hidden></p></div></section>
+  <section class="card" id="auctions" hidden><div class="card-b"><div class="list-filters" id="auction-filters" role="group" aria-label="Filter status lelang" hidden></div><label class="field" for="picker"><b id="list-title">Daftar Submit Penawaran</b><select id="picker" class="inp"></select></label><p class="empty" id="no-auctions" hidden></p></div></section>
   <div id="detail" class="stack" hidden>
-    <div id="print-letterhead" hidden><img src="/kop-surat-sei.png" alt="SiCepat Ekspres"><div class="print-heading-row"><strong id="print-doc-title">Ringkasan Reverse Auction</strong><span id="print-created-at"></span></div></div>
+    <div id="print-letterhead" hidden><img src="/kop-surat-sei.png" alt="SiCepat Ekspres"><div class="print-heading-row"><strong id="print-doc-title">Ringkasan Submit Penawaran</strong><span id="print-created-at"></span></div></div>
     <div id="print-meta" hidden>
       <div><span>Referensi RFQ</span><b id="pm-ref"></b></div>
       <div><span>Versi RFQ</span><b id="pm-version"></b></div>
@@ -529,7 +529,7 @@ html.cards-only main { padding: 16px 0 24px; }
       <div class="row"><button type="button" class="btn sm" id="print">Cetak ringkasan</button><button type="button" class="btn sm" id="sent-all">Sent All Attachment</button></div>
     </div></section>
     <section id="operation" class="card"><div class="card-b stack">
-      <h2 id="action-title">Kontrol Reverse Auction</h2>
+      <h2 id="action-title">Kontrol Submit Penawaran</h2>
       <div id="actions" class="row"></div>
       <aside id="vendor-offer-requirements" class="offer-requirements" hidden aria-labelledby="offer-requirements-title">
         <h3 id="offer-requirements-title">Ketentuan dokumen penawaran</h3>
@@ -571,7 +571,7 @@ html.cards-only main { padding: 16px 0 24px; }
     </div></section>
     <section class="card"><div class="card-h"><h2 id="ranking-title">Peringkat penawaran</h2></div><div id="bids"></div></section>
     <section id="report" class="card" hidden>
-      <div class="card-h"><h2>Laporan akhir Reverse Auction</h2></div>
+      <div class="card-h"><h2>Laporan akhir Submit Penawaran</h2></div>
       <div class="card-b stack"><b id="report-title"></b><p id="report-ref"></p><p id="report-spec"></p>
       <div id="report-results"></div>
       <div class="row" id="report-actions" hidden>
@@ -580,7 +580,7 @@ html.cards-only main { padding: 16px 0 24px; }
         <button type="button" class="btn sm" id="report-email">Unduh draf email + CSV</button>
       </div></div>
     </section>
-    <section class="card"><div class="card-h"><h2>Riwayat Reverse Auction</h2></div><div id="events"></div></section>
+    <section class="card"><div class="card-h"><h2>Riwayat Submit Penawaran</h2></div><div id="events"></div></section>
     <section class="card" id="participants" hidden><div class="card-h"><h2>Vendor yang diundang</h2><button type="button" class="btn sm" id="edit-vendors">Edit vendor</button></div><div id="members"></div>
       <div id="vendor-audit" hidden><p class="audit-heading"><b>Jejak audit vendor</b> · IP, perangkat, dan lokasi saat konfirmasi RFQ / penawaran</p><div id="vendor-audit-table"></div></div>
     </section>

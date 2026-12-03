@@ -292,7 +292,7 @@ __name(uploadGoogleDriveFile, "uploadGoogleDriveFile");
 // ../vendor-livechat/src/auction.js
 var reply = /* @__PURE__ */ __name((data, status = 200) => Response.json(data, { status, headers: { "cache-control": "private, no-store" } }), "reply");
 var deny = /* @__PURE__ */ __name(() => reply({ error: "Akses ditolak." }, 403), "deny");
-var missing = /* @__PURE__ */ __name(() => reply({ error: "Reverse Auction tidak ditemukan." }, 404), "missing");
+var missing = /* @__PURE__ */ __name(() => reply({ error: "Submit Penawaran tidak ditemukan." }, 404), "missing");
 var invalid = /* @__PURE__ */ __name((error2, status = 400) => reply({ error: error2 }, status), "invalid");
 var transitions = { draft: ["live", "cancelled"], live: ["paused", "closed", "cancelled"], paused: ["live", "closed", "cancelled"] };
 var activeVendors = "role='vendor' AND status='active' AND removal_batch IS NULL";
@@ -455,7 +455,7 @@ async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   statements.push(db.prepare("SELECT av.acknowledged_at FROM auction_current_assignments av JOIN auctions a ON a.id=av.auction_id WHERE a.id=? AND av.vendor_id=? AND a.rfq_version=?").bind(auctionId, user.id, rfqVersion));
   const results = await db.batch(statements);
   const updated = results[0], existing = results.at(-1);
-  return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Reverse Auction sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
+  return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Submit Penawaran sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
 }
 __name(acknowledge, "acknowledge");
 async function submitBid(db, auction, user, body, timestamp, env, file, audit2) {
@@ -562,7 +562,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
     if (existing) return existing;
     const message = String(error2);
     if (message.includes("Bid harus lebih rendah")) return invalid("Nominal harus lebih rendah dari penawaran terakhir Anda.", 409);
-    if (message.includes("Auction tidak aktif")) return invalid("Penawaran ditolak. Periksa status Reverse Auction, batas waktu, dan konfirmasi RFQ Anda.", 409);
+    if (message.includes("Auction tidak aktif")) return invalid("Penawaran ditolak. Periksa status Submit Penawaran, batas waktu, dan konfirmasi RFQ Anda.", 409);
     throw error2;
   }
   return reply({ id }, 201);
@@ -3736,7 +3736,7 @@ async function routeApi(request, env, executionContext) {
       <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>${title}</title><link rel="stylesheet" href="/views/portal.css">
       </head><body><main class="drive-callback"><section class="card">
-      <h1>${title}</h1><p>${safe}</p><a class="btn btn-primary" href="/#/reverse-auction">Kembali ke Reverse Auction</a>
+      <h1>${title}</h1><p>${safe}</p><a class="btn btn-primary" href="/#/reverse-auction">Kembali ke Submit Penawaran</a>
       </section></main></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (path === "/api/auctions/drive/status" && method === "GET") {

@@ -80,7 +80,7 @@ const FEATURED_AUCTIONS: ReverseAuction[] = [
     status: 'Live',
     secondsLeft: 20207,
     deadline: 'Batas: 27 Nov 2026, 18.59 WIB',
-    rule: 'Reverse Auction ditutup saat batas penawaran tercapai · Batas penawaran · 27 Nov 2026, 18.59 WIB',
+    rule: 'Sesi Submit Penawaran ditutup saat batas waktu tercapai · Batas penawaran · 27 Nov 2026, 18.59 WIB',
     spec: 'Lenovo E14 G7 Ultra 7 - 255H 21SX00 - 7Y00 RAM 32 GB DDR5 5600 + 1 slot 1 TB SSD M2 PCIe Win 11 Pro',
     qty: '1 Unit',
     address:
@@ -152,7 +152,7 @@ const FEATURED_AUCTIONS: ReverseAuction[] = [
       },
       {
         time: '26 Nov 2026, 17.30 WIB',
-        text: 'Reverse Auction dibuat',
+        text: 'Sesi Submit Penawaran dibuat',
         actor: 'Teguh Firmansyah',
       },
     ],
@@ -219,7 +219,7 @@ const FEATURED_AUCTIONS: ReverseAuction[] = [
     status: 'Ditutup',
     secondsLeft: 0,
     deadline: 'Selesai · 25 Nov 2026, 17.00 WIB',
-    rule: 'Reverse Auction telah ditutup oleh Procurement',
+    rule: 'Submit Penawaran telah ditutup oleh Procurement',
     spec: 'Lenovo ThinkPad E14 Gen 6 Core Ultra 7 / 32 GB RAM / 1 TB SSD',
     qty: '2 Unit',
     address:
@@ -251,7 +251,7 @@ const FEATURED_AUCTIONS: ReverseAuction[] = [
     history: [
       {
         time: '25 Nov 2026, 17.00 WIB',
-        text: 'Reverse Auction ditutup',
+        text: 'Submit Penawaran ditutup',
         actor: 'Teguh Firmansyah',
       },
       {
@@ -293,7 +293,7 @@ const FEATURED_AUCTIONS: ReverseAuction[] = [
     status: 'Ditutup',
     secondsLeft: 0,
     deadline: 'Selesai · 20 Nov 2026, 15.00 WIB',
-    rule: 'Reverse Auction telah ditutup',
+    rule: 'Submit Penawaran telah ditutup',
     spec: 'Fortinet FortiGate-90G Hardware + 1 Year Unified Threat Protection (UTP) + RMA Support',
     qty: '1 Paket',
     address:
@@ -314,7 +314,7 @@ const FEATURED_AUCTIONS: ReverseAuction[] = [
     history: [
       {
         time: '20 Nov 2026, 15.00 WIB',
-        text: 'Reverse Auction ditutup',
+        text: 'Submit Penawaran ditutup',
         actor: 'Teguh Firmansyah',
       },
     ],
@@ -801,8 +801,8 @@ function generateRemainingAuctions(count: number): ReverseAuction[] {
           time: formatDateTimeWIB(deadlineDate),
           text:
             bids.length > 0
-              ? `Reverse Auction ditutup · Pemenang sementara: ${bids[0].vendor}`
-              : 'Reverse Auction ditutup oleh Procurement',
+              ? `Submit Penawaran ditutup · Pemenang sementara: ${bids[0].vendor}`
+              : 'Submit Penawaran ditutup oleh Procurement',
           actor: pic.name,
         },
       });
@@ -811,7 +811,7 @@ function generateRemainingAuctions(count: number): ReverseAuction[] {
         ts: deadlineDate.getTime(),
         item: {
           time: formatDateTimeWIB(deadlineDate),
-          text: 'Reverse Auction dibatalkan karena revisi kebutuhan spesifikasi',
+          text: 'Submit Penawaran dibatalkan karena revisi kebutuhan spesifikasi',
           actor: pic.name,
         },
       });
@@ -842,7 +842,7 @@ function generateRemainingAuctions(count: number): ReverseAuction[] {
       ts: createdDate.getTime(),
       item: {
         time: formatDateTimeWIB(createdDate),
-        text: `Reverse Auction dibuat (${rfqVersion})`,
+        text: `Sesi Submit Penawaran dibuat (${rfqVersion})`,
         actor: pic.name,
       },
     });
@@ -863,12 +863,12 @@ function generateRemainingAuctions(count: number): ReverseAuction[] {
 
     const ruleStr =
       status === 'Live' || status === 'Paused'
-        ? `Reverse Auction ditutup saat batas penawaran tercapai · ${formatDateTimeWIB(deadlineDate)}`
+        ? `Sesi Submit Penawaran ditutup saat batas waktu tercapai · ${formatDateTimeWIB(deadlineDate)}`
         : status === 'Draf'
         ? `Menunggu publikasi ke ${vendorCount} vendor terundang`
         : status === 'Dibatalkan'
         ? 'Lelang dibatalkan oleh Tim Procurement sebelum penutupan'
-        : `Reverse Auction telah selesai pada ${formatDateTimeWIB(deadlineDate)}`;
+        : `Submit Penawaran telah selesai pada ${formatDateTimeWIB(deadlineDate)}`;
 
     const discussions: AuctionDiscussionMessage[] = [];
     if (status !== 'Draf' && selectedVendorObjs.length >= 2) {

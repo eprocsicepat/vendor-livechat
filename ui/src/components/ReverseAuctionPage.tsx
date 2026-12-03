@@ -269,7 +269,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
 <body>
   <div class="letterhead">
     <img src="/kop-surat-sei.png" alt="SiCepat Ekspres">
-    <h1>Ringkasan Reverse Auction</h1>
+    <h1>Ringkasan Submit Penawaran</h1>
     <div class="print-meta">Dicetak ${esc(printedAt)}<br>oleh ${esc(userName)}</div>
   </div>
 
@@ -302,7 +302,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
     <tbody>${discussionRows}</tbody>
   </table>
 
-  <h2>3. Riwayat Reverse Auction</h2>
+  <h2>3. Riwayat Submit Penawaran</h2>
   <table>
     <thead><tr><th>Waktu</th><th>Aktivitas</th><th>Pelaku</th></tr></thead>
     <tbody>${historyRows}</tbody>
@@ -537,7 +537,7 @@ export default function ReverseAuctionPage({
             void onChangeAuctionStatus(
               a,
               'Ditutup',
-              'Reverse Auction ditutup otomatis saat batas waktu tercapai',
+              'Submit Penawaran ditutup otomatis saat batas waktu tercapai',
               'Selesai · Batas waktu habis',
               0
             );
@@ -553,7 +553,7 @@ export default function ReverseAuctionPage({
                       history: [
                         {
                           time: 'Baru saja',
-                          text: 'Reverse Auction ditutup otomatis saat batas waktu tercapai',
+                          text: 'Submit Penawaran ditutup otomatis saat batas waktu tercapai',
                           actor: 'Sistem',
                         },
                         ...item.history,
@@ -884,7 +884,7 @@ export default function ReverseAuctionPage({
         )
       );
     }
-    showToast(`Status Reverse Auction diubah menjadi: ${newState}`);
+    showToast(`Status Submit Penawaran kini ${newState}`);
   };
 
   const itemCandidates = useMemo(() => {
@@ -1007,7 +1007,7 @@ export default function ReverseAuctionPage({
     const ruleLabel =
       newCloseMethod === 'auto'
         ? `Perpanjangan otomatis ${extSeconds} detik bila penawaran masuk ${extWindow} detik terakhir (maks. ${extLimit}x)`
-        : 'Reverse Auction ditutup saat batas penawaran tercapai';
+        : 'Sesi Submit Penawaran ditutup saat batas waktu tercapai';
 
     if (isEdit) {
       const updated: ReverseAuction = {
@@ -1064,7 +1064,7 @@ export default function ReverseAuctionPage({
       history: [
         {
           time: 'Baru saja',
-          text: 'Reverse Auction dibuat',
+          text: 'Sesi Submit Penawaran dibuat',
           actor: userName,
         },
       ],
@@ -1098,7 +1098,7 @@ export default function ReverseAuctionPage({
     setSelectedId(id);
     setCreateMode(false);
     resetAuctionForm();
-    showToast('Reverse Auction baru berhasil dibuat!');
+    showToast('Sesi Submit Penawaran berhasil dibuat.');
   };
 
   const handleSubmitBid = async (e: FormEvent<HTMLFormElement>) => {
@@ -1216,7 +1216,7 @@ export default function ReverseAuctionPage({
   const handleDownloadSummaryText = () => {
     if (!selectedAuction) return;
     const lines = [
-      `RINGKASAN REVERSE AUCTION (${selectedAuction.id})`,
+      `RINGKASAN SUBMIT PENAWARAN (${selectedAuction.id})`,
       `Judul: ${selectedAuction.title}`,
       `Status: ${selectedAuction.status} · ${selectedAuction.rfq}`,
       `Batas: ${selectedAuction.deadline}`,
@@ -1516,7 +1516,7 @@ export default function ReverseAuctionPage({
       />
 
       <div className="flex-1 flex overflow-hidden min-w-0 min-h-0">
-        {/* MASTER PANEL: DAFTAR REVERSE AUCTION */}
+        {/* MASTER PANEL: DAFTAR SUBMIT PENAWARAN */}
         <section
           className={`${
             inDetailMobile ? 'hidden md:flex' : 'flex'
@@ -1530,7 +1530,7 @@ export default function ReverseAuctionPage({
                   onClick={openCreateForm}
                   className="flex-1 bg-[#d01f3c] hover:bg-[#bb1a35] text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition border-0 cursor-pointer whitespace-nowrap"
                 >
-                  + Buat Reverse Auction
+                  + Buat Sesi Submit Penawaran
                 </button>
                 {userRoleLabel === 'Super Admin' && <button
                   type="button"
@@ -1549,7 +1549,7 @@ export default function ReverseAuctionPage({
               value={auctionSearch}
               onChange={(e) => setAuctionSearch(e.target.value)}
               placeholder="Cari kode RFQ atau judul pengadaan..."
-              aria-label="Cari Reverse Auction"
+              aria-label="Cari Submit Penawaran"
               className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#d01f3c]"
             />
 
@@ -1645,7 +1645,7 @@ export default function ReverseAuctionPage({
                   <i className="bi bi-arrow-left" />
                 </button>
                 <h2 className="m-0 text-lg font-bold text-slate-900 flex-1">
-                  {formIsEdit ? `Edit Pengadaan · ${selectedAuction!.rfq}` : 'Buat Reverse Auction Baru'}
+                  {formIsEdit ? `Edit Pengadaan · ${selectedAuction!.rfq}` : 'Buat Sesi Submit Penawaran'}
                 </h2>
                 <button
                   type="button"
@@ -2781,7 +2781,7 @@ export default function ReverseAuctionPage({
                 {currentTab === 'riwayat' && (
                   <div className="max-w-5xl bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-6">
                     <h3 className="text-sm font-bold text-slate-900 mb-5 mt-0">
-                      Log Aktivitas Reverse Auction
+                      Aktivitas Submit Penawaran
                     </h3>
                     <div className="space-y-4 border-l-2 border-slate-200 pl-4 text-xs">
                       {selectedAuction.history.map((h, i) => (
@@ -2942,7 +2942,7 @@ export default function ReverseAuctionPage({
                 <i className="bi bi-lightning-charge text-2xl" />
               </div>
               <p className="text-[1.125rem] font-semibold text-[#212529] m-0 mb-1">
-                {simulationRole === 'vendor' ? 'Reverse Auction SiCepat' : 'Kelola Reverse Auction'}
+                {simulationRole === 'vendor' ? 'Submit Penawaran SiCepat' : 'Kelola Submit Penawaran'}
               </p>
               <p className="text-[0.9rem] text-[#6c757d] m-0 max-w-sm">
                 {simulationRole === 'vendor'
@@ -2955,7 +2955,7 @@ export default function ReverseAuctionPage({
                   onClick={openCreateForm}
                   className="mt-4 bg-[#d01f3c] hover:bg-[#bb1a35] text-white text-xs font-semibold px-4 py-2 rounded-lg border-0 cursor-pointer"
                 >
-                  + Buat Reverse Auction
+                  + Buat Sesi Submit Penawaran
                 </button>
               )}
             </div>
@@ -3131,7 +3131,7 @@ export default function ReverseAuctionPage({
             <div className="flex justify-between items-center border-b border-slate-200 pb-3 shrink-0">
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-[#d01f3c] font-bold m-0">
-                  Ringkasan Reverse Auction
+                  Ringkasan Submit Penawaran
                 </p>
                 <h3 className="font-bold text-slate-900 m-0 text-base">
                   {selectedAuction.title} ({selectedAuction.id})

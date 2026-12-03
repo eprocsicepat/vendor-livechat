@@ -4,9 +4,9 @@
   const $ = id => document.getElementById(id);
   const statuses = {draft: "Draf", live: "Live", paused: "Dijeda", closed: "Ditutup", cancelled: "Dibatalkan"};
   const staffActions = {
-    draft: [["live", "Mulai Reverse Auction"], ["cancelled", "Batalkan Reverse Auction"]],
-    live: [["paused", "Jeda"], ["closed", "Tutup Reverse Auction"], ["cancelled", "Batalkan Reverse Auction"]],
-    paused: [["live", "Lanjutkan Reverse Auction"], ["closed", "Tutup Reverse Auction"], ["cancelled", "Batalkan Reverse Auction"]]
+    draft: [["live", "Mulai Submit Penawaran"], ["cancelled", "Batalkan Submit Penawaran"]],
+    live: [["paused", "Jeda"], ["closed", "Tutup Submit Penawaran"], ["cancelled", "Batalkan Submit Penawaran"]],
+    paused: [["live", "Lanjutkan Submit Penawaran"], ["closed", "Tutup Submit Penawaran"], ["cancelled", "Batalkan Submit Penawaran"]]
   };
   const state = {user: null, auctions: [], selected: new URLSearchParams(location.search).get("selected") || "", detail: null, offset: 0, revision: 0, busy: false, refreshing: false, statusFilter: "all"};
   const workspace = window.parent !== window && new URLSearchParams(location.search).has("workspace");
@@ -73,9 +73,9 @@
     else if (data !== undefined) Object.assign(options, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(data)});
     let response;
     try { response = await fetch(path, options); }
-    catch { throw new Error("Server Reverse Auction belum dapat dihubungi. Periksa koneksi dan coba lagi."); }
+    catch { throw new Error("Server Submit Penawaran belum dapat dihubungi. Periksa koneksi dan coba lagi."); }
     const result = await response.json().catch(() => null);
-    if (!response.ok || !result) throw Object.assign(new Error(result?.error || "Server Reverse Auction belum dapat memproses permintaan."), {status: response.status});
+    if (!response.ok || !result) throw Object.assign(new Error(result?.error || "Server Submit Penawaran belum dapat memproses permintaan."), {status: response.status});
     return result;
   }
 
@@ -154,7 +154,7 @@
       for (const [status, label] of staffActions[auction.status] || []) {
         addAction(label, () => {
           if (["cancelled", "closed"].includes(status) && !confirm(label + " ini? Penawaran baru akan ditutup.")) return;
-          mutate("status", {status}, "Status Reverse Auction diperbarui.");
+          mutate("status", {status}, "Status Submit Penawaran diperbarui.");
         }, status === "live");
       }
       if (open && !bids.length) addAction("Revisi RFQ", revisionDialog);
@@ -168,7 +168,7 @@
     if (!open) help.textContent = "Penerimaan penawaran sudah berakhir.";
     else if (!acknowledged) help.textContent = "Baca spesifikasi RFQ di atas dan konfirmasikan sebelum mengirim penawaran.";
     else if (auction.status === "live") help.textContent = bids.length ? "Masukkan harga yang lebih rendah dari penawaran terakhir Anda." : "RFQ sudah dikonfirmasi. Masukkan penawaran pertama Anda.";
-    else help.textContent = "RFQ sudah dikonfirmasi. Penawaran tersedia saat Reverse Auction berlangsung.";
+    else help.textContent = "RFQ sudah dikonfirmasi. Penawaran tersedia saat Submit Penawaran berlangsung.";
     $("actions").append(help);
     if (open && !acknowledged) addAction("Saya sudah membaca RFQ", async () => mutate("ack", {rfqVersion: auction.rfq_version, clientInfo: await collectClientInfo()}, "Konfirmasi RFQ tersimpan."), true);
     if (auction.status === "live" && acknowledged) {
@@ -183,7 +183,7 @@
     let detail = {};
     try { detail = JSON.parse(event.detail || "{}"); } catch {}
     switch (event.type) {
-      case "created": return "Reverse Auction dibuat";
+      case "created": return "Sesi Submit Penawaran dibuat";
       case "ack": return "RFQ dikonfirmasi";
       case "bid": return "Penawaran " + money(detail.amount, currency);
       case "lifecycle": return statusName(detail.from) + " → " + statusName(detail.to);
@@ -217,7 +217,7 @@
     const closedEvent = [...events].reverse().find(e => {
       try { return e.type === "lifecycle" && JSON.parse(e.detail || "{}").to === "closed"; } catch { return false; }
     });
-    $("print-doc-title").textContent = final ? "Laporan Akhir Reverse Auction" : "Ringkasan Reverse Auction";
+    $("print-doc-title").textContent = final ? "Laporan Akhir Submit Penawaran" : "Ringkasan Submit Penawaran";
     $("print-created-at").textContent = "Dicetak " + dateTime(Date.now() + state.offset) + " · oleh " + state.user.name;
     $("pm-ref").textContent = report?.reference ?? auction.reference;
     $("pm-version").textContent = "v" + (report?.rfq_version ?? auction.rfq_version);
@@ -253,14 +253,14 @@
     $("version").textContent = "RFQ v" + auction.rfq_version;
     $("spec").textContent = auction.specification;
     const ending = auction.status === "live" || auction.status === "draft"
-      ? "Reverse Auction ditutup saat batas penawaran tercapai"
-      : auction.status === "paused" ? "Reverse Auction dijeda" : auction.status === "cancelled" ? "Reverse Auction dibatalkan" : "Reverse Auction ditutup";
+      ? "Sesi Submit Penawaran ditutup saat batas waktu tercapai"
+      : auction.status === "paused" ? "Submit Penawaran dijeda" : auction.status === "cancelled" ? "Submit Penawaran dibatalkan" : "Submit Penawaran ditutup";
     const deadline = auction.status === "paused"
       ? "Sisa waktu saat dijeda · " + Math.ceil((auction.paused_remaining_ms || 0) / 60000) + " menit"
       : "Batas penawaran · " + dateTime(auction.deadline);
     $("deadline").textContent = ending + " - " + deadline;
     $("closing-rules").textContent = auction.close_method === "auto"
-      ? "Bid pada " + auction.extension_window + " detik terakhir memperpanjang Reverse Auction " + auction.extension_seconds + " detik. Perpanjangan terpakai " + auction.extensions_used + " dari " + auction.extension_limit + "."
+      ? "Bid pada " + auction.extension_window + " detik terakhir memperpanjang waktu Submit Penawaran selama " + auction.extension_seconds + " detik. Perpanjangan terpakai " + auction.extensions_used + " dari " + auction.extension_limit + "."
       : "";
     $("closing-rules").hidden = auction.close_method !== "auto" || auction.status === "closed" || auction.status === "cancelled";
     $("print").hidden = !isStaff();
@@ -364,7 +364,7 @@
     $("name").textContent = user.name;
     $("avatar").textContent = (user.name || "").split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join("").toUpperCase();
     $("role").textContent = {admin: "Super Admin", procurement: "Procurement", vendor: "Vendor"}[user.role];
-    $("list-title").textContent = staff ? "Daftar Reverse Auction" : "Undangan Reverse Auction Anda";
+    $("list-title").textContent = staff ? "Daftar Submit Penawaran" : "Undangan Submit Penawaran Anda";
     $("new").hidden = !staff;
     $("auctions").hidden = false;
     if (state.selected && !visible.some(a => a.id === state.selected)) {
@@ -379,7 +379,7 @@
     picker.value = state.selected;
     picker.hidden = !state.selected; $("no-auctions").hidden = Boolean(state.selected);
     if (!state.selected) {
-      $("no-auctions").textContent = auctions.length ? "Tidak ada lelang dengan filter ini. Coba pilih filter lain." : (staff ? "Belum ada Reverse Auction. Gunakan Buat Reverse Auction untuk membuat RFQ dan mengundang vendor." : "Belum ada undangan Reverse Auction untuk akun Anda.");
+      $("no-auctions").textContent = auctions.length ? "Tidak ada lelang dengan filter ini. Coba pilih filter lain." : (staff ? "Belum ada Submit Penawaran. Gunakan Buat Sesi Submit Penawaran untuk membuat RFQ dan mengundang vendor." : "Belum ada undangan Submit Penawaran untuk akun Anda.");
       $("detail").hidden = true; state.detail = null;
       return;
     }
@@ -477,9 +477,9 @@
     let bytes = "";
     for (const byte of new TextEncoder().encode(reportFile())) bytes += String.fromCharCode(byte);
     const attachment = btoa(bytes).match(/.{1,76}/g).join("\r\n");
-    const draft = ["X-Unsent: 1", "Subject: Laporan akhir reverse auction", "MIME-Version: 1.0",
+    const draft = ["X-Unsent: 1", "Subject: Laporan akhir Submit Penawaran", "MIME-Version: 1.0",
       'Content-Type: multipart/mixed; boundary="' + boundary + '"', "", "--" + boundary, "Content-Type: text/plain; charset=utf-8",
-      "", "Terlampir laporan hasil reverse auction.", "", "--" + boundary, 'Content-Type: text/csv; charset=utf-8; name="laporan.csv"',
+      "", "Terlampir laporan hasil Submit Penawaran.", "", "--" + boundary, 'Content-Type: text/csv; charset=utf-8; name="laporan.csv"',
       "Content-Transfer-Encoding: base64", 'Content-Disposition: attachment; filename="laporan.csv"', "", attachment, "--" + boundary + "--", ""];
     download(draft.join("\r\n"), ".eml", "message/rfc822");
   };
@@ -509,9 +509,9 @@
 
   function createDialog() {
     if (!isStaff()) return;
-    beginDialog("Buat Reverse Auction", "create", `
+    beginDialog("Buat Sesi Submit Penawaran", "create", `
       <p class="help">Nomor RFQ dibuat otomatis oleh sistem saat Simpan pertama kali (format YYYYMMDDHHmm WIB).</p>
-      <label class="field">Judul Reverse Auction<input class="inp" name="title" required maxlength="240"></label>
+      <label class="field">Judul Submit Penawaran<input class="inp" name="title" required maxlength="240"></label>
       <label class="field">Spesifikasi RFQ<textarea class="inp" name="specification" required maxlength="4000"></textarea></label>
       <div class="two"><label class="field">Mata uang<select name="currency" class="inp"><option>IDR</option><option>USD</option></select></label>
       <div class="two deadline-fields"><label class="field">Tanggal<input type="date" name="deadlineDate" class="inp" required></label>
@@ -593,7 +593,7 @@
     beginDialog("Revisi RFQ", "revise", `
       <label class="field">Spesifikasi RFQ<textarea class="inp" name="specification" maxlength="4000" required></textarea></label>
       <label class="field">Alasan revisi<textarea class="inp" name="reason" maxlength="1000" required></textarea></label>
-      <p class="help">Vendor perlu mengonfirmasi versi baru. Reverse Auction yang sedang berlangsung akan dijeda.</p>`);
+      <p class="help">Vendor perlu mengonfirmasi versi baru. Submit Penawaran yang sedang berlangsung akan dijeda.</p>`);
     $("auction-form").elements.specification.value = state.detail.auction.specification;
   }
   function showFormError(error) {
@@ -677,7 +677,7 @@
       }
       saved = true; $("form-dialog").close();
       await refresh();
-      message(create ? "Reverse Auction dibuat dan undangan vendor tersimpan." : editingVendors ? "Daftar vendor undangan diperbarui." : "Revisi RFQ tersimpan.");
+      message(create ? "Sesi Submit Penawaran dibuat dan undangan vendor tersimpan." : editingVendors ? "Daftar vendor undangan diperbarui." : "Revisi RFQ tersimpan.");
     } catch (error) {
       if (saved) message("Tersimpan. Tampilan akan dimuat ulang saat koneksi tersedia.", true);
       else if ([401,403,404].includes(error.status)) failure(error);
@@ -764,7 +764,7 @@
     });
     if (!confirmed) return;
     if (state.selected !== auction.id || state.detail?.auction.rfq_version !== auction.rfq_version) {
-      return message("Reverse Auction atau RFQ berubah. Periksa kembali penawaran Anda.", true);
+      return message("Submit Penawaran atau RFQ berubah. Periksa kembali penawaran Anda.", true);
     }
     if (!pendingBid || pendingBid.fields.amount !== amount || pendingBid.fields.rfqVersion !== auction.rfq_version || pendingBid.file !== file) {
       pendingBid = {fields: {amount, rfqVersion: auction.rfq_version, requestId: crypto.randomUUID()}, file};
@@ -834,7 +834,7 @@
       const head = [
         "From: " + state.user.name + " <procurement@localhost>",
         "To: Procurement@sicepat.com",
-        "Subject: Ringkasan Reverse Auction " + auction.reference + " - " + auction.title,
+        "Subject: Ringkasan Submit Penawaran " + auction.reference + " - " + auction.title,
         "X-Unsent: 1",
         "MIME-Version: 1.0",
         "Content-Type: multipart/mixed; boundary=\"" + boundary + "\"",
@@ -845,7 +845,7 @@
         "",
         "Yth. Bapak/Ibu,",
         "",
-        "Sehubungan dengan telah selesainya proses bidding pada Reverse Auction " + auction.reference + ", bersama email ini kami sampaikan ringkasan hasil bidding beserta dokumen penawaran terbaru dari masing-masing vendor sebagaimana terlampir.",
+        "Proses Submit Penawaran untuk RFQ " + auction.reference + " telah selesai. Terlampir ringkasan hasil dan dokumen penawaran terbaru dari masing-masing vendor.",
         "",
         "Dokumen ini merupakan hasil penarikan (generate) secara otomatis dari sistem SiCepat Auction setelah proses bidding dinyatakan selesai.",
         "",
@@ -889,7 +889,7 @@
     try {
       await refresh();
       if(startCreate && isStaff()){startCreate=false;createDialog();}
-      if ($("feedback").textContent === "Memuat data Reverse Auction…" || $("feedback").dataset.networkError === "true") message("");
+      if ($("feedback").textContent === "Memuat data Submit Penawaran…" || $("feedback").dataset.networkError === "true") message("");
       delete $("feedback").dataset.networkError;
     } catch (error) {
       failure(error); $("feedback").dataset.networkError = "true";

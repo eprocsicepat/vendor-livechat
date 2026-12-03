@@ -570,7 +570,7 @@ export default function AppSidebar({
                 <div className="space-y-3 text-xs leading-relaxed">
                   <p className="m-0 text-white font-semibold">Pusat Bantuan e-Procurement</p>
                   <p className="m-0 text-[#c2c7d0]">
-                    Hubungi tim Vendor Ops atau Procurement Support untuk kendala akun, RFQ, dan Reverse Auction.
+                    Hubungi tim Vendor Ops atau Procurement Support untuk kendala akun, RFQ, dan Submit Penawaran.
                   </p>
                   <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
                     <span className="block text-[#8b929a]">Email Dukungan</span>

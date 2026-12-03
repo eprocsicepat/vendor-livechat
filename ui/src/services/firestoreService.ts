@@ -343,7 +343,7 @@ async function seedAllPortalData(
     }
   }
 
-  // 4. Seed All 200 Reverse Auctions + Bids + History + Invited Vendors + Discussions
+  // 4. Seed All 200 Submit Penawarans + Bids + History + Invited Vendors + Discussions
   for (let aIdx = 0; aIdx < INITIAL_AUCTIONS.length; aIdx++) {
     const a = INITIAL_AUCTIONS[aIdx];
     const auctionDocId = scopedDocId(uid, a.id);
@@ -357,7 +357,7 @@ async function seedAllPortalData(
       id: sanitizeIdPart(a.id, 64),
       ownerId: uid,
       rfq: clampStr(a.rfq, 40, 'RFQ v1'),
-      title: clampStr(a.title, 240, 'Reverse Auction'),
+      title: clampStr(a.title, 240, 'Submit Penawaran'),
       status: a.status,
       secondsLeft: Math.max(0, Math.floor(a.secondsLeft)),
       deadline: clampStr(a.deadline, 120, '-'),
@@ -452,7 +452,7 @@ async function seedAllPortalData(
       scaled,
       pct < 35
         ? 'Menyimpan 1.000 data Vendor & tim Procurement...'
-        : 'Menyimpan 200 Reverse Auction, penawaran & sesi diskusi...'
+        : 'Menyimpan 200 Submit Penawaran, penawaran & sesi diskusi...'
     );
   }, 'seedAllPortalData');
 
@@ -1145,7 +1145,7 @@ export async function persistClearDirectThread(
   }
 }
 
-// ==================== REVERSE AUCTION MUTATIONS ====================
+// ==================== SUBMIT PENAWARAN MUTATIONS ====================
 
 export async function persistCreateAuction(uid: string, auction: ReverseAuction) {
   const auctionDocId = scopedDocId(uid, auction.id);
@@ -1157,11 +1157,11 @@ export async function persistCreateAuction(uid: string, auction: ReverseAuction)
       id: sanitizeIdPart(auction.id, 64),
       ownerId: uid,
       rfq: clampStr(auction.rfq, 40, 'RFQ v1'),
-      title: clampStr(auction.title, 240, 'Reverse Auction'),
+      title: clampStr(auction.title, 240, 'Submit Penawaran'),
       status: auction.status,
       secondsLeft: Math.max(0, Math.floor(auction.secondsLeft)),
       deadline: clampStr(auction.deadline, 120, 'Batas: Baru dibuat (+6 jam)'),
-      rule: clampStr(auction.rule, 300, 'Reverse Auction ditutup saat batas penawaran tercapai'),
+      rule: clampStr(auction.rule, 300, 'Sesi Submit Penawaran ditutup saat batas waktu tercapai'),
       spec: clampStr(auction.spec, 1000, '-'),
       qty: clampStr(auction.qty, 80, '1 Unit'),
       address: clampStr(auction.address, 500, '-'),
@@ -1178,7 +1178,7 @@ export async function persistCreateAuction(uid: string, auction: ReverseAuction)
         ownerId: uid,
         auctionId: sanitizeIdPart(auction.id, 64),
         time: clampStr(h.time, 60, 'Baru saja'),
-        text: clampStr(h.text, 500, 'Reverse Auction dibuat'),
+        text: clampStr(h.text, 500, 'Sesi Submit Penawaran dibuat'),
         actor: clampStr(h.actor, 240, 'Procurement'),
         highlight: Boolean(h.highlight),
         seq: idx + 1,

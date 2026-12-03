@@ -556,7 +556,7 @@ function header(){
   $("#crystal-header-login").hidden=!!user||restricted||state.needsSetup||state.page==="login";
   const topics=["workspace","workspace","Topik"];
   const pages=[
-    ...(user && (user.role==="vendor"||isProc()) ? [["auction","auction","Reverse Auction","workspace"]] : []),
+    ...(user && (user.role==="vendor"||isProc()) ? [["auction","auction","Submit Penawaran","workspace"]] : []),
     ...(user ? [["timeline","timeline","Update"],topics] : []),
     ...(user && (user.role==="vendor"||isProc()) ? [["livechat","livechat","Live Chat"]] : []),
     ...(user && user.role !== "vendor"?[["team","team","Our Team"]]:[]),
@@ -636,7 +636,7 @@ function render(){
   else if(state.page==="faq") app.innerHTML=faqView();
   else if (auctionPage) {
     if (!app.querySelector(".auction-page-frame")) {
-      app.innerHTML = '<iframe class="auction-page-frame" src="/views/room" title="SiCepat Reverse Auction"></iframe>';
+      app.innerHTML = '<iframe class="auction-page-frame" src="/views/room" title="SiCepat Submit Penawaran"></iframe>';
     }
   }
   else if (rainPage) {

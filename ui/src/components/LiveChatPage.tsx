@@ -523,7 +523,7 @@ export default function LiveChatPage({
                         className="w-full text-left px-3.5 py-2 bg-transparent border-0 hover:bg-[#f8f9fa] text-[#212529] cursor-pointer flex items-center gap-2.5"
                       >
                         <i className="bi bi-lightning-charge-fill text-[#d01f3c]" />
-                        <span>Buka Reverse Auction</span>
+                        <span>Buka Submit Penawaran</span>
                       </button>
                       <button
                         type="button"

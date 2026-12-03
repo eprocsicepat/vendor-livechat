@@ -81,7 +81,7 @@ const PDFLIB=(function(){
     chrome(i,N){const save=this.ops;this.ops=[];
       this.rect(this.M,this.H-48,24,24,'#E01B24');this.text('SC',this.M+4.5,this.H-40,11,{bold:true,color:'#FFFFFF'});
       this.text('PT SiCepat Ekspres Indonesia',this.M+32,this.H-33,10.5,{bold:true});
-      this.text('Procurement Department · Live Reverse Auction System v4.0',this.M+32,this.H-44,7.4,{color:'#5A5346'});
+      this.text('Procurement Department · Sistem Submit Penawaran v4.0',this.M+32,this.H-44,7.4,{color:'#5A5346'});
       const id=this.opt.docId||'';this.text(id,this.W-this.M-tw(id,8.5,true),this.H-33,8.5,{bold:true});
       const tg=(this.opt.tag||'')+' · Halaman '+i+' / '+N;
       this.text(tg,this.W-this.M-tw(tg,7.4),this.H-44,7.4,{color:'#5A5346'});
@@ -104,7 +104,7 @@ const PDFLIB=(function(){
       defs[5]='<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>';
       const d=new Date(),pd=n=>String(n).padStart(2,'0');
       const ds='D:'+d.getFullYear()+pd(d.getMonth()+1)+pd(d.getDate())+pd(d.getHours())+pd(d.getMinutes())+pd(d.getSeconds())+"+07'00'";
-      defs[6]='<< /Title ('+pstr(this.opt.title||'Report')+') /Author (PT SiCepat Ekspres Indonesia - Procurement) /Producer (SiCepat Live Reverse Auction v4.0) /CreationDate ('+ds+') >>';
+      defs[6]='<< /Title ('+pstr(this.opt.title||'Report')+') /Author (PT SiCepat Ekspres Indonesia - Procurement) /Producer (SiCepat Submit Penawaran v4.0) /CreationDate ('+ds+') >>';
       let out='%PDF-1.4\n';const off=[];
       for(let i=1;i<next;i++){off[i]=out.length;out+=i+' 0 obj\n'+defs[i]+'\nendobj\n';}
       const xr=out.length;out+='xref\n0 '+next+'\n0000000000 65535 f \n';
@@ -316,7 +316,7 @@ function mailBody(a,rep,files){
   const L=[];
   L.push('Kepada Tim Procurement PT SiCepat Ekspres Indonesia,');
   L.push('');
-  L.push('Bidding Live Reverse Auction berikut telah SELESAI (status Closed). Seluruh laporan final terlampir dalam format PDF.');
+  L.push('Sesi Submit Penawaran berikut telah selesai. Seluruh laporan final terlampir dalam format PDF.');
   L.push('');
   L.push('RINGKASAN AUCTION');
   L.push('- Auction ID        : '+a.code);
@@ -344,7 +344,7 @@ function mailBody(a,rep,files){
   L.push('- Report ID '+rep.id+' v'+rep.version+' · checksum '+rep.checksum+'.');
   L.push('- Retensi 12 bulan sejak penutupan terakhir, tunduk legal hold dan validasi Legal/Compliance.');
   L.push('');
-  L.push('Dibuat otomatis oleh SiCepat Live Reverse Auction v4.0');
+  L.push('Dibuat otomatis oleh SiCepat Submit Penawaran v4.0');
   L.push(PROC.name+' ('+PROC.username+') · '+dtw(Date.now())+' WIB / '+utc(Date.now()));
   return L.join('\n');}
 

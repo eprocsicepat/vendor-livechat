@@ -160,7 +160,7 @@ function ruleLabel(row: AuctionRow): string {
   if (row.close_method === 'auto') {
     return `Perpanjangan otomatis ${row.extension_seconds} detik bila penawaran masuk ${row.extension_window} detik terakhir (maks. ${row.extension_limit}x)`;
   }
-  return 'Reverse Auction ditutup saat batas penawaran tercapai';
+  return 'Sesi Submit Penawaran ditutup saat batas waktu tercapai';
 }
 
 function rowCreateOptions(row: AuctionRow) {
@@ -184,7 +184,7 @@ function describeEvent(e: EventRow): string {
   }
   switch (e.type) {
     case 'created':
-      return 'Reverse Auction dibuat';
+      return 'Sesi Submit Penawaran dibuat';
     case 'lifecycle': {
       const from = STATUS_LABEL[String(detail.from)] ?? String(detail.from ?? '');
       const to = STATUS_LABEL[String(detail.to)] ?? String(detail.to ?? '');

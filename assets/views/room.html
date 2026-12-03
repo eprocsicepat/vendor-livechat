@@ -1,15 +1,15 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reverse Auction</title><link rel="stylesheet" href="/views/portal.css"><link rel="stylesheet" href="/auction-live.css" media="print"><link rel="stylesheet" href="/views/room.css"><script defer src="/views/confirm.js"></script><script defer src="/auction-live.js"></script><script defer src="/views/room-tabs.js"></script></head><body><div hidden><span id="clock"></span><span id="identity"><span id="avatar"></span><span id="name"></span><span id="role"></span></span></div>
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submit Penawaran</title><link rel="stylesheet" href="/views/portal.css"><link rel="stylesheet" href="/auction-live.css" media="print"><link rel="stylesheet" href="/views/room.css"><script defer src="/views/confirm.js"></script><script defer src="/auction-live.js"></script><script defer src="/views/room-tabs.js"></script></head><body><div hidden><span id="clock"></span><span id="identity"><span id="avatar"></span><span id="name"></span><span id="role"></span></span></div>
 <main><div class="wrap stack" id="app">
-  <div class="row"><h1 class="grow" id="page-title">Reverse Auction</h1><button type="button" class="btn p" id="new" hidden>+ Buat Reverse Auction</button></div>
-  <p id="feedback" role="status">Memuat data Reverse Auction…</p>
+  <div class="row"><h1 class="grow" id="page-title">Submit Penawaran</h1><button type="button" class="btn p" id="new" hidden>+ Buat Sesi Submit Penawaran</button></div>
+  <p id="feedback" role="status">Memuat data Submit Penawaran…</p>
   <section id="drive-setup" class="card drive-setup" hidden><div class="card-b row">
     <div class="grow"><h2>Google Drive untuk dokumen penawaran</h2><p id="drive-setup-message" role="status" class="hint"></p><code id="drive-callback-url" hidden></code></div>
     <button type="button" class="btn p" id="drive-connect" hidden>Hubungkan Google Drive</button>
     <button type="button" class="btn" id="drive-check-upload" hidden>Uji unggah PDF</button>
   </div></section>
-  <section class="card" id="auctions" hidden><div class="card-b"><div class="list-filters" id="auction-filters" role="group" aria-label="Filter status lelang" hidden></div><label class="field" for="picker"><b id="list-title">Daftar Reverse Auction</b><select id="picker" class="inp"></select></label><p class="empty" id="no-auctions" hidden></p></div></section>
+  <section class="card" id="auctions" hidden><div class="card-b"><div class="list-filters" id="auction-filters" role="group" aria-label="Filter status lelang" hidden></div><label class="field" for="picker"><b id="list-title">Daftar Submit Penawaran</b><select id="picker" class="inp"></select></label><p class="empty" id="no-auctions" hidden></p></div></section>
   <div id="detail" class="stack" hidden>
-    <div id="print-letterhead" hidden><img src="/kop-surat-sei.png" alt="SiCepat Ekspres"><div class="print-heading-row"><strong id="print-doc-title">Ringkasan Reverse Auction</strong><span id="print-created-at"></span></div></div>
+    <div id="print-letterhead" hidden><img src="/kop-surat-sei.png" alt="SiCepat Ekspres"><div class="print-heading-row"><strong id="print-doc-title">Ringkasan Submit Penawaran</strong><span id="print-created-at"></span></div></div>
     <div id="print-meta" hidden>
       <div><span>Referensi RFQ</span><b id="pm-ref"></b></div>
       <div><span>Versi RFQ</span><b id="pm-version"></b></div>
@@ -33,7 +33,7 @@
       <p id="spec"></p>
       <div class="row"><button type="button" class="btn sm" id="print">Cetak ringkasan</button><button type="button" class="btn sm" id="sent-all">Sent All Attachment</button></div>
     </div></section>
-    <nav id="room-tabs" class="room-tabs" aria-label="Detail Reverse Auction">
+    <nav id="room-tabs" class="room-tabs" aria-label="Detail Submit Penawaran">
 <button type="button" data-panel="summary" aria-pressed="true">Ringkasan &amp; Peringkat</button>
 <button type="button" data-panel="vendors">Vendor Diundang</button>
 <button type="button" data-panel="history">Riwayat</button>
@@ -41,7 +41,7 @@
 </nav>
 <section class="card" data-room-panel="discussion"><h2>Diskusi RFQ</h2><div id="discussion-thread"></div><p role="status" id="discussion-status"></p></section>
 <section data-room-panel="summary" id="operation" class="card"><div class="card-b stack">
-      <h2 id="action-title">Kontrol Reverse Auction</h2>
+      <h2 id="action-title">Kontrol Submit Penawaran</h2>
       <div id="actions" class="row"></div>
       <aside id="vendor-offer-requirements" class="offer-requirements" hidden aria-labelledby="offer-requirements-title">
         <h3 id="offer-requirements-title">Ketentuan dokumen penawaran</h3>
@@ -83,7 +83,7 @@
     </div></section>
     <section class="card" data-room-panel="summary"><div class="card-h"><h2 id="ranking-title">Peringkat penawaran</h2></div><div id="bids"></div></section>
     <section data-room-panel="summary" id="report" class="card" hidden>
-      <div class="card-h"><h2>Laporan akhir Reverse Auction</h2></div>
+      <div class="card-h"><h2>Laporan akhir Submit Penawaran</h2></div>
       <div class="card-b stack"><b id="report-title"></b><p id="report-ref"></p><p id="report-spec"></p>
       <div id="report-results"></div>
       <div class="row" id="report-actions" hidden>
@@ -92,7 +92,7 @@
         <button type="button" class="btn sm" id="report-email">Unduh draf email + CSV</button>
       </div></div>
     </section>
-    <section data-room-panel="history" class="card"><div class="card-h"><h2>Riwayat Reverse Auction</h2></div><div id="events"></div></section>
+    <section data-room-panel="history" class="card"><div class="card-h"><h2>Riwayat Submit Penawaran</h2></div><div id="events"></div></section>
     <section data-room-panel="vendors" class="card" id="participants" hidden><div class="card-h"><h2>Vendor yang diundang</h2><button type="button" class="btn sm" id="edit-vendors">Edit vendor</button></div><div id="members"></div>
       <div id="vendor-audit" hidden><p class="audit-heading"><b>Jejak audit vendor</b> · IP, perangkat, dan lokasi saat konfirmasi RFQ / penawaran</p><div id="vendor-audit-table"></div></div>
     </section>
