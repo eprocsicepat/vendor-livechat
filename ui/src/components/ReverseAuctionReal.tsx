@@ -630,9 +630,9 @@ export default function ReverseAuctionReal({
     await refreshRef.current();
   };
 
-  const handleChangeInvitation = async (auction: ReverseAuction, id: string, invite: boolean) => {
+  const handleChangeInvitation = async (auction: ReverseAuction, ids: string[], invite: boolean) => {
     const uuid = requireUuid(auction);
-    await apiJson(`/api/auctions/${uuid}/vendors`, {add: invite ? [id] : [], remove: invite ? [] : [id]});
+    await apiJson(`/api/auctions/${uuid}/vendors`, {add: invite ? ids : [], remove: invite ? [] : ids});
     revisionRef.current = null;
     await refreshRef.current();
   };

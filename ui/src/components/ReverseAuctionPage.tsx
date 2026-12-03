@@ -56,7 +56,7 @@ interface ReverseAuctionPageProps {
     auction: ReverseAuction,
     msg: AuctionDiscussionMessage
   ) => Promise<void>;
-  onChangeInvitation?: (auction: ReverseAuction, id: string, invite: boolean) => Promise<void>;
+  onChangeInvitation?: (auction: ReverseAuction, ids: string[], invite: boolean) => Promise<void>;
   onLogAttachmentsSent?: (
     auction: ReverseAuction,
     targetEmail: string,
