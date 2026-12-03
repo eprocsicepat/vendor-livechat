@@ -187,7 +187,7 @@ export default function AppSidebar({
       id: 'privacy',
       icon: 'bi-lock',
       title: 'Privasi',
-      subtitle: 'Status daring, tanda dibaca',
+      subtitle: 'Status Online, tanda dibaca',
       action: () => setActiveSettingTab('privacy'),
     },
     {
@@ -506,7 +506,7 @@ export default function AppSidebar({
               {activeSettingTab === 'privacy' && (
                 <div className="space-y-3">
                   <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
-                    <span>Tampilkan status daring</span>
+                    <span>Tampilkan status Online</span>
                     <input
                       type="checkbox"
                       checked={onlineVisible}
