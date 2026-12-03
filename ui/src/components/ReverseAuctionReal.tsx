@@ -411,7 +411,7 @@ export default function ReverseAuctionReal({
       };
     });
     const vendors: AuctionVendorItem[] = detail.assignments.map((a) => ({
-      name: a.vendor_name,
+      id: a.vendor_id, name: a.vendor_name,
       status: bidVendorIds.has(a.vendor_id)
         ? 'Sudah Bid'
         : a.acknowledged_at
@@ -630,21 +630,9 @@ export default function ReverseAuctionReal({
     await refreshRef.current();
   };
 
-  const handleAddInvitedVendor = async (auction: ReverseAuction, vendorName: string) => {
+  const handleChangeInvitation = async (auction: ReverseAuction, id: string, invite: boolean) => {
     const uuid = requireUuid(auction);
-    const { vendors: available } = await apiJson<{ vendors: { id: string; name: string }[] }>('/api/auctions/vendors');
-    const match = available.find((v) => v.name.toLowerCase() === vendorName.toLowerCase());
-    if (!match) throw new Error('Vendor tidak ditemukan di daftar vendor aktif.');
-    await apiJson(`/api/auctions/${uuid}/vendors`, { add: [match.id], remove: [] });
-    revisionRef.current = null;
-    await refreshRef.current();
-  };
-
-  const handleRemoveInvitedVendor = async (auction: ReverseAuction, vendorName: string) => {
-    const uuid = requireUuid(auction);
-    const assignment = detail?.assignments.find((a) => a.vendor_name === vendorName);
-    if (!assignment) throw new Error('Vendor tidak ditemukan di daftar undangan.');
-    await apiJson(`/api/auctions/${uuid}/vendors`, { add: [], remove: [assignment.vendor_id] });
+    await apiJson(`/api/auctions/${uuid}/vendors`, {add: invite ? [id] : [], remove: invite ? [] : [id]});
     revisionRef.current = null;
     await refreshRef.current();
   };
@@ -679,8 +667,7 @@ export default function ReverseAuctionReal({
         onChangeAuctionStatus={handleChangeAuctionStatus}
         onSubmitAuctionBid={handleSubmitAuctionBid}
         onSendAuctionDiscussion={handleSendAuctionDiscussion}
-        onAddInvitedVendor={handleAddInvitedVendor}
-        onRemoveInvitedVendor={handleRemoveInvitedVendor}
+        onChangeInvitation={handleChangeInvitation}
         initialAuctionIdToOpen={initialRef}
         onConsumeInitialAuctionId={() => setInitialRef(null)}
         onNavigate={onNavigate}

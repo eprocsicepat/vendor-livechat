@@ -1,3 +1,4 @@
+import AuctionInvitations from './AuctionInvitations';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
@@ -6,7 +7,6 @@ import type {
   AuctionDetailsPayload,
   AuctionDiscussionMessage,
   AuctionStatus,
-  InvitedVendorStatus,
   MasterAddress,
   MasterItem,
   PageRoute,
@@ -56,20 +56,7 @@ interface ReverseAuctionPageProps {
     auction: ReverseAuction,
     msg: AuctionDiscussionMessage
   ) => Promise<void>;
-  onAddInvitedVendor?: (
-    auction: ReverseAuction,
-    vendorName: string,
-    status: InvitedVendorStatus
-  ) => Promise<void>;
-  onUpdateInvitedVendorStatus?: (
-    auctionId: string,
-    vendorName: string,
-    status: InvitedVendorStatus
-  ) => Promise<void>;
-  onRemoveInvitedVendor?: (
-    auction: ReverseAuction,
-    vendorName: string
-  ) => Promise<void>;
+  onChangeInvitation?: (auction: ReverseAuction, id: string, invite: boolean) => Promise<void>;
   onLogAttachmentsSent?: (
     auction: ReverseAuction,
     targetEmail: string,
@@ -339,9 +326,7 @@ export default function ReverseAuctionPage({
   onChangeAuctionStatus,
   onSubmitAuctionBid,
   onSendAuctionDiscussion,
-  onAddInvitedVendor,
-  onUpdateInvitedVendorStatus,
-  onRemoveInvitedVendor,
+  onChangeInvitation,
   onLogAttachmentsSent, summaryPdfUrl, onDownloadDraft,
   initialAuctionIdToOpen,
   onConsumeInitialAuctionId,
@@ -353,8 +338,6 @@ export default function ReverseAuctionPage({
   const [currentFilter, setCurrentFilter] = useState<AuctionFilter>('Semua');
   const [auctionSearch, setAuctionSearch] = useState('');
   const [currentTab, setCurrentTab] = useState<DetailTab>('ringkasan');
-  const [vendorSearch, setVendorSearch] = useState('');
-  const [vendorStatusFilter, setVendorStatusFilter] = useState<string>('all');
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [createMode, setCreateMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -363,7 +346,6 @@ export default function ReverseAuctionPage({
   const [previewBid, setPreviewBid] = useState<AuctionBid | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [sendAttachmentsOpen, setSendAttachmentsOpen] = useState(false);
-  const [editVendorsOpen, setEditVendorsOpen] = useState(false);
   const [inDetailMobile, setInDetailMobile] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -396,11 +378,6 @@ export default function ReverseAuctionPage({
 
   // Lampiran penawaran: PDF terbaru dari tiap vendor (diunduh dari dokumen asli).
 
-  // Edit vendor form state
-  const [newVendorName, setNewVendorName] = useState('');
-  const [newVendorStatus, setNewVendorStatus] =
-    useState<InvitedVendorStatus>('Menunggu konfirmasi');
-
   // Discussion composer state & refs
   const [discussionDraft, setDiscussionDraft] = useState('');
   const [tickNowMs, setTickNowMs] = useState(() => Date.now());
@@ -426,7 +403,6 @@ export default function ReverseAuctionPage({
     }
     setCreateMode(false);
     setEditMode(false);
-    setEditVendorsOpen(false);
     setSendAttachmentsOpen(false);
     setDriveModalOpen(false);
     setBidMode(false);
@@ -443,8 +419,6 @@ export default function ReverseAuctionPage({
     if (discussionTextareaRef.current) {
       discussionTextareaRef.current.style.height = 'auto';
     }
-    setVendorSearch('');
-    setVendorStatusFilter('all');
   }, [selectedId]);
 
   useEffect(() => {
@@ -466,8 +440,7 @@ export default function ReverseAuctionPage({
       bidMode ||
       previewBid !== null ||
       printModalOpen ||
-      sendAttachmentsOpen ||
-      editVendorsOpen;
+      sendAttachmentsOpen;
     if (!anyModal) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -479,7 +452,6 @@ export default function ReverseAuctionPage({
         setPreviewBid(null);
         setPrintModalOpen(false);
         setSendAttachmentsOpen(false);
-        setEditVendorsOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -492,7 +464,6 @@ export default function ReverseAuctionPage({
     previewBid,
     printModalOpen,
     sendAttachmentsOpen,
-    editVendorsOpen,
   ]);
 
   // Sync countdown baseline whenever auctions list updates from Firestore
@@ -737,15 +708,7 @@ export default function ReverseAuctionPage({
     discussionEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [currentTab, selectedId, selectedAuction?.discussions.length]);
 
-  const filteredVendors = useMemo(() => {
-    if (!selectedAuction) return [];
-    const q = vendorSearch.trim().toLowerCase();
-    return selectedAuction.vendors.filter(
-      (v) =>
-        v.name.toLowerCase().includes(q) &&
-        (vendorStatusFilter === 'all' || v.status === vendorStatusFilter)
-    );
-  }, [selectedAuction, vendorSearch, vendorStatusFilter]);
+
 
   const parsedBidNumeric = Number(bidAmountRaw.replace(/[^0-9]/g, '')) || 0;
   const bidHasItems = !!selectedAuction?.specItems?.length;
@@ -1318,92 +1281,6 @@ export default function ReverseAuctionPage({
     showToast(`${fileCount} PDF penawaran terbaru (per vendor) diunduh.`);
   };
 
-  const handleAddVendorToAuction = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!selectedAuction || !newVendorName.trim()) return;
-    const trimmed = newVendorName.trim();
-    if (selectedAuction.vendors.some((v) => v.name.toLowerCase() === trimmed.toLowerCase())) {
-      showToast('Vendor sudah ada di daftar undangan.');
-      return;
-    }
-    if (onAddInvitedVendor) {
-      try {
-        await onAddInvitedVendor(selectedAuction, trimmed, newVendorStatus);
-      } catch (err) {
-        showToast((err as Error).message);
-        return;
-      }
-    } else {
-      onUpdateAuctions((prev) =>
-        prev.map((a) =>
-          a.id === selectedAuction.id
-            ? {
-                ...a,
-                vendors: [{ name: trimmed, status: newVendorStatus }, ...a.vendors],
-                history: [
-                  {
-                    time: 'Baru saja',
-                    text: `Vendor ditambahkan · ${trimmed}`,
-                    actor: userName,
-                  },
-                  ...a.history,
-                ],
-              }
-            : a
-        )
-      );
-    }
-    setNewVendorName('');
-    showToast(`${trimmed} ditambahkan ke lelang.`);
-  };
-
-  const handleUpdateVendorStatus = async (vendorName: string, status: InvitedVendorStatus) => {
-    if (!selectedAuction) return;
-    if (onUpdateInvitedVendorStatus) {
-      try {
-        await onUpdateInvitedVendorStatus(selectedAuction.id, vendorName, status);
-      } catch (err) {
-        showToast((err as Error).message);
-      }
-    } else {
-      onUpdateAuctions((prev) =>
-        prev.map((a) =>
-          a.id === selectedAuction.id
-            ? {
-                ...a,
-                vendors: a.vendors.map((v) =>
-                  v.name === vendorName ? { ...v, status } : v
-                ),
-              }
-            : a
-        )
-      );
-    }
-  };
-
-  const handleRemoveVendor = async (vendorName: string) => {
-    if (!selectedAuction) return;
-    if (onRemoveInvitedVendor) {
-      try {
-        await onRemoveInvitedVendor(selectedAuction, vendorName);
-      } catch (err) {
-        showToast((err as Error).message);
-        return;
-      }
-    } else {
-      onUpdateAuctions((prev) =>
-        prev.map((a) =>
-          a.id === selectedAuction.id
-            ? {
-                ...a,
-                vendors: a.vendors.filter((v) => v.name !== vendorName),
-              }
-            : a
-        )
-      );
-    }
-  };
-
   const invitedVendorTotal = selectedAuction
     ? selectedAuctionDetails
       ? selectedAuction.vendors.length
@@ -1972,7 +1849,7 @@ export default function ReverseAuctionPage({
                   {formIsEdit && (
                     <p className="m-0 text-slate-400">
                       <i className="bi bi-info-circle mr-1" />
-                      Vendor undangan dikelola lewat tab Vendor Diundang → Edit Vendor. Menyimpan perubahan akan menaikkan versi RFQ dan meminta vendor konfirmasi ulang.
+                      Kelola undangan melalui tab Vendor Diundang. Menyimpan perubahan akan menaikkan versi RFQ dan meminta vendor konfirmasi ulang.
                     </p>
                   )}
                   <div>
@@ -2713,73 +2590,13 @@ export default function ReverseAuctionPage({
                 )}
 
                 {currentTab === 'vendor' && (
-                  <div className="max-w-5xl bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-                    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
-                        <input
-                          type="search"
-                          value={vendorSearch}
-                          onChange={(e) => setVendorSearch(e.target.value)}
-                          placeholder="Cari nama vendor / PIC..."
-                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-[#d01f3c]"
-                        />
-                        <select
-                          value={vendorStatusFilter}
-                          onChange={(e) => setVendorStatusFilter(e.target.value)}
-                          aria-label="Filter status vendor"
-                          className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs w-full sm:w-auto"
-                        >
-                          <option value="all">Semua Status</option>
-                          <option value="Sudah Bid">Sudah Bid</option>
-                          <option value="RFQ Dikonfirmasi">RFQ Dikonfirmasi</option>
-                          <option value="Menunggu konfirmasi">Menunggu Konfirmasi</option>
-                        </select>
-                      </div>
-                      {simulationRole === 'procurement' && (
-                        <button
-                          type="button"
-                          onClick={() => setEditVendorsOpen(true)}
-                          className="w-full sm:w-auto px-3.5 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 border-0 cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          Edit Vendor
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="divide-y divide-slate-100 text-xs max-h-[520px] overflow-y-auto">
-                      {filteredVendors.length === 0 ? (
-                        <div className="p-6 text-center text-slate-400">
-                          Tidak ada vendor yang cocok.
-                        </div>
-                      ) : (
-                        filteredVendors.map((v, i) => {
-                          let badgeClass = 'bg-amber-50 text-amber-700';
-                          if (v.status === 'Sudah Bid') {
-                            badgeClass = 'bg-emerald-100 text-emerald-700 font-semibold';
-                          } else if (v.status === 'RFQ Dikonfirmasi') {
-                            badgeClass = 'bg-sky-100 text-sky-700 font-semibold';
-                          }
-                          return (
-                            <div
-                              key={`${v.name}-${i}`}
-                              className="px-4 sm:px-5 py-3 flex justify-between items-center gap-3"
-                            >
-                              <span className="text-slate-800 break-words min-w-0">{v.name}</span>
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] shrink-0 ${badgeClass}`}
-                              >
-                                {v.status}
-                              </span>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
+                  <AuctionInvitations key={selectedAuction.id} invited={selectedAuction.vendors}
+                    ready={!!selectedAuctionDetails} staff={simulationRole==='procurement' && !!onChangeInvitation}
+                    change={(id,invite)=>onChangeInvitation!(selectedAuction,id,invite)} />
                 )}
 
                 {currentTab === 'riwayat' && (
-                  <div className="max-w-5xl bg-white border border-slate-200 rounded-xl shadow-sm p-4 sm:p-6">
+                  <div className="w-full min-w-0">
                     <h3 className="text-sm font-bold text-slate-900 mb-5 mt-0">
                       Aktivitas Submit Penawaran
                     </h3>
@@ -3252,106 +3069,6 @@ export default function ReverseAuctionPage({
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* MODAL EDIT VENDOR DIUNDANG */}
-      {editVendorsOpen && selectedAuction && (
-        <div
-          onClick={() => setEditVendorsOpen(false)}
-          className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50 no-print"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white border border-slate-200 rounded-xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-slate-900 m-0 text-base">
-                Kelola Vendor Diundang ({selectedAuction.vendors.length})
-              </h3>
-              <button
-                type="button"
-                aria-label="Tutup modal edit vendor"
-                onClick={() => setEditVendorsOpen(false)}
-                className="text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer text-base"
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddVendorToAuction} className="flex flex-wrap gap-2 text-xs">
-              <input
-                type="text"
-                required
-                value={newVendorName}
-                onChange={(e) => setNewVendorName(e.target.value)}
-                placeholder="Nama PT/CV Vendor - PIC..."
-                className="flex-1 min-w-[180px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5"
-              />
-              <select
-                value={newVendorStatus}
-                onChange={(e) => setNewVendorStatus(e.target.value as InvitedVendorStatus)}
-                aria-label="Status awal vendor"
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5"
-              >
-                <option value="Menunggu konfirmasi">Menunggu konfirmasi</option>
-                <option value="RFQ Dikonfirmasi">RFQ Dikonfirmasi</option>
-                <option value="Sudah Bid">Sudah Bid</option>
-              </select>
-              <button
-                type="submit"
-                className="px-3 py-1.5 bg-[#d01f3c] hover:bg-[#bb1a35] text-white font-semibold rounded-lg border-0 cursor-pointer"
-              >
-                + Tambah
-              </button>
-            </form>
-
-            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-64 overflow-y-auto text-xs">
-              {selectedAuction.vendors.map((v, idx) => (
-                <div
-                  key={`edit-v-${v.name}-${idx}`}
-                  className="p-2.5 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span className="font-medium text-slate-800 flex-1 min-w-[160px] truncate">
-                    {v.name}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <select
-                      value={v.status}
-                      onChange={(e) =>
-                        handleUpdateVendorStatus(v.name, e.target.value as InvitedVendorStatus)
-                      }
-                      aria-label={`Status ${v.name}`}
-                      className="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-[11px]"
-                    >
-                      <option value="Menunggu konfirmasi">Menunggu konfirmasi</option>
-                      <option value="RFQ Dikonfirmasi">RFQ Dikonfirmasi</option>
-                      <option value="Sudah Bid">Sudah Bid</option>
-                    </select>
-                    <button
-                      type="button"
-                      title="Hapus vendor"
-                      aria-label={`Hapus ${v.name}`}
-                      onClick={() => handleRemoveVendor(v.name)}
-                      className="p-1 text-rose-600 hover:bg-rose-50 bg-transparent border-0 rounded cursor-pointer"
-                    >
-                      <i className="bi bi-trash" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex justify-end pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setEditVendorsOpen(false)}
-                className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg border-0 cursor-pointer"
-              >
-                Selesai
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

@@ -77,6 +77,7 @@ export type InvitedVendorStatus =
   | 'Menunggu konfirmasi';
 
 export interface AuctionVendorItem {
+  id?: string;
   name: string;
   status: InvitedVendorStatus;
   confirmedAt?: string;
