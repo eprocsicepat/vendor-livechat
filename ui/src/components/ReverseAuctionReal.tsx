@@ -281,17 +281,18 @@ export default function ReverseAuctionReal({
     const uuid = selectedUuidRef.current;
     const current = () => !request.signal.aborted && selectedUuidRef.current === uuid;
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({badge:'1'});
       if (uuid) {
         params.set('selected', uuid);
         if (revisionRef.current) params.set('revision', revisionRef.current);
       }
       const query = params.toString();
-      const data = await apiJson<{ auctions: AuctionRow[]; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
+      const data = await apiJson<{ auctions: AuctionRow[]; badge?: {cursor:number;unread:number}; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
         '/api/auctions' + (query ? '?' + query : ''), undefined, request.signal
       );
       if (!current()) return;
       setRows(data.auctions);
+      if (!document.hidden && data.badge) window.dispatchEvent(new CustomEvent('auction-list-visible', { detail: data.badge }));
       setServerTime(data.serverTime);
       if (initialUuidRef.current) {
         const match = data.auctions.find((a) => a.id === initialUuidRef.current);

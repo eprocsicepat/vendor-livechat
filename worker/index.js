@@ -576,6 +576,21 @@ async function auctionApi(request, env, user) {
   const db = env.DB, timestamp = Date.now(), method = request.method;
   if (action === "summary-pdf" && !staff) return deny();
   if (extra) return missing();
+  const audience = staff ? "staff" : "vendor:" + user.id;
+  const badge = () => db.prepare(`SELECT COUNT(*) AS unread, COALESCE(MAX(seq),0) AS cursor
+    FROM auction_badge_events WHERE audience=?1 AND seq>COALESCE(
+      (SELECT seen FROM auction_badge_reads WHERE user_id=?2 AND audience=?1),0)`).bind(audience,user.id).first();
+  if (id === "badge" && !action) {
+    if (method === "GET") return reply(await badge());
+    if (method !== "POST") return invalid("Metode tidak tersedia.",405);
+    const cursor = (await request.json().catch(() => null))?.cursor;
+    if (!Number.isSafeInteger(cursor) || cursor <= 0) return invalid("Penanda tidak valid.");
+    await db.prepare(`INSERT INTO auction_badge_reads(user_id,audience,seen)
+      SELECT ?1,?2,MAX(seq) FROM auction_badge_events WHERE audience=?2 AND seq<=?3 HAVING MAX(seq) IS NOT NULL
+      ON CONFLICT(user_id) DO UPDATE SET audience=excluded.audience,seen=excluded.seen
+      WHERE auction_badge_reads.audience<>excluded.audience OR auction_badge_reads.seen<excluded.seen`).bind(user.id,audience,cursor).run();
+    return reply(await badge());
+  }
   if (id === "vendors") {
     if (!staff) return deny();
     if (method !== "GET" || action) return invalid("Operasi tidak tersedia.", 405);
@@ -595,6 +610,7 @@ async function auctionApi(request, env, user) {
           1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at
         ${auctionSource} JOIN auction_current_assignments v ON v.auction_id=a.id
         WHERE v.vendor_id=? AND a.status <> 'draft'`;
+    const badgeState = new URL(request.url).searchParams.has("badge") ? await badge() : undefined;
     const { results } = await db.prepare(listSql + " ORDER BY a.created_at DESC,a.id").bind(...staff ? [] : [user.id, user.id]).all();
     const params = new URL(request.url).searchParams;
     const selected = results.find((item) => item.id === params.get("selected"));
@@ -603,7 +619,7 @@ async function auctionApi(request, env, user) {
       const revision = await roomRevision(db, selected.id, staff, user.id);
       selectedDetail = params.get("revision") === revision ? { unchanged: true, auctionId: selected.id, revision, serverTime: timestamp } : await roomDetails(db, { ...selected, revision }, user, staff);
     }
-    return reply({ auctions: results, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
+    return reply({ auctions: results, badge: badgeState, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
   }
   if (!id && method === "POST") return staff ? createAuction(db, user, body, timestamp) : deny();
   if (!id) return invalid("Operasi tidak tersedia.", 405);

@@ -1,3 +1,4 @@
+import {getAuctionBadge} from '../auctionBadge';
 import {availableLinks,portalLinks} from '../portalLinks';
 import { useEffect, useState } from 'react';
 import type {
@@ -89,9 +90,9 @@ export default function AppSidebar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [activeSettingTab, setActiveSettingTab] = useState<SettingDetailId | null>(null);
-  const [unread, setUnread] = useState({ topic: 0, chat: 0 });
+  const [unread, setUnread] = useState({ topic: 0, chat: 0, auction: getAuctionBadge() });
   useEffect(() => {
-    const sync = () => setUnread({ topic: window.portalUnread?.topic || 0, chat: window.portalUnread?.chat || 0 });
+    const sync = () => setUnread({ auction: getAuctionBadge(), topic: window.portalUnread?.topic || 0, chat: window.portalUnread?.chat || 0 });
     sync();
     window.addEventListener('portal-unread', sync);
     return () => window.removeEventListener('portal-unread', sync);
@@ -359,8 +360,8 @@ export default function AppSidebar({
               >
                 <i className={'bi bi-' + icon} />
                 {!collapsed && label}
-                {(key === 'workspace' || key === 'live-chat') && (
-                  <UnreadBadge count={key === 'workspace' ? unread.topic : unread.chat} active={activePage === key} collapsed={collapsed} />
+                {(key === 'workspace' || key === 'live-chat' || key === 'reverse-auction') && (
+                  <UnreadBadge count={key === 'workspace' ? unread.topic : key === 'live-chat' ? unread.chat : unread.auction} active={activePage === key} collapsed={collapsed} />
                 )}
               </button>
             ))}

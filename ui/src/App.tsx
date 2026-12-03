@@ -10,6 +10,7 @@ import LiveChatReal from './components/LiveChatReal';
 import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
 import AppSidebar from './components/AppSidebar';
+import {useAuctionBadge} from './auctionBadge';
 import {useNativeNotifications} from './nativeNotifications';
 import {setBadgeAccount} from './unread';
 import type {PageRoute, ProcurementMember, VendorContact} from './types/chat';
@@ -73,6 +74,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', report);
     };
   }, [nativePage, person?.id, person?.role, restricted]);
+  useAuctionBadge(restricted ? undefined : person?.id, page);
   useNativeNotifications(nativePage&&!restricted?person?.id:undefined,Boolean(person && person.role!=='vendor'));
   useEffect(()=>{
     const update=()=>setPage(readRoute());
