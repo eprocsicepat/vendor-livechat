@@ -1,3 +1,4 @@
+import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf } from "./auction-attachment-pdf.mjs";
 var __freeze = Object.freeze;
 var __defProp = Object.defineProperty;
@@ -425,11 +426,11 @@ async function roomDetails(db, auction, user, staff) {
   };
 }
 __name(roomDetails, "roomDetails");
-async function roomRevision(db, auctionId, staff, viewerId) {
+async function roomRevision(db, auctionId, staff) {
   const row = await db.prepare(`SELECT
     COALESCE((SELECT rowid FROM auction_events WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0) AS event_revision,
     ${staff ? "COALESCE((SELECT rowid FROM auction_audit WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0)" : "0"} AS audit_revision,
-    COALESCE((SELECT revision FROM auction_discussion_revisions WHERE auction_id=?1 AND viewer_id=?2),0) AS discussion_revision`).bind(auctionId, staff ? "" : viewerId).first();
+    COALESCE((SELECT revision FROM auction_discussion_revisions WHERE auction_id=?1 AND viewer_id=''),0) AS discussion_revision`).bind(auctionId).first();
   return `${row?.event_revision || 0}:${row?.audit_revision || 0}:${row?.discussion_revision || 0}`;
 }
 __name(roomRevision, "roomRevision");
@@ -616,7 +617,7 @@ async function auctionApi(request, env, user) {
     const selected = results.find((item) => item.id === params.get("selected"));
     let selectedDetail = null;
     if (selected) {
-      const revision = await roomRevision(db, selected.id, staff, user.id);
+      const revision = await roomRevision(db, selected.id, staff);
       selectedDetail = params.get("revision") === revision ? { unchanged: true, auctionId: selected.id, revision, serverTime: timestamp } : await roomDetails(db, { ...selected, revision }, user, staff);
     }
     return reply({ auctions: results, badge: badgeState, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
@@ -664,7 +665,7 @@ async function auctionApi(request, env, user) {
     return reply({ report: summary.results[0], results: rows.results, userScope: staff ? "staff" : "vendor" });
   }
   if (method === "GET" && !action) {
-    const revision = await roomRevision(db, id, staff, user.id);
+    const revision = await roomRevision(db, id, staff);
     if (new URL(request.url).searchParams.get("revision") === revision) {
       return reply({ unchanged: true, auctionId: id, revision, serverTime: timestamp });
     }
@@ -750,7 +751,7 @@ async function auctionOperations(request, db, user, id, action) {
   if (!user) return problem("Silakan masuk.", 401);
   const staff = user.role === "procurement" || user.role === "admin";
   if (!staff && user.role !== "vendor") return problem("Akses ditolak.", 403);
-  const accessibleAuction = db.prepare(`SELECT status,deadline FROM auctions WHERE id=? AND
+  const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
     (?=1 OR EXISTS (SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?))`).bind(id, Number(staff), id, user.id);
   if (request.method === "GET" && action === "operations") {
     const [allowed, revisions, questions] = await db.batch([
@@ -758,12 +759,17 @@ async function auctionOperations(request, db, user, id, action) {
       db.prepare("SELECT version,specification,reason,created_at FROM auction_revisions WHERE auction_id=? ORDER BY version DESC").bind(id),
       db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
         FROM auction_questions q JOIN users u ON u.id=q.vendor_id
-        WHERE q.auction_id=? AND (?=1 OR q.vendor_id=?) ORDER BY q.created_at DESC,q.id`).bind(id, Number(staff), user.id)
+        WHERE q.auction_id=? ORDER BY q.created_at DESC,q.id`).bind(id)
     ]);
     const access = allowed.results[0];
     if (!access) return problem("Auction tidak ditemukan.", 404);
     const canAsk = !staff && (access.status === "paused" || ["draft", "live"].includes(access.status) && access.deadline > Date.now());
-    return respond({ revisions: revisions.results, questions: questions.results, canAsk });
+    const discussion = questions.results.map(row => {
+      const alias = getVendorAliasForAuction(access.reference, row.vendor_id);
+      if (staff) return { ...row, alias };
+      return { ...row, alias, vendor_name: alias, vendor_id: row.vendor_id === user.id ? user.id : "alias:" + alias };
+    });
+    return respond({ revisions: revisions.results, questions: discussion, canAsk });
   }
   if (!await accessibleAuction.first()) return problem("Auction tidak ditemukan.", 404);
   if (request.method !== "POST") return problem("Metode tidak tersedia.", 405);

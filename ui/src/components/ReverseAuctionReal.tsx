@@ -51,7 +51,7 @@ type AuctionRow = {
 type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
 type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
-type QuestionRow = { id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
+type QuestionRow = { alias?: string; id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
 type RoomDetail = { auction: AuctionRow; bids: BidRow[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
 
 const STATUS_TO_UI: Record<AuctionRow['status'], AuctionStatus> = {
@@ -437,7 +437,7 @@ export default function ReverseAuctionReal({
         id: q.id,
         senderRole: 'vendor',
         vendorId: vendorKey,
-        alias: getVendorAliasForAuction(detail.auction.reference, vendorKey),
+        alias: q.alias ?? getVendorAliasForAuction(detail.auction.reference, vendorKey),
         vendorCompany: parts.company,
         vendorName: parts.name,
         text: q.question,
