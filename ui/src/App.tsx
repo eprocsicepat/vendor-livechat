@@ -73,6 +73,13 @@ export default function App() {
       document.removeEventListener('visibilitychange',refresh);
     };
   },[person?.id,restricted,page]);
+  useEffect(()=>{
+    if(!person || restricted || person.role==='vendor')return;
+    const beat=()=>void fetch('/api/admin/live-chat/availability',{method:'PATCH'}).catch(()=>{});
+    void beat();
+    const timer=window.setInterval(beat,45_000);
+    return ()=>window.clearInterval(timer);
+  },[person?.id,restricted]);
   useEffect(()=>{setBadgeAccount(person?.id||'')},[person?.id]);
   const nativePage=['live-chat','workspace','reverse-auction','home','dashboard','vendor','barang','alamat'].includes(page) && !location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
   useEffect(()=>{

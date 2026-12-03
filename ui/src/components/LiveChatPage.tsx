@@ -224,7 +224,7 @@ export default function LiveChatPage({
           online: procurementMembers.some(m=>m.online),
           muted: procurementDeskMuted,
           fav: procurementDeskFav,
-          subtitle: procurementMembers.length ? `Layanan Procurement · ${procurementMembers.length} PIC aktif` : 'Layanan Procurement',
+          subtitle: procurementMembers.length ? `Layanan Procurement · ${procurementMembers.length} PIC · ${procurementMembers.filter(m=>m.online).length} daring` : 'Layanan Procurement',
           infoCompany: 'PT SiCepat Ekspres Indonesia',
           infoRole: 'Customer Service & Pengadaan',
           email: 'procurement@sicepat.com',
