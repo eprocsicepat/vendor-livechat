@@ -1068,7 +1068,10 @@ export default function LiveChatPage({
                         {procurementMembers.map((m) => (
                           <div key={m.id} className="flex items-center justify-between text-[0.8rem]">
                             <a href={picMailto(m)} title={`Kirim email kepada ${m.name}`} className="text-white truncate hover:underline cursor-pointer">{m.name}</a>
-                            <span className="text-[#8b929a] shrink-0 ml-2">{m.title}</span>
+                            <span className="inline-flex items-center gap-1.5 shrink-0 ml-2 text-slate-200">
+                              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${m.online ? 'bg-emerald-400 motion-safe:animate-pulse' : 'bg-red-500'}`} />
+                              {m.online ? 'Online' : 'Offline'}
+                            </span>
                           </div>
                         ))}
                       </div>

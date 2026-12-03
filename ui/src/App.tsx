@@ -54,8 +54,24 @@ export default function App() {
   useEffect(()=>{
     if(!person || restricted || page!=='live-chat')return;
     let current=true;
-    api('directory').then(data=>{if(current)setPeople(data.people || [])}).catch(()=>{});
-    return ()=>{current=false};
+    let loading=false;
+    const refresh=async()=>{
+      if(document.hidden || loading)return;
+      loading=true;
+      try{
+        const data=await api('directory');
+        if(current)setPeople(data.people || []);
+      }catch{/* Keep the last available directory on a temporary network error. */}
+      finally{loading=false;}
+    };
+    void refresh();
+    const timer=person.role==='vendor' ? window.setInterval(refresh,30000) : undefined;
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      current=false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange',refresh);
+    };
   },[person?.id,restricted,page]);
   useEffect(()=>{setBadgeAccount(person?.id||'')},[person?.id]);
   const nativePage=['live-chat','workspace','reverse-auction','home','dashboard','vendor','barang','alamat'].includes(page) && !location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
