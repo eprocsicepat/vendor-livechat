@@ -10,9 +10,12 @@ const adminOnly = new Set<string>(['users','categories','custom-1','custom-2','c
 
 const hiddenForVendor = new Set<string>(['announcement','projects','faq','team','profile']);
 
+const hiddenForProcurement = new Set<string>(['projects','faq','notifications','team','profile','announcement']);
+
 export function availableLinks(role:string){
   return portalLinks.filter(([key])=>{
     if(adminOnly.has(key))return role==='admin';
+    if(role==='procurement' && hiddenForProcurement.has(key))return false;
     if(role==='vendor' && hiddenForVendor.has(key))return false;
     return true;
   });
