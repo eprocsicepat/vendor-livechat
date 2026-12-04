@@ -337,7 +337,7 @@ export default function ReverseAuctionPage({
 }: ReverseAuctionPageProps) {
   const [selectedId, setSelectedId] = useState<string>(() => initialAuctionIdToOpen ?? '');
   const selectedAuctionDetails = !detailReference || detailReference === selectedId ? loadedDetails : undefined;
-  const [currentFilter, setCurrentFilter] = useState<AuctionFilter>('Semua');
+  const [currentFilter, setCurrentFilter] = useState<AuctionFilter>('Live');
   const [auctionSearch, setAuctionSearch] = useState('');
   const [currentTab, setCurrentTab] = useState<DetailTab>('ringkasan');
   const [driveModalOpen, setDriveModalOpen] = useState(false);
@@ -653,7 +653,7 @@ export default function ReverseAuctionPage({
     const match = roleVisibleAuctions.find((a) => a.id === initialAuctionIdToOpen);
     if (!match) return;
     setSelectedId(match.id);
-    setCurrentFilter('Semua');
+    setCurrentFilter(match.status === 'Live' || match.status === 'Paused' ? 'Live' : 'Semua');
     setAuctionSearch('');
     setCurrentTab('ringkasan');
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
