@@ -1,5 +1,8 @@
 (() => {
   const panel = new URLSearchParams(location.search).get('panel');
+  if (panel === 'notifications' && window.frameElement?.hasAttribute('data-portal-contact')) {
+    document.getElementById('support-root').hidden = true;
+  }
   const guestRegistration=location.hash==='#/register';
   let initialized = false;
   let prior = location.hash;

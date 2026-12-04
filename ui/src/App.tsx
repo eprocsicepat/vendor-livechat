@@ -172,7 +172,8 @@ export default function App() {
   </div>;
   if(page==='workspace')return <>{notice}<TopikReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   return <div className="min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row"><AppSidebar {...common} activePage={page==='workspace-full'?'workspace':page==='live-chat-full'?'live-chat':page}/><main className="stage-workspace flex-1 min-w-0">{notice}
-    <FeatureView key={person.id+':'+page} page={page}/>
+    <FeatureView key={person.id+':'+page} page={page}
+      onOpenLiveChat={page==='notifications' && person.role==='vendor' ? ()=>navigate('live-chat') : undefined}/>
   </main></div>;
   };
   return content();

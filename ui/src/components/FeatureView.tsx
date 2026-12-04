@@ -1,5 +1,6 @@
 import {updateUnread} from '../unread';
 import {useEffect,useRef,useState} from 'react';
+import HubungiProcurementWidget from './HubungiProcurementWidget';
 function viewPath(page:string){
   const hash=location.hash.slice(2)||page;
   const [part,params]=hash.split('?');
@@ -9,7 +10,7 @@ function viewPath(page:string){
   if(page==='announcement'||page==='notifications')search.set('panel',page);
   return '/views/features?'+search+'#/'+(['announcement','notifications'].includes(page)?'projects':route);
 }
-export default function FeatureView({page}:{page:string}){
+export default function FeatureView({page,onOpenLiveChat}:{page:string;onOpenLiveChat?:()=>void}){
   const frame=useRef<HTMLIFrameElement>(null);
   const [src,setSrc]=useState(()=>viewPath(page));
   useEffect(()=>{
@@ -43,7 +44,13 @@ export default function FeatureView({page}:{page:string}){
     window.addEventListener('message',message);
     return ()=>window.removeEventListener('message',message);
   },[page]);
-  return <iframe ref={frame} title="Fitur portal" className="w-full h-dvh border-0" src={src}/>;
+  return <>
+    <iframe ref={frame} title="Fitur portal" className="w-full h-dvh border-0" src={src}
+      data-portal-contact={onOpenLiveChat ? 'true' : undefined}/>
+    {onOpenLiveChat && <div className="relative z-0">
+      <HubungiProcurementWidget mode="portal" onOpenLiveChat={onOpenLiveChat}/>
+    </div>}
+  </>;
 }
 
 
