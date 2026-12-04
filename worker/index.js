@@ -298,7 +298,7 @@ var invalid = /* @__PURE__ */ __name((error2, status = 400) => reply({ error: er
 var transitions = { draft: ["live", "cancelled"], live: ["paused", "closed", "cancelled"], paused: ["live", "closed", "cancelled"] };
 var activeVendors = "role='vendor' AND status='active' AND removal_batch IS NULL";
 var participantScope = "EXISTS(SELECT 1 FROM auction_current_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?)";
-var auctionSource = "FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id";
+var auctionSource = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id";
 var auctionFields = "SELECT a.*,r.reference,r.title,r.specification " + auctionSource;
 function captureAudit(request, body) {
   const raw = typeof body?.clientInfo === "string" && body.clientInfo.length <= 4e3 ? body.clientInfo : null;
@@ -449,11 +449,11 @@ async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   const statements = [
     db.prepare(`UPDATE auction_assignments SET acknowledged_at=?1 WHERE auction_id=?2 AND vendor_id=?3
       AND acknowledged_at IS NULL AND NOT EXISTS(SELECT 1 FROM auction_revoked_assignments WHERE auction_id=?2 AND vendor_id=?3)
-      AND EXISTS(SELECT 1 FROM auctions WHERE id=?2 AND rfq_version=?4
+      AND EXISTS(SELECT 1 FROM visible_auctions WHERE id=?2 AND rfq_version=?4
       AND status IN ('draft','live','paused') AND (status='paused' OR deadline>?1))`).bind(timestamp, auctionId, user.id, rfqVersion)
   ];
   if (audit2) statements.push(auditInsert(db, auctionId, user.id, "ack", audit2, timestamp));
-  statements.push(db.prepare("SELECT av.acknowledged_at FROM auction_current_assignments av JOIN auctions a ON a.id=av.auction_id WHERE a.id=? AND av.vendor_id=? AND a.rfq_version=?").bind(auctionId, user.id, rfqVersion));
+  statements.push(db.prepare("SELECT av.acknowledged_at FROM auction_current_assignments av JOIN visible_auctions a ON a.id=av.auction_id WHERE a.id=? AND av.vendor_id=? AND a.rfq_version=?").bind(auctionId, user.id, rfqVersion));
   const results = await db.batch(statements);
   const updated = results[0], existing = results.at(-1);
   return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Submit Penawaran sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
@@ -522,7 +522,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
   }, "discardUnreferencedUpload");
   try {
     const insert = db.prepare(`INSERT INTO auction_bids(id,auction_id,vendor_id,amount,created_at)
-      SELECT ?,id,?,?,? FROM auctions WHERE id=? AND rfq_version=?`).bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion);
+      SELECT ?,id,?,?,? FROM visible_auctions WHERE id=? AND rfq_version=?`).bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion);
     const statements = [insert];
     if (audit2) statements.push(auditInsert(db, auctionId, user.id, "bid", audit2, timestamp));
     if (file) {
@@ -549,7 +549,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
       }
     }
     if (bidItems) {
-      statements.push(db.prepare("UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 FROM auctions WHERE id=? AND rfq_version=?)").bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion));
+      statements.push(db.prepare("UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 FROM visible_auctions WHERE id=? AND rfq_version=?)").bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion));
     }
     const [result] = await db.batch(statements);
     if (!result.meta.changes) {
@@ -579,7 +579,7 @@ async function auctionApi(request, env, user) {
   if (extra) return missing();
   const audience = staff ? "staff" : "vendor:" + user.id;
   const badge = () => db.prepare(`SELECT COUNT(*) AS unread, COALESCE(MAX(seq),0) AS cursor
-    FROM auction_badge_events WHERE audience=?1 AND seq>COALESCE(
+    FROM auction_badge_events WHERE audience=?1 AND NOT EXISTS (SELECT 1 FROM auction_deletions d WHERE d.auction_id=auction_badge_events.auction_id) AND seq>COALESCE(
       (SELECT seen FROM auction_badge_reads WHERE user_id=?2 AND audience=?1),0)`).bind(audience,user.id).first();
   if (id === "badge" && !action) {
     if (method === "GET") return reply(await badge());
@@ -602,7 +602,7 @@ async function auctionApi(request, env, user) {
   if (multipart && Number(request.headers.get("content-length")) > 5 * 1024 * 1024 + 65536) return invalid("Dokumen maksimal 5 MB.", 413);
   const body = method === "POST" && !multipart ? await request.json().catch(() => null) : null;
   if (!id && method === "GET") {
-    await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=?").bind(timestamp).run();
+    await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const listSql = staff
       ? `SELECT a.*,r.reference,r.title,r.specification,totals.bid_count,totals.vendor_count
         ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
@@ -626,6 +626,13 @@ async function auctionApi(request, env, user) {
   if (!id) return invalid("Operasi tidak tersedia.", 405);
   let auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status <> 'draft'"}`).bind(...staff ? [id] : [id, user.id]).first();
   if (!auction) return missing();
+  if (method === "POST" && action === "delete") {
+    if (user.role !== "admin") return deny();
+    if (body?.reference !== auction.reference) return invalid("Nomor RFQ tidak sesuai.", 409);
+    await db.prepare("INSERT INTO auction_deletions(auction_id,deleted_by,deleted_at) VALUES(?,?,?) ON CONFLICT(auction_id) DO NOTHING")
+      .bind(id, user.id, timestamp).run();
+    return reply({ ok: true });
+  }
   if (auction.status === "live" && auction.deadline <= timestamp) {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE id=? AND status='live' AND deadline<=?").bind(id, timestamp).run();
     auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status <> 'draft'"}`).bind(...staff ? [id] : [id, user.id]).first();
@@ -751,7 +758,7 @@ async function auctionOperations(request, db, user, id, action) {
   if (!user) return problem("Silakan masuk.", 401);
   const staff = user.role === "procurement" || user.role === "admin";
   if (!staff && user.role !== "vendor") return problem("Akses ditolak.", 403);
-  const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
+  const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
     (?=1 OR EXISTS (SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?))`).bind(id, Number(staff), id, user.id);
   if (request.method === "GET" && action === "operations") {
     const [allowed, revisions, questions] = await db.batch([
@@ -779,7 +786,7 @@ async function auctionOperations(request, db, user, id, action) {
     const spec = field(body?.specification, 4e3), reason = field(body?.reason, 1e3);
     if (!spec || !reason || !Number.isSafeInteger(body?.rfqVersion)) return problem("Isi spesifikasi, alasan, dan versi RFQ.", 400);
     const result = await db.prepare(`INSERT INTO auction_revisions(auction_id,version,specification,reason,actor_id,created_at)
-      SELECT a.id,a.rfq_version+1,?,?,?,? FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
+      SELECT a.id,a.rfq_version+1,?,?,?,? FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
       WHERE a.id=? AND a.rfq_version=? AND r.specification<>? AND
       (a.status='paused' OR (a.status IN ('draft','live') AND a.deadline>?))
       AND NOT EXISTS(SELECT 1 FROM auction_bids WHERE auction_id=a.id)`).bind(spec, reason, user.id, now2, id, body.rfqVersion, spec, now2).run();
@@ -799,15 +806,15 @@ async function auctionOperations(request, db, user, id, action) {
     if (!["hard", "auto"].includes(closeMethod) || ![extensionWindow, extensionSeconds, extensionLimit].every((n) => Number.isSafeInteger(n) && n > 0) || extensionWindow > 86400 || extensionSeconds > 86400 || extensionLimit > 100) {
       return problem("Pengaturan perpanjangan waktu tidak valid.", 400);
     }
-    const current = await db.prepare("SELECT status,deadline FROM auctions WHERE id=?").bind(id).first();
+    const current = await db.prepare("SELECT status,deadline FROM visible_auctions WHERE id=?").bind(id).first();
     if (!current) return problem("Auction tidak ditemukan.", 404);
     if (!["draft", "live", "paused"].includes(current.status)) return problem("Lelang yang sudah ditutup atau dibatalkan tidak dapat diedit.", 409);
     if (deadline !== current.deadline && deadline <= now2) return problem("Batas penawaran baru harus di masa depan.", 400);
     const results = await db.batch([
-      db.prepare(`UPDATE auction_rfqs SET title=?1 WHERE id=(SELECT rfq_id FROM auctions WHERE id=?2 AND rfq_version=?3 AND status IN ('draft','live','paused'))`).bind(title, id, body.rfqVersion),
+      db.prepare(`UPDATE auction_rfqs SET title=?1 WHERE id=(SELECT rfq_id FROM visible_auctions WHERE id=?2 AND rfq_version=?3 AND status IN ('draft','live','paused'))`).bind(title, id, body.rfqVersion),
       db.prepare(`UPDATE auctions SET currency=?1,deadline=?2,close_method=?3,extension_window=?4,extension_seconds=?5,extension_limit=?6 WHERE id=?7 AND rfq_version=?8 AND status IN ('draft','live','paused')`).bind(currency, deadline, closeMethod, extensionWindow, extensionSeconds, extensionLimit, id, body.rfqVersion),
       db.prepare(`INSERT INTO auction_revisions(auction_id,version,specification,reason,actor_id,created_at)
-        SELECT a.id,a.rfq_version+1,?1,?2,?3,?4 FROM auctions a WHERE a.id=?5 AND a.rfq_version=?6 AND a.status IN ('draft','live','paused')`).bind(spec, reason, user.id, now2, id, body.rfqVersion)
+        SELECT a.id,a.rfq_version+1,?1,?2,?3,?4 FROM visible_auctions a WHERE a.id=?5 AND a.rfq_version=?6 AND a.status IN ('draft','live','paused')`).bind(spec, reason, user.id, now2, id, body.rfqVersion)
     ]);
     if (!results[2].meta.changes) return problem("Edit gagal: versi RFQ berubah atau status lelang tidak mengizinkan. Muat ulang halaman.", 409);
     return respond({ ok: true });
@@ -816,7 +823,7 @@ async function auctionOperations(request, db, user, id, action) {
     const question = field(body?.question, 2e3);
     if (!question) return problem("Isi pertanyaan (maksimum 2.000 karakter).", 400);
     const result = await db.prepare(`INSERT INTO auction_questions(id,auction_id,vendor_id,question,created_at)
-      SELECT ?,id,?,?,? FROM auctions WHERE id=? AND
+      SELECT ?,id,?,?,? FROM visible_auctions WHERE id=? AND
       (status='paused' OR (status IN ('draft','live') AND deadline>?))
       AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=auctions.id AND vendor_id=?)`).bind(crypto.randomUUID(), user.id, question, now2, id, now2, user.id).run();
     if (!result.meta.changes) return problem("Sesi tanya jawab sudah ditutup.", 409);
@@ -3679,7 +3686,7 @@ async function routeApi(request, env, executionContext) {
     const rows = await env.DB.prepare(`
       WITH accessible AS (
         SELECT a.id, a.status, a.currency, a.deadline, a.rfq_version, a.created_by, a.rfq_id, a.created_at
-        FROM auctions a ${staff ? "" : "WHERE a.status <> 'draft' AND EXISTS (SELECT 1 FROM auction_current_assignments v WHERE v.auction_id=a.id AND v.vendor_id=?4)"}
+        FROM visible_auctions a ${staff ? "" : "WHERE a.status <> 'draft' AND EXISTS (SELECT 1 FROM auction_current_assignments v WHERE v.auction_id=a.id AND v.vendor_id=?4)"}
       ), bids AS (
         SELECT b.auction_id, b.vendor_id, b.amount, b.created_at, b.rowid AS seq,
           COUNT(CASE WHEN b.created_at >= ?1 AND b.created_at < ?2 THEN 1 END) OVER by_vendor AS period_count,
@@ -4398,9 +4405,9 @@ async function routeApi(request, env, executionContext) {
   }
   if (path === "/api/public/auctions" && method === "GET") {
     const timestamp = Date.now();
-    await env.DB.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=?").bind(timestamp).run();
+    await env.DB.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const { results } = await env.DB.prepare(
-      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? ORDER BY a.created_at DESC,a.id LIMIT 100"
+      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? ORDER BY a.created_at DESC,a.id LIMIT 100"
     ).bind(timestamp).all();
     return json({ auctions: results }, 200, { "cache-control": "no-store" });
   }

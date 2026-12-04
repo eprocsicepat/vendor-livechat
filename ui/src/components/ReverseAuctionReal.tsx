@@ -667,6 +667,13 @@ export default function ReverseAuctionReal({
         onChangeAuctionStatus={handleChangeAuctionStatus}
         onSubmitAuctionBid={handleSubmitAuctionBid}
         onSendAuctionDiscussion={handleSendAuctionDiscussion}
+        onDeleteAuction={person.role === 'admin' ? async auction => {
+          const uuid = requireUuid(auction);
+          await apiJson('/api/auctions/' + uuid + '/delete', {reference: auction.id});
+          setRows(previous => previous.filter(row => row.id !== uuid));
+          revisionRef.current = null;
+          await refreshRef.current();
+        } : undefined}
         onChangeInvitation={handleChangeInvitation}
         initialAuctionIdToOpen={initialRef}
         onConsumeInitialAuctionId={() => setInitialRef(null)}

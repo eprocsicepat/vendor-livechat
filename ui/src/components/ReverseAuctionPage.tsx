@@ -56,6 +56,7 @@ interface ReverseAuctionPageProps {
     auction: ReverseAuction,
     msg: AuctionDiscussionMessage
   ) => Promise<void>;
+  onDeleteAuction?: (auction: ReverseAuction) => Promise<void>;
   onChangeInvitation?: (auction: ReverseAuction, ids: string[], invite: boolean) => Promise<void>;
   onLogAttachmentsSent?: (
     auction: ReverseAuction,
@@ -326,6 +327,7 @@ export default function ReverseAuctionPage({
   onChangeAuctionStatus,
   onSubmitAuctionBid,
   onSendAuctionDiscussion,
+  onDeleteAuction,
   onChangeInvitation,
   onLogAttachmentsSent, summaryPdfUrl, onDownloadDraft,
   initialAuctionIdToOpen,
@@ -381,6 +383,9 @@ export default function ReverseAuctionPage({
   // Discussion composer state & refs
   const [discussionDraft, setDiscussionDraft] = useState('');
   const [tickNowMs, setTickNowMs] = useState(() => Date.now());
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const discussionEndRef = useRef<HTMLDivElement | null>(null);
   const discussionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const auctionButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -2129,6 +2134,42 @@ export default function ReverseAuctionPage({
                             </button>
                           </>
                         )}
+                      </div>
+                    )}
+                    {onDeleteAuction && (
+                      <div className="no-print">
+                        <button type="button" className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          onClick={() => {setDeleteError(''); deleteDialog.current?.showModal();}}>
+                          <i className="bi bi-trash mr-1" aria-hidden="true" />Hapus Penawaran
+                        </button>
+                        <dialog ref={deleteDialog} key={selectedAuction.id} aria-labelledby="delete-title"
+                          className="m-auto w-full max-w-md rounded-xl bg-white p-6 text-sm text-slate-900 shadow-xl backdrop:bg-black/40"
+                          onCancel={event => {if (deleting) event.preventDefault();}}>
+                          <h3 id="delete-title" className="text-base font-bold">Hapus sesi penawaran ini?</h3>
+                          <p className="my-3 break-words font-semibold">{selectedAuction.id} · {selectedAuction.title}</p>
+                          <p>Sesi ini akan hilang dari portal untuk semua pengguna. Vendor tidak bisa lagi mengajukan penawaran. Riwayat tetap tersimpan dan file PDF tetap ada di Google Drive.</p>
+                          {deleteError && <p role="alert" className="mt-2 text-red-700">{deleteError}</p>}
+                          <div className="mt-5 flex justify-end gap-2">
+                            <button type="button" disabled={deleting} className="rounded border px-4 py-2"
+                              onClick={() => deleteDialog.current?.close()}>Batal</button>
+                            <button type="button" disabled={deleting} className="rounded bg-red-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                              onClick={async () => {
+                                setDeleting(true);
+                                setDeleteError('');
+                                try {
+                                  await onDeleteAuction(selectedAuction);
+                                  deleteDialog.current?.close();
+                                  setSelectedId('');
+                                  setInDetailMobile(false);
+                                  showToast('Sesi penawaran dihapus dari portal.');
+                                } catch (error) {
+                                  setDeleteError((error as Error).message);
+                                } finally {
+                                  setDeleting(false);
+                                }
+                              }}>{deleting ? 'Menghapus…' : 'Ya, hapus sesi'}</button>
+                          </div>
+                        </dialog>
                       </div>
                     )}
                   </div>
