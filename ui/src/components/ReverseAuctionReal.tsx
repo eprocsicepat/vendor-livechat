@@ -45,6 +45,8 @@ type AuctionRow = {
   extension_limit: number;
   bid_count: number;
   vendor_count: number;
+  list_bid_count?: number;
+  list_vendor_count?: number;
   my_acknowledged_at?: number | null;
   created_at: number;
 };
@@ -366,6 +368,10 @@ export default function ReverseAuctionReal({
         createOptions: rowCreateOptions(row),
         bidCount: row.bid_count,
         vendorCount: row.vendor_count,
+        listTotals: {
+          bids: row.list_bid_count ?? row.bid_count,
+          invitedVendors: row.list_vendor_count ?? row.vendor_count,
+        },
         bids: [],
         history: [],
         myParticipation: isVendor ? row.bid_count > 0 || row.my_acknowledged_at != null : undefined,

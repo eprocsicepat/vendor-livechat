@@ -1487,8 +1487,8 @@ export default function ReverseAuctionPage({
                       {a.deadline}
                     </span>
                     <span className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                      <span>
-                        {a.bidCount ?? a.bids.length} Penawaran · {a.vendorCount ?? a.vendors.length} Vendor
+                      <span title="Total penawaran masuk dan jumlah vendor yang diundang ke RFQ ini">
+                        {a.listTotals?.bids ?? a.bidCount ?? a.bids.length} Penawaran · {a.listTotals?.invitedVendors ?? a.vendorCount ?? a.vendors.length} Vendor
                       </span>
                       {a.status === 'Live' && (
                         <span className="tabular-nums font-mono font-bold text-[#d01f3c]">

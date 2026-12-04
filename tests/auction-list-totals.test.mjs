@@ -63,3 +63,64 @@ test('staff auction totals follow bids and invitations, including historical dat
   change("DELETE FROM auction_assignments WHERE vendor_id='w'");
   db.close();
 });
+
+test('an invited vendor sees staff card totals but only their own bids, invitations and documents', async t => {
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  sql.exec(readFileSync('docs/production-schema.sql', 'utf8'));
+  sql.exec(`
+    INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES
+      ('p','p','Procurement','h','s','procurement',1), ('v','v','Bidder','h','s','vendor',1),
+      ('w','w','Invitee','h','s','vendor',1);
+    INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES
+      ('r','01','Live RFQ','Spec','p',1), ('s','02','Draft RFQ','Spec','p',1);
+    INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES
+      ('live','r','live','IDR',253402300799000,'p',1), ('draft','s','draft','IDR',253402300799000,'p',1);
+    INSERT INTO auction_assignments VALUES ('live','v',1), ('live','w',NULL), ('draft','w',NULL);
+    INSERT INTO auction_bids VALUES ('b1','live','v',100,1), ('b2','live','v',90,2);
+    INSERT INTO auction_bid_documents VALUES ('b2','private.pdf',NULL,x'25504446');
+  `);
+
+  const worker = readFileSync('worker/index.js','utf8');
+  const functionSource = name => worker.match(new RegExp('^async function ' + name + '\\([^]*?^}', 'm'))[0];
+  const handler = Function('__name',
+    worker.slice(worker.indexOf('var reply ='), worker.indexOf('function captureAudit')) +
+    functionSource('roomDetails') + '\n' + functionSource('roomRevision') + '\nreturn ' + functionSource('auctionApi')
+  )(fn => fn);
+  const db = {
+    prepare: query => ({ bind(...values) {
+      const statement = sql.prepare(query);
+      const args = /\?\d/.test(query) ? [Object.fromEntries(values.map((v,i) => [i+1,v]))] : values;
+      return {
+        all: () => ({ results: statement.all(...args) }),
+        first: () => statement.get(...args),
+        run: () => statement.run(...args),
+      };
+    } }),
+    batch: statements => statements.map(statement => statement.all()),
+  };
+  const get = (id, route) => handler(new Request('https://portal/api/auctions' + route), { DB: db },
+    { id, name: id, role: id === 'p' ? 'procurement' : 'vendor' });
+  const list = async id => (await get(id, '?selected=live')).json();
+  const staff = await list('p');
+  const staffRow = staff.auctions.find(row => row.id === 'live');
+  assert.deepEqual([staffRow.bid_count, staffRow.vendor_count], [2,2]);
+  for (const [id,ownBids] of [['v',2],['w',0]]) {
+    const { auctions, selectedDetail } = await list(id);
+    assert.deepEqual(auctions.map(row => row.id), ['live']);
+    const [row] = auctions;
+    assert.deepEqual([row.list_bid_count,row.list_vendor_count], [staffRow.bid_count,staffRow.vendor_count]);
+    assert.deepEqual([row.bid_count,row.vendor_count], [ownBids,1]);
+    assert.deepEqual(selectedDetail.assignments.map(a => a.vendor_id), [id]);
+    assert.deepEqual(selectedDetail.bids.map(b => b.vendor_id), ownBids ? [id] : []);
+  }
+  assert.equal((await get('w','/live/document?bid=b2')).status,404);
+  assert.equal((await get('v','/live/document?bid=b2')).status,200);
+
+  sql.exec("INSERT INTO auction_revoked_assignments VALUES ('live','w')");
+  const revoked = await list('w');
+  assert.deepEqual(revoked.auctions, []);
+  assert.equal(revoked.selectedDetail,null);
+  const [remaining] = (await list('v')).auctions;
+  assert.deepEqual([remaining.list_bid_count,remaining.list_vendor_count], [2,1]);
+});

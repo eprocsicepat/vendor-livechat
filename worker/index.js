@@ -629,8 +629,10 @@ async function auctionApi(request, env, user) {
         ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
       : `SELECT a.*,r.reference,r.title,r.specification,
           (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,
-          1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at
+          1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at,
+          totals.bid_count AS list_bid_count, totals.vendor_count AS list_vendor_count
         ${auctionSource} JOIN auction_current_assignments v ON v.auction_id=a.id
+        JOIN auction_list_totals totals ON totals.auction_id=a.id
         WHERE v.vendor_id=? AND a.status <> 'draft'`;
     const badgeState = new URL(request.url).searchParams.has("badge") ? await badge() : undefined;
     const { results } = await db.prepare(listSql + " ORDER BY a.created_at DESC,a.id").bind(...staff ? [] : [user.id, user.id]).all();
