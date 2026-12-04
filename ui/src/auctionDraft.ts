@@ -6,7 +6,15 @@ function base64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-export async function downloadDraft(id: string, ref: string, title: string, events: BidEvent[]) {
+const statusText = {
+  draft: 'masih berupa draf',
+  live: 'sedang berlangsung',
+  paused: 'sedang dijeda',
+  closed: 'telah selesai',
+  cancelled: 'telah dibatalkan',
+};
+
+export async function downloadDraft(id: string, ref: string, title: string, events: BidEvent[], status: keyof typeof statusText) {
   const latest = new Map<string, BidEvent>();
   for (const event of events) {
     if (event.type === 'bid' && event.filename) latest.set(event.actor_id, event);
@@ -26,8 +34,9 @@ export async function downloadDraft(id: string, ref: string, title: string, even
     'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + boundary + '"', '',
     '--' + boundary, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: 8bit', '',
     'Yth. Bapak/Ibu,', '',
-    'Proses Submit Penawaran untuk RFQ ' + ref + ' telah selesai. Terlampir ringkasan hasil dan dokumen penawaran terbaru dari masing-masing vendor.', '',
-    'Sistem SiCepat membuat ringkasan ini secara otomatis setelah proses penawaran selesai.', '',
+    'Proses Submit Penawaran untuk RFQ ' + ref + ' ' + statusText[status] + '. ' +
+      (latest.size ? 'Terlampir ringkasan dan dokumen penawaran terbaru dari masing-masing vendor.' : 'Terlampir ringkasan RFQ.'), '',
+    'Sistem SiCepat membuat ringkasan ini berdasarkan data saat draf email diunduh.', '',
     'Sebagai informasi:', '', '- Nominal PPN sebesar 11% dan total harga termasuk PPN telah dicantumkan dalam dokumen ringkasan.', '',
     'Mohon dapat dilakukan pengecekan dan peninjauan lebih lanjut sebagai bagian dari proses tindak lanjut internal.', '',
     'Demikian kami sampaikan. Terima kasih atas perhatian dan kerja samanya.', '',

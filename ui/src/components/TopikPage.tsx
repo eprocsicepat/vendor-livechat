@@ -1,5 +1,5 @@
 import TopicCreateForm from './TopicCreateForm';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { PageRoute, ProcurementMember, SimulationRole, VendorContact } from '../types/chat';
 import AppSidebar from './AppSidebar';
 
@@ -56,7 +56,12 @@ interface TopikPageProps {
   messages: TopikMessage[];
   context: TopikContext | null;
   loadingMessages: boolean;
-  onSendMessage: (text: string) => Promise<void>;
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  historyError: string;
+  onRetry: () => void;
+  onLoadOlder: () => void;
+  onSendMessage: (topicId: string, text: string) => Promise<void>;
   onNavigate: (page: PageRoute) => void;
   onSignOut?: () => void;
 }
@@ -95,7 +100,7 @@ export default function TopikPage({
   onTopicCreated,
   messages,
   context,
-  loadingMessages,
+  loadingMessages, hasOlder, loadingOlder, historyError, onRetry, onLoadOlder,
   onSendMessage,
   onNavigate,
   onSignOut,
@@ -103,11 +108,18 @@ export default function TopikPage({
   const [creating,setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<TopikFilter>('Semua');
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const [inChatMobile, setInChatMobile] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sendErrors, setSendErrors] = useState<Record<string, string>>({});
+  const [sendingTopics, setSendingTopics] = useState<Set<string>>(new Set());
+  const pendingSends = useRef(new Set<string>());
+  const draft = selectedTopicId ? drafts[selectedTopicId] ?? '' : '';
+  const sending = !!selectedTopicId && sendingTopics.has(selectedTopicId);
+  const [inChatMobile, setInChatMobile] = useState(Boolean(selectedTopicId));
   const [infoOpen, setInfoOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const nearBottom = useRef(true);
+  const scrollTopic = useRef<string | null>(null);
+  const previousTop = useRef<{ id: string; offset: number } | null>(null);
 
   const selectedTopic = useMemo(
     () => topics.find((t) => t.id === selectedTopicId) ?? null,
@@ -124,9 +136,32 @@ export default function TopikPage({
     });
   }, [topics, search, filter]);
 
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages, selectedTopicId]);
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (!box || loadingMessages || !selectedTopicId) return;
+    if (scrollTopic.current !== selectedTopicId) {
+      scrollTopic.current = selectedTopicId;
+      previousTop.current = null;
+      nearBottom.current = true;
+    }
+    if (previousTop.current && !loadingOlder) {
+      const anchor = previousTop.current;
+      const row = box.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(anchor.id) + '"]');
+      if (row) box.scrollTop += row.getBoundingClientRect().top - anchor.offset;
+      previousTop.current = null;
+    } else if (!previousTop.current && nearBottom.current) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [messages, selectedTopicId, loadingMessages, loadingOlder, selectedTopic, creating]);
+
+  function loadPrevious() {
+    const box = scrollRef.current;
+    if (!box || loadingOlder) return;
+    const top = box.getBoundingClientRect().top;
+    const row = Array.from(box.querySelectorAll<HTMLElement>('[data-message-id]')).find(node => node.getBoundingClientRect().bottom >= top);
+    if (row?.dataset.messageId) previousTop.current = { id: row.dataset.messageId, offset: row.getBoundingClientRect().top };
+    onLoadOlder();
+  }
 
   // Tutup panel info saat berpindah topik.
   useEffect(() => {
@@ -136,8 +171,8 @@ export default function TopikPage({
   const canWrite =
     !!selectedTopic &&
     selectedTopic.canRead &&
-    selectedTopic.projectStatus === 'open' &&
-    (simulationRole === 'procurement' || selectedTopic.status === 'open');
+    !!context && context.projectStatus === 'open' &&
+    (simulationRole === 'procurement' || context.topicStatus === 'open');
 
   const handleSelect = (id: string) => {
     setCreating(false);
@@ -148,13 +183,19 @@ export default function TopikPage({
   const handleSend = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending || !canWrite) return;
-    setSending(true);
+    const topicId = selectedTopicId;
+    if (!topicId || !text || !canWrite || pendingSends.current.has(topicId)) return;
+    pendingSends.current.add(topicId);
+    setSendingTopics(new Set(pendingSends.current));
+    setSendErrors(prev => ({ ...prev, [topicId]: '' }));
     try {
-      await onSendMessage(text);
-      setDraft('');
+      await onSendMessage(topicId, text);
+      setDrafts(prev => prev[topicId] === draft ? { ...prev, [topicId]: '' } : prev);
+    } catch (error) {
+      setSendErrors(prev => ({ ...prev, [topicId]: error instanceof Error ? error.message : 'Gagal mengirim pesan.' }));
     } finally {
-      setSending(false);
+      pendingSends.current.delete(topicId);
+      setSendingTopics(new Set(pendingSends.current));
     }
   };
 
@@ -294,7 +335,7 @@ export default function TopikPage({
             inChatMobile ? 'flex' : 'hidden md:flex'
           } relative flex-1 flex-col overflow-hidden bg-[#f8f9fa] min-w-0 min-h-0`}
         >
-          {creating ? <TopicCreateForm onCancel={()=>{setCreating(false);setInChatMobile(Boolean(selectedTopic))}} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');setDraft('');onTopicCreated(topic);setInChatMobile(true)}}/> : !selectedTopic ? (
+          {creating ? <TopicCreateForm onCancel={()=>{setCreating(false);setInChatMobile(Boolean(selectedTopic))}} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');onTopicCreated(topic);setInChatMobile(true)}}/> : !selectedTopic ? (
             <div className="flex-1 bg-[#f8f9fa] flex flex-col items-center justify-center p-8 text-center">
               <div className="w-16 h-16 rounded-full bg-[#e9ecef] text-[#6c757d] flex items-center justify-center mb-4">
                 <i className="bi bi-chat-square-text text-2xl" />
@@ -345,16 +386,26 @@ export default function TopikPage({
                 </button>
               </header>
 
-              <div ref={scrollRef} className="flex-1 overflow-y-auto px-[4%] py-4 min-h-0 space-y-3">
+              <div ref={scrollRef} onScroll={e => {
+                const box = e.currentTarget;
+                nearBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+              }} className="flex-1 overflow-y-auto px-[4%] py-4 min-h-0 space-y-3">
+                {historyError && <p className="text-center text-xs text-red-700" role="alert">
+                  {historyError} <button type="button" className="underline" onClick={onRetry}>Coba lagi</button>
+                </p>}
+                {hasOlder && <div className="text-center"><button type="button" disabled={loadingOlder}
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs" onClick={loadPrevious}>
+                  {loadingOlder ? 'Memuat…' : 'Muat pesan sebelumnya'}
+                </button></div>}
                 {loadingMessages ? (
                   <p className="text-center text-xs text-[#6c757d] py-8 m-0">Memuat percakapan...</p>
-                ) : messages.length === 0 ? (
+                ) : messages.length === 0 && !historyError ? (
                   <p className="text-center text-xs text-[#6c757d] py-8 m-0">Belum ada pesan pada topik ini.</p>
                 ) : (
                   messages.map((m) => {
                     const isProc = m.senderRole === 'procurement';
                     return (
-                      <div key={m.id} className={`flex ${isProc ? 'justify-end' : 'justify-start'}`}>
+                      <div key={m.id} data-message-id={m.id} className={`flex ${isProc ? 'justify-end' : 'justify-start'}`}>
                         <div
                           className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-[0.85rem] leading-relaxed shadow-xs ${
                             isProc
@@ -378,11 +429,15 @@ export default function TopikPage({
               </div>
 
               <div className="shrink-0 border-t border-[#dee2e6] bg-white px-[4%] py-3">
+                {selectedTopicId && sendErrors[selectedTopicId] && <p role="alert" className="text-xs text-red-700">{sendErrors[selectedTopicId]}</p>}
                 {canWrite ? (
                   <form onSubmit={handleSend} className="flex items-end gap-2">
                     <textarea
                       value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
+                      onChange={e => {
+                        const value = e.target.value;
+                        if (selectedTopicId) setDrafts(prev => ({ ...prev, [selectedTopicId]: value }));
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();

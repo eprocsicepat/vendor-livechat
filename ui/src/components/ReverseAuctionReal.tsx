@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReverseAuctionPage from './ReverseAuctionPage';
+import { formatAuctionMoney } from '../auctionMoney';
 import { getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
@@ -134,10 +135,6 @@ function formatDateTimeWIB(ms: number): string {
   return `${p.day} ${p.month} ${p.year}, ${p.hh}.${p.mm} WIB`;
 }
 
-function rupiah(amount: number): string {
-  return 'Rp ' + amount.toLocaleString('id-ID', { maximumFractionDigits: 2 });
-}
-
 function splitVendorName(full: string): { company: string; name: string } {
   const idx = full.lastIndexOf(' - ');
   if (idx < 0) return { company: full, name: full };
@@ -175,7 +172,7 @@ function rowCreateOptions(row: AuctionRow) {
   };
 }
 
-function describeEvent(e: EventRow): string {
+function describeEvent(e: EventRow, currency: string): string {
   let detail: Record<string, unknown> = {};
   try {
     detail = JSON.parse(e.detail || '{}');
@@ -191,7 +188,7 @@ function describeEvent(e: EventRow): string {
       return `Status diubah dari ${from} menjadi ${to}`;
     }
     case 'bid': {
-      const amount = typeof detail.amount === 'number' ? rupiah(detail.amount) : '';
+      const amount = typeof detail.amount === 'number' ? formatAuctionMoney(detail.amount, currency) : '';
       return `Penawaran ${amount}`;
     }
     case 'ack':
@@ -265,6 +262,7 @@ export default function ReverseAuctionReal({
   const errorTimerRef = useRef<number | undefined>(undefined);
   const activeRequest = useRef<AbortController | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const lastCreate = useRef<{ payload: string; requestId: string } | null>(null);
 
   selectedUuidRef.current = selectedUuid;
 
@@ -399,10 +397,10 @@ export default function ReverseAuctionReal({
       return {
         rank: b.rank,
         vendor: b.vendor_name,
-        excl: rupiah(b.amount),
+        excl: formatAuctionMoney(b.amount, detail.auction.currency),
         exclNumeric: b.amount,
-        ppn: rupiah(ppn),
-        incl: rupiah(Math.round((b.amount + ppn) * 100) / 100),
+        ppn: formatAuctionMoney(ppn, detail.auction.currency),
+        incl: formatAuctionMoney(Math.round((b.amount + ppn) * 100) / 100, detail.auction.currency),
         count: b.bid_count,
         time: formatDateTimeWIB(b.created_at),
         file: fileByVendor[b.vendor_name] ?? 'Penawaran_Vendor.pdf',
@@ -424,7 +422,7 @@ export default function ReverseAuctionReal({
       .reverse()
       .map((e) => ({
         time: formatDateTimeWIB(e.created_at),
-        text: describeEvent(e),
+        text: describeEvent(e, detail.auction.currency),
         actor: e.actor_name ?? 'Sistem',
         highlight: e.type === 'bid',
         ...(e.type === 'bid' && e.filename ? { bidId: e.id, filename: e.filename } : {}),
@@ -529,7 +527,7 @@ export default function ReverseAuctionReal({
       if (!vendorIds.length) vendorIds = available.map((v) => v.id);
     }
     if (!vendorIds.length) throw new Error('Belum ada vendor aktif untuk diundang.');
-    const result = await apiJson<{ id: string }>('/api/auctions', {
+    const body = {
       title: created.title,
       specification: created.spec,
       currency,
@@ -539,12 +537,19 @@ export default function ReverseAuctionReal({
       extensionWindow,
       extensionSeconds,
       extensionLimit,
-    });
-    if (created.status === 'Live') {
-      await apiJson(`/api/auctions/${result.id}/status`, { status: 'live' });
+      initialStatus: created.status === 'Live' ? 'live' : 'draft',
+    };
+    const payload = JSON.stringify(body);
+    if (lastCreate.current?.payload !== payload) {
+      lastCreate.current = { payload, requestId: crypto.randomUUID() };
     }
+    const result = await apiJson<{ id: string; reference: string }>('/api/auctions', {
+      ...body, requestId: lastCreate.current.requestId,
+    });
+    lastCreate.current = null;
     revisionRef.current = null;
     await refreshRef.current();
+    return result.reference;
   };
 
   const handleEditAuction = async (updated: ReverseAuction, reason: string) => {
@@ -651,8 +656,12 @@ export default function ReverseAuctionReal({
         onDownloadDraft={async auction => {
           const id = requireUuid(auction);
           if (!detail || detail.auction.id !== id) throw new Error('Tunggu rincian penawaran selesai dimuat.');
+          const update = await apiJson<RoomDetail | { unchanged: true }>(
+            '/api/auctions/' + encodeURIComponent(id) + '?revision=' + encodeURIComponent(detail.revision)
+          );
+          const snapshot = 'unchanged' in update ? detail : update;
           const { downloadDraft } = await import('../auctionDraft');
-          await downloadDraft(id, auction.id, auction.title, detail.events);
+          await downloadDraft(id, snapshot.auction.reference, snapshot.auction.title, snapshot.events, snapshot.auction.status);
         }}
         masterItems={masterItems}
         masterAddresses={masterAddresses}

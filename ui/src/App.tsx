@@ -35,6 +35,7 @@ function isDashboardRoute(page:PageRoute):page is 'login'|'dashboard'|'vendor'|'
 export default function App() {
   const [people,setPeople]=useState<Person[]>([]);
   const [person,setPerson]=useState<Person|null>(null);
+  const [agentPresence,setAgentPresence]=useState<{accountId:string;vendors:Record<string,number>}|null>(null);
   const [restricted,setRestricted]=useState(false);
   const [captcha,setCaptcha]=useState({captchaSiteKey:'',localChallenge:false});
   const [sessionAttempt,setSessionAttempt]=useState(0);
@@ -77,13 +78,27 @@ export default function App() {
   },[person?.id,restricted,page]);
   useEffect(()=>{
     if(!person || restricted || person.role==='vendor')return;
-    const beat=()=>{
-      if (!document.hidden) void fetch('/api/admin/live-chat/availability',{method:'PATCH'}).catch(()=>{});
+    const controller=new AbortController();
+    let pending=false;
+    const beat=async()=>{
+      if(document.hidden || pending)return;
+      pending=true;
+      const start=Date.now();
+      try{
+        const response=await fetch('/api/admin/live-chat/availability',{method:'PATCH',signal:controller.signal});
+        if(!response.ok)return;
+        const data=await response.json() as {serverTime:number;vendors:{id:string;expiresAt:number}[]};
+        if(!controller.signal.aborted && Array.isArray(data.vendors)){
+          setAgentPresence({accountId:person.id,vendors:Object.fromEntries(data.vendors.map(v=>[v.id,start+v.expiresAt-data.serverTime]))});
+        }
+      }catch{/* Existing presence indicators expire if the request fails. */}
+      finally{pending=false;}
     };
     void beat();
     const timer=window.setInterval(beat,45_000);
     document.addEventListener('visibilitychange',beat);
     return ()=>{
+      controller.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange',beat);
     };
@@ -149,7 +164,7 @@ export default function App() {
   if(roleRestricted)return <div className="min-h-dvh flex flex-col min-[993px]:flex-row"><AppSidebar {...common} activePage={page}/><main className="p-6"><h1>Akses terbatas</h1><a href="#/timeline">Kembali ke Update</a></main></div>;
   if((page==='vendor'||page==='barang'||page==='alamat')&&person.role!=='vendor')return <Catalog key={page+person.id} kind={page} common={common}/>;
   if(isDashboardRoute(page))return <>{notice}<DashboardPage {...common}/></>;
-  if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} vendorPresence={agentPresence?.accountId===person.id?agentPresence.vendors:undefined} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='timeline')return <div className="flex h-dvh overflow-hidden flex-col min-[993px]:flex-row bg-[#f8f9fa]">
     <AppSidebar {...common} activePage="timeline"/>

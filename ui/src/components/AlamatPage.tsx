@@ -11,6 +11,7 @@ import type {
 import AppSidebar from './AppSidebar';
 
 interface AlamatPageProps {
+  saving: boolean;
   userName: string;
   userAvatarUrl?: string;
   userRoleLabel: string;
@@ -20,8 +21,8 @@ interface AlamatPageProps {
   vendors: VendorContact[];
   procurementMembers: ProcurementMember[];
   addresses: MasterAddress[];
-  onSaveAddress: (address: MasterAddress, isNew: boolean) => void;
-  onToggleAddressStatus: (id: string) => void;
+  onSaveAddress: (address: MasterAddress, isNew: boolean) => Promise<boolean>;
+  onToggleAddressStatus: (id: string) => Promise<boolean>;
   onNavigate: (page: PageRoute) => void;
   onSignOut?: () => void;
 }
@@ -41,6 +42,7 @@ const EMPTY_FILTERS: FilterState = {
 };
 
 export default function AlamatPage({
+  saving,
   userName,
   userAvatarUrl,
   userRoleLabel,
@@ -178,7 +180,7 @@ export default function AlamatPage({
     setModalOpen(true);
   };
 
-  const handleSubmitModal = (e: FormEvent) => {
+  const handleSubmitModal = async (e: FormEvent) => {
     e.preventDefault();
     if (!formCode.trim() || !formName.trim()) return;
     const isNew = editingId === null;
@@ -191,7 +193,7 @@ export default function AlamatPage({
       city: formCity.trim(),
       status: formStatus,
     };
-    onSaveAddress(payload, isNew);
+    if (!await onSaveAddress(payload, isNew)) return;
     setModalOpen(false);
     showToast(
       isNew ? `${payload.addressName} ditambahkan.` : `${payload.addressName} diperbarui.`
@@ -445,8 +447,9 @@ export default function AlamatPage({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  onToggleAddressStatus(row.id);
+                                disabled={saving}
+                                onClick={async () => {
+                                  if (!await onToggleAddressStatus(row.id)) return;
                                   showToast(
                                     `${row.addressName} ${
                                       isInactive ? 'diaktifkan' : 'dinonaktifkan'
@@ -519,7 +522,7 @@ export default function AlamatPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onToggleAddressStatus(row.id)}
+                          disabled={saving} onClick={() => onToggleAddressStatus(row.id)}
                           className={`px-3 py-1.5 rounded font-semibold cursor-pointer ${
                             isInactive
                               ? 'bg-white border border-slate-300 text-slate-700'
@@ -728,7 +731,7 @@ export default function AlamatPage({
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-4 py-2 rounded-md bg-[#a91d32] hover:bg-[#8f182a] text-white font-semibold border-0 cursor-pointer"
                 >
                   Simpan Alamat

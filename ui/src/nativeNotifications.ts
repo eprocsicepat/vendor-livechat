@@ -1,3 +1,4 @@
+import {topicUnreadFromDirectory} from './topicUnreadSource';
 import {useEffect} from 'react';
 import {updateUnread,chatReadAt} from './unread';
 
@@ -26,6 +27,7 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
     let refreshing=false;
     let dirty=false;
     let needsTopic=false;
+    let needsChat=false;
     const controller=new AbortController();
     async function refresh(){
       refreshTimer=0;
@@ -33,37 +35,40 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
       if(refreshing){dirty=true;return;}
       refreshing=true;
       const readTopics=needsTopic;
+      const readChat=needsChat;
+      needsChat=false;
       needsTopic=false;
       try{
         const vendorReadSince=()=>{
           let cleared:Record<string,number>={};
           try{cleared=JSON.parse(localStorage.getItem('vdp-lc-cleared')||'{}');}catch{/* abaikan */}
-          return Math.max(0, Number(chatReadAt()[id??'']) || 0, Number(cleared?.[id??'']) || 0);
+          return Math.max(0, Number(chatReadAt(id)[id??'']) || 0, Number(cleared?.[id??'']) || 0);
         };
         const since=staff?0:vendorReadSince();
         const [topic,chat]=await Promise.allSettled([
-          readTopics ? api('/api/topics/unread',{signal:controller.signal}) : Promise.resolve(null),
-          staff?api('/api/admin/live-chat/conversations?status=unanswered&fields=timestamps',{signal:controller.signal}):api('/api/live-chat/current?unreadSince='+since,{signal:controller.signal})
+          readTopics ? (topicUnreadFromDirectory(id!)?.then(unread_count=>({unread_count})) ?? api('/api/topics/unread',{signal:controller.signal})) : Promise.resolve(null),
+          !readChat ? Promise.resolve(null) : staff?api('/api/admin/live-chat/conversations?status=unanswered&fields=timestamps',{signal:controller.signal}):api('/api/live-chat/current?unreadSince='+since,{signal:controller.signal})
         ]);
         if(readTopics && topic.status==='rejected')needsTopic=true;
         let chatCount=window.portalUnread?.chat||0;
         if(chat.status==='fulfilled'&&chat.value){
           if(staff){
-            const readMap=chatReadAt();
+            const readMap=chatReadAt(id);
             const rows=((chat.value as {conversations?:{vendor_id:string;last_message_at?:number;created_at?:number}[]}).conversations)||[];
             chatCount=rows.filter(row=>(row.last_message_at??row.created_at??0)>(readMap[row.vendor_id]??0)).length;
           }else if(vendorReadSince()===since){
             chatCount=chat.value.unread;
           }else{
-            dirty=true;
+            needsChat=true;dirty=true;
           }
         }
         if(!stopped)updateUnread(topic.status==='fulfilled' && topic.value ? topic.value.unread_count : (window.portalUnread?.topic||0),chatCount);
-      }finally{refreshing=false;if(dirty&&!stopped){dirty=false;schedule(false);}}
+      }finally{refreshing=false;if(dirty&&!stopped){dirty=false;schedule(false,false);}}
     }
-    function schedule(includeTopics=true){
+    function schedule(includeTopics=true,includeChat=true){
       if(stopped)return;
       needsTopic ||= includeTopics;
+      needsChat ||= includeChat;
       if(!refreshTimer)refreshTimer=window.setTimeout(refresh,500);
     }
     function connect(){
@@ -78,7 +83,8 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
         if(notice.type==='portal_notice'&&notice.noticeId)native?.onNotice(notice.noticeId);
         if(notice.type==='topic_notification')native?.onTopicMessage(notice);
         if(['portal_notice','topic_notification','directory_changed','support_changed'].includes(notice.type||'')){
-          schedule(notice.type !== 'support_changed' && notice.scope !== 'support');
+          const support=notice.type==='support_changed'||notice.scope==='support';
+          schedule(!support,support);
         }
       };
       socket.onclose=()=>{socket=undefined;if(!stopped){timer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(30000,retryDelay*2);}};

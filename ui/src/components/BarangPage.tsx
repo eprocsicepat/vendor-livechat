@@ -11,6 +11,7 @@ import type {
 import AppSidebar from './AppSidebar';
 
 interface BarangPageProps {
+  saving: boolean;
   userName: string;
   userAvatarUrl?: string;
   userRoleLabel: string;
@@ -20,8 +21,8 @@ interface BarangPageProps {
   vendors: VendorContact[];
   procurementMembers: ProcurementMember[];
   items: MasterItem[];
-  onSaveItem: (item: MasterItem, isNew: boolean) => void;
-  onToggleItemStatus: (id: string) => void;
+  onSaveItem: (item: MasterItem, isNew: boolean) => Promise<boolean>;
+  onToggleItemStatus: (id: string) => Promise<boolean>;
   onNavigate: (page: PageRoute) => void;
   onSignOut?: () => void;
 }
@@ -41,6 +42,7 @@ const EMPTY_FILTERS: FilterState = {
 };
 
 export default function BarangPage({
+  saving,
   userName,
   userAvatarUrl,
   userRoleLabel,
@@ -178,7 +180,7 @@ export default function BarangPage({
     setModalOpen(true);
   };
 
-  const handleSubmitModal = (e: FormEvent) => {
+  const handleSubmitModal = async (e: FormEvent) => {
     e.preventDefault();
     if (!formCode.trim() || !formName.trim()) return;
     const isNew = editingId === null;
@@ -192,7 +194,7 @@ export default function BarangPage({
       materialGroup: formGroup,
       price: Math.max(0, Number(formPrice) || 0),
     };
-    onSaveItem(payload, isNew);
+    if (!await onSaveItem(payload, isNew)) return;
     setModalOpen(false);
     showToast(
       isNew ? `${payload.itemName} ditambahkan.` : `${payload.itemName} diperbarui.`
@@ -457,8 +459,9 @@ export default function BarangPage({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  onToggleItemStatus(row.id);
+                                disabled={saving}
+                                onClick={async () => {
+                                  if (!await onToggleItemStatus(row.id)) return;
                                   showToast(
                                     `${row.itemName} ${
                                       isInactive ? 'diaktifkan' : 'dinonaktifkan'
@@ -537,7 +540,7 @@ export default function BarangPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onToggleItemStatus(row.id)}
+                          disabled={saving} onClick={() => onToggleItemStatus(row.id)}
                           className={`px-3 py-1.5 rounded font-semibold cursor-pointer ${
                             isInactive
                               ? 'bg-white border border-slate-300 text-slate-700'
@@ -769,7 +772,7 @@ export default function BarangPage({
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-4 py-2 rounded-md bg-[#a91d32] hover:bg-[#8f182a] text-white font-semibold border-0 cursor-pointer"
                 >
                   Simpan Barang

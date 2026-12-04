@@ -7,7 +7,7 @@ type Props = Omit<AppSidebarProps, 'activePage'> & {purchaseOrders: PurchaseOrde
 type Entry = {
   id: string; reference: string; title: string; status: string; currency: string; rfq_version: number;
   pic_id: string; pic_name: string; vendor_id: string; vendor_name: string;
-  period_count: number; last_in_period: number | null; rank: number; amount: number; closed_at: number | null;
+  period_amount: number | null; period_rank: number | null; period_count: number; last_in_period: number | null; rank: number; amount: number; closed_at: number | null;
 };
 type CardId = 'po' | 'value' | 'bids' | 'wins' | 'sla';
 const presets = [['all','Semua'],['7d','7 Hari'],['30d','30 Hari'],['month','Bulan ini'],['year','Tahun ini']];
@@ -66,7 +66,9 @@ export default function DashboardPage(props: Props) {
   }
   function reset(){applyPreset('all');setPic('');setVendor('');}
   const scoped = rows.filter(r=>(!staff || !pic || r.pic_id===pic) && (!staff || !vendor || r.vendor_id===vendor));
-  const bidRows = scoped.filter(r=>r.period_count>0);
+  const bidRows = scoped.filter(r=>r.period_count>0).map(r=>({...r,
+    amount:r.period_amount ?? r.amount,rank:r.period_rank ?? r.rank
+  }));
   const closedRows = scoped.filter(r=>r.closed_at!==null && (!from || wibDay(r.closed_at)>=from) && (!to || wibDay(r.closed_at)<=to));
   const winners = closedRows.filter(r=>r.rank===1);
   const closedCount = new Set(closedRows.map(r=>r.id)).size;

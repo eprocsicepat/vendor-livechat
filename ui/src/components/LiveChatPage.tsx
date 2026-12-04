@@ -27,8 +27,7 @@ interface LiveChatPageProps {
   procurementDeskMuted: boolean;
   procurementDeskFav: boolean;
   threads: Record<string, DirectThread>;
-  onSendMessage: (vendorId: string, text: string) => void;
-  onMarkThreadRead: (vendorId: string, readerRole: SimulationRole) => void;
+  onSendMessage: (vendorId: string, text: string) => Promise<boolean>;
   onMarkAllRead: (readerRole: SimulationRole) => void;
   onNavigate: (page: PageRoute) => void;
   onActiveThreadVendorChange?: (vendorId: string | null) => void;
@@ -97,7 +96,6 @@ export default function LiveChatPage({
   procurementDeskFav,
   threads,
   onSendMessage,
-  onMarkThreadRead,
   onMarkAllRead,
   onNavigate,
   onActiveThreadVendorChange,
@@ -109,10 +107,12 @@ export default function LiveChatPage({
   );
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [messageText, setMessageText] = useState('');
+  const [drafts, setDrafts] = useState<Record<string,string>>({});
+  const pendingSends = useRef(new Set<string>());
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [infoOpen, setInfoOpen] = useState(false);
   const [contactMenuOpen, setContactMenuOpen] = useState(false);
-  const [inChatMobile, setInChatMobile] = useState(false);
+  const [inChatMobile, setInChatMobile] = useState(Boolean(initialTargetId));
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [messageSearchOpen, setMessageSearchOpen] = useState(false);
   const [messageSearchQuery, setMessageSearchQuery] = useState('');
@@ -323,10 +323,22 @@ export default function LiveChatPage({
 
   const activeThreadVendorId =
     simulationRole === 'vendor' ? activeVendor?.id ?? null : activeTarget?.id ?? null;
+  const messageText=(activeThreadVendorId && drafts[activeThreadVendorId]) || '';
+  const setMessageText=(text:string)=>{
+    if(activeThreadVendorId)setDrafts(prev=>({...prev,[activeThreadVendorId]:text}));
+  };
 
   useEffect(() => {
-    onActiveThreadVendorChange?.(activeTarget ? activeThreadVendorId : null);
-  }, [activeTarget, activeThreadVendorId, onActiveThreadVendorChange]);
+    const desktop=window.matchMedia('(min-width: 768px)');
+    const sync=()=>onActiveThreadVendorChange?.(!document.hidden && (desktop.matches || inChatMobile) && selectedTargetId ? activeThreadVendorId : null);
+    sync();
+    desktop.addEventListener('change',sync);
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{
+      desktop.removeEventListener('change',sync);
+      document.removeEventListener('visibilitychange',sync);
+    };
+  }, [selectedTargetId, activeThreadVendorId, inChatMobile, onActiveThreadVendorChange]);
 
   const activeMessages: ThreadMessage[] = useMemo(() => {
     if (!activeTarget || !activeThreadVendorId) return [];
@@ -385,40 +397,39 @@ export default function LiveChatPage({
     setInfoOpen(false);
     setShowEmojiPicker(false);
 
-    const vendorId = simulationRole === 'vendor' ? activeVendor?.id : targetId;
-    if(!vendorId)return;
-    onMarkThreadRead(vendorId, simulationRole);
-
     if (window.innerWidth < 768) {
       setInChatMobile(true);
     }
   };
 
   useEffect(() => {
-    setSelectedTargetId(null);
-    setInChatMobile(false);
+    setSelectedTargetId(initialTargetId ?? null);
+    setInChatMobile(Boolean(initialTargetId));
     setInfoOpen(false);
     setContactMenuOpen(false);
     setShowEmojiPicker(false);
     setMessageSearchOpen(false);
     setMessageSearchQuery('');
-  }, [simulationRole, activeVendorId, activeProcurementId]);
+  }, [initialTargetId]);
 
-  const handleSend = (e?: FormEvent) => {
+  const handleSend = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = messageText.trim();
-    if (!trimmed || !activeThreadVendorId) return;
-
-    onSendMessage(activeThreadVendorId, trimmed);
-
-    setMessageText('');
+    const recipient=activeThreadVendorId;
+    if (!trimmed || !recipient || pendingSends.current.has(recipient)) return;
+    pendingSends.current.add(recipient);
+    setSending(new Set(pendingSends.current));
     setShowEmojiPicker(false);
-    requestAnimationFrame(() => {
-      if (textareaRef.current) {
-        textareaRef.current.style.height = 'auto';
+    try{
+      if(await onSendMessage(recipient,trimmed)){
+        setDrafts(prev=>prev[recipient]===messageText?{...prev,[recipient]:''}:prev);
       }
-    });
+    }finally{
+      pendingSends.current.delete(recipient);
+      setSending(new Set(pendingSends.current));
+    }
   };
+  useEffect(()=>{adjustTextareaHeight();},[activeThreadVendorId,messageText]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -917,7 +928,7 @@ export default function LiveChatPage({
                             key={emoji}
                             type="button"
                             onClick={() => {
-                              setMessageText((prev) => prev + emoji);
+                              setMessageText(messageText + emoji);
                               textareaRef.current?.focus();
                             }}
                             className="bg-transparent border-0 text-lg cursor-pointer p-1 rounded hover:bg-[#e9ecef]"
@@ -958,7 +969,7 @@ export default function LiveChatPage({
 
                     <button
                       type="submit"
-                      disabled={!messageText.trim()}
+                      disabled={!messageText.trim() || Boolean(activeThreadVendorId && sending.has(activeThreadVendorId))}
                       title="Kirim pesan"
                       aria-label="Kirim pesan"
                       className="bg-transparent border-0 text-[#d01f3c] disabled:text-[#adb5bd] disabled:cursor-not-allowed text-[1.1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-[#e9ecef] shrink-0"

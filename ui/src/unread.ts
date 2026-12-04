@@ -12,14 +12,23 @@ export function updateUnread(topic:number,chat:number){
   if(total)void navigator.setAppBadge?.(total).catch(()=>{});else void navigator.clearAppBadge?.().catch(()=>{});
 }
 export function setBadgeAccount(id:string){if(id!==badgeAccount){badgeAccount=id;updateUnread(0,0);}}
-const CHAT_READ_KEY='vdp-lc-read';
-export function chatReadAt():Record<string,number>{
-  try{const raw=JSON.parse(localStorage.getItem(CHAT_READ_KEY)||'{}');return raw&&typeof raw==='object'?raw:{};}catch{return{};}
+export function chatReadKey(accountId:string){return 'vdp-lc-read:'+accountId;}
+export function chatReadAt(accountId=badgeAccount):Record<string,number>{
+  if(!accountId)return {};
+  try{
+    const raw=JSON.parse(localStorage.getItem(chatReadKey(accountId))||'{}');
+    return raw && typeof raw==='object' && !Array.isArray(raw) ? raw : {};
+  }catch{return {};}
 }
-export function markChatRead(ids:string[]){
-  if(!ids.length)return;
-  const next={...chatReadAt()};const at=Date.now();
-  for(const id of ids)next[id]=at;
-  try{localStorage.setItem(CHAT_READ_KEY,JSON.stringify(next));}catch{/* penyimpanan lokal penuh — abaikan */}
+export function markChatRead(accountId:string, seen:Record<string,number>){
+  const next=chatReadAt(accountId);
+  let changed=false;
+  for(const [thread,at] of Object.entries(seen)){
+    if(Number.isSafeInteger(at) && at>(next[thread]||0)){next[thread]=at;changed=true;}
+  }
+  if(accountId && changed){
+    try{localStorage.setItem(chatReadKey(accountId),JSON.stringify(next));}catch{/* Use the in-memory result if storage is unavailable. */}
+  }
+  return next;
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   CITY_PROVINCE_POOL,
   VENDOR_ADMIN_STATUS_OPTIONS,
@@ -28,9 +28,10 @@ interface VendorPageProps {
   vendors: VendorContact[];
   procurementMembers: ProcurementMember[];
   directoryEntries: VendorDirectoryEntry[];
-  vendorLogs: Record<string, VendorLogEntry[]>;
-  onUpdateDirectoryEntry: (id: string, patch: Partial<VendorDirectoryEntry>, logAction?: string) => void;
-  onAddDirectoryEntry: (entry: VendorDirectoryEntry) => void;
+  saving: boolean;
+  loadVendorLogs: (id: string, signal: AbortSignal) => Promise<VendorLogEntry[]>;
+  onUpdateDirectoryEntry: (id: string, patch: Partial<VendorDirectoryEntry>, logAction?: string) => Promise<boolean>;
+  onAddDirectoryEntry: (entry: VendorDirectoryEntry) => Promise<boolean>;
   onOpenLiveChatWithVendor: (vendorId: string) => void;
   onNavigate: (page: PageRoute) => void;
   onSignOut?: () => void;
@@ -92,7 +93,8 @@ export default function VendorPage({
   vendors,
   procurementMembers,
   directoryEntries,
-  vendorLogs,
+  saving,
+  loadVendorLogs,
   onUpdateDirectoryEntry,
   onAddDirectoryEntry,
   onOpenLiveChatWithVendor,
@@ -106,6 +108,18 @@ export default function VendorPage({
 
   const [detailEntry, setDetailEntry] = useState<VendorDirectoryEntry | null>(null);
   const [logEntry, setLogEntry] = useState<VendorDirectoryEntry | null>(null);
+  const [logResult, setLogResult] = useState<{ id: string; rows: VendorLogEntry[]; error?: string } | null>(null);
+  useEffect(() => {
+    if (!logEntry) return;
+    const controller = new AbortController();
+    setLogResult(null);
+    loadVendorLogs(logEntry.id, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setLogResult({ id: logEntry.id, rows });
+    }).catch(() => {
+      if (!controller.signal.aborted) setLogResult({ id: logEntry.id, rows: [], error: 'Riwayat gagal dimuat.' });
+    });
+    return () => controller.abort();
+  }, [logEntry, loadVendorLogs]);
   const [addModalOpen, setAddModalOpen] = useState(false);
 
   // Detail modal local editable state
@@ -193,35 +207,35 @@ export default function VendorPage({
     setEditVendorStatus(entry.vendorStatus);
   };
 
-  const handleSaveDetail = (e: FormEvent) => {
+  const handleSaveDetail = async (e: FormEvent) => {
     e.preventDefault();
     if (!detailEntry) return;
-    onUpdateDirectoryEntry(
+    if (!await onUpdateDirectoryEntry(
       detailEntry.id,
       {
         adminStatus: editAdminStatus,
         vendorStatus: editVendorStatus,
       },
       `Status diperbarui: ${editAdminStatus} · ${editVendorStatus}`
-    );
+    )) return;
     showToast(`Data ${detailEntry.companyName} diperbarui.`);
     setDetailEntry(null);
   };
 
-  const handleToggleActive = (entry: VendorDirectoryEntry) => {
+  const handleToggleActive = async (entry: VendorDirectoryEntry) => {
     const isCurrentlyInactive = entry.vendorStatus === 'Tidak Aktif';
     const nextStatus: VendorLifecycleStatus = isCurrentlyInactive ? 'Active' : 'Tidak Aktif';
-    onUpdateDirectoryEntry(
+    if (!await onUpdateDirectoryEntry(
       entry.id,
       { vendorStatus: nextStatus },
       isCurrentlyInactive ? 'Vendor diaktifkan kembali' : 'Vendor dinonaktifkan'
-    );
+    )) return;
     showToast(
       `${entry.companyName} ${isCurrentlyInactive ? 'diaktifkan' : 'dinonaktifkan'}.`
     );
   };
 
-  const handleCreateVendor = (e: FormEvent) => {
+  const handleCreateVendor = async (e: FormEvent) => {
     e.preventDefault();
     if (!newCompany.trim() || !newPic.trim() || !newEmail.trim()) return;
     const loc =
@@ -242,7 +256,7 @@ export default function VendorPage({
       categories: [newCategory],
       contactName: newPic.trim(),
     };
-    onAddDirectoryEntry(created);
+    if (!await onAddDirectoryEntry(created)) return;
     setAddModalOpen(false);
     setNewCompany('');
     setNewPic('');
@@ -612,7 +626,7 @@ export default function VendorPage({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleToggleActive(row)}
+                                disabled={saving} onClick={() => handleToggleActive(row)}
                                 className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer transition-colors whitespace-nowrap ${
                                   isInactive
                                     ? 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
@@ -704,7 +718,7 @@ export default function VendorPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleToggleActive(row)}
+                          disabled={saving} onClick={() => handleToggleActive(row)}
                           className={`px-2.5 py-1.5 text-xs font-semibold rounded cursor-pointer ${
                             isInactive
                               ? 'bg-white border border-slate-300 text-slate-700'
@@ -898,7 +912,7 @@ export default function VendorPage({
                   Tutup
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-4 py-2 rounded-md bg-[#a91d32] hover:bg-[#8f182a] text-white font-semibold border-0 cursor-pointer"
                 >
                   Simpan Status
@@ -940,13 +954,10 @@ export default function VendorPage({
 
             <div className="p-5 space-y-3 text-xs">
               <div className="space-y-2 max-h-60 overflow-y-auto">
-                {(vendorLogs[logEntry.id] ?? [
-                  {
-                    time: 'Hari ini · 09:15 WIB',
-                    actor: 'Sistem E-Procurement',
-                    action: `Registrasi awal (${logEntry.adminStatus})`,
-                  },
-                ]).map((log, i) => (
+                {logResult?.id !== logEntry.id ? <p role="status">Memuat riwayat…</p> :
+                 logResult.error ? <p role="alert">{logResult.error}</p> :
+                 !logResult.rows.length ? <p>Belum ada riwayat untuk vendor ini.</p> :
+                 logResult.rows.map((log, i) => (
                   <div
                     key={i}
                     className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5"
@@ -1151,7 +1162,7 @@ export default function VendorPage({
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-4 py-2 rounded-md bg-[#a91d32] hover:bg-[#8f182a] text-white font-semibold border-0 cursor-pointer"
                 >
                   Simpan Vendor

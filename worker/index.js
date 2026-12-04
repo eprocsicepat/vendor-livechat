@@ -1,3 +1,4 @@
+import { dashboardActivityQuery } from "./dashboard-query.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf } from "./auction-attachment-pdf.mjs";
 var __freeze = Object.freeze;
@@ -324,6 +325,11 @@ async function createAuction(db, user, body, timestamp) {
     return invalid("Lengkapi judul, spesifikasi, mata uang, dan batas waktu mendatang.");
   }
   const { vendorIds, closeMethod = "hard", extensionWindow = 120, extensionSeconds = 120, extensionLimit = 3 } = body;
+  const { initialStatus = "draft", requestId } = body;
+  if (!["draft", "live"].includes(initialStatus)) return invalid("Status awal RFQ tidak valid.");
+  if (requestId !== void 0 && (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))) {
+    return invalid("ID permintaan RFQ tidak valid.");
+  }
   if (!["hard", "auto"].includes(closeMethod) || ![extensionWindow, extensionSeconds, extensionLimit].every((n) => Number.isSafeInteger(n) && n > 0) || extensionWindow > 86400 || extensionSeconds > 86400 || extensionLimit > 100) return invalid("Pengaturan perpanjangan waktu tidak valid.");
   if (!Array.isArray(vendorIds) || !vendorIds.length || vendorIds.length > 100 || vendorIds.some((id) => typeof id !== "string" || !id) || new Set(vendorIds).size !== vendorIds.length) {
     return invalid("Pilih antara 1 dan 100 vendor aktif yang berbeda.");
@@ -331,24 +337,39 @@ async function createAuction(db, user, body, timestamp) {
   const ids = JSON.stringify(vendorIds);
   const count = await db.prepare(`SELECT COUNT(*) n FROM users WHERE ${activeVendors} AND id IN (SELECT value FROM json_each(?))`).bind(ids).first();
   if (count.n !== vendorIds.length) return invalid("Salah satu vendor sudah tidak aktif atau tidak ditemukan.");
-  const auctionId = crypto.randomUUID(), rfqId = crypto.randomUUID();
+  const auctionId = crypto.randomUUID();
+  const rfqId = requestId ? user.id + ":" + requestId : crypto.randomUUID();
   const wib = new Date(timestamp + 7 * 3600 * 1e3);
   const pad = /* @__PURE__ */ __name((n) => String(n).padStart(2, "0"), "pad");
   const baseReference = `${wib.getUTCFullYear()}${pad(wib.getUTCMonth() + 1)}${pad(wib.getUTCDate())}${pad(wib.getUTCHours())}${pad(wib.getUTCMinutes())}`;
-  let reference = baseReference;
-  for (let n = 2; await db.prepare("SELECT 1 FROM auction_rfqs WHERE reference = ?").bind(reference).first(); n++) reference = baseReference + "-" + n;
+  let creation;
   try {
-    await db.batch([
-      db.prepare("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES(?,?,?,?,?,?)").bind(rfqId, reference, body.title.trim(), body.specification.trim(), user.id, timestamp),
+    const statements = [
+      db.prepare(`WITH sequence AS (
+          SELECT MAX(CASE WHEN reference=?2 THEN 1 ELSE CAST(substr(reference,length(?2)+2) AS INTEGER) END) AS last
+          FROM auction_rfqs WHERE reference=?2 OR reference GLOB ?7
+        )
+        INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at)
+        SELECT ?1,CASE WHEN last IS NULL THEN ?2 ELSE ?2||'-'||(last+1) END,?3,?4,?5,?6 FROM sequence
+        RETURNING reference`).bind(rfqId, baseReference, body.title.trim(), body.specification.trim(), user.id, timestamp, baseReference + "-[0-9]*"),
       db.prepare("INSERT INTO auctions(id,rfq_id,currency,deadline,created_by,created_at,close_method,extension_window,extension_seconds,extension_limit) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(auctionId, rfqId, body.currency, body.deadline, user.id, timestamp, closeMethod, extensionWindow, extensionSeconds, extensionLimit),
       db.prepare("INSERT INTO auction_assignments(auction_id,vendor_id) SELECT ?,value FROM json_each(?)").bind(auctionId, ids),
       db.prepare("INSERT INTO auction_events(id,auction_id,actor_id,type,created_at,detail) VALUES(?,?,?,'created',?,'{}')").bind(crypto.randomUUID(), auctionId, user.id, timestamp)
-    ]);
+    ];
+    if (initialStatus === "live") {
+      statements.push(db.prepare("UPDATE auctions SET status='live',status_actor_id=? WHERE id=?").bind(user.id, auctionId));
+    }
+    [creation] = await db.batch(statements);
   } catch (error2) {
+    if (requestId) {
+      const saved = await db.prepare("SELECT a.id,r.reference FROM auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE r.id=? AND a.created_by=?")
+        .bind(rfqId,user.id).first();
+      if (saved) return reply(saved);
+    }
     if (String(error2).includes("auction_rfqs.reference")) return invalid("Referensi RFQ sudah digunakan.", 409);
     throw error2;
   }
-  return reply({ id: auctionId }, 201);
+  return reply({ id: auctionId, reference: creation.results[0].reference }, 201);
 }
 __name(createAuction, "createAuction");
 async function editInvitations(db, auctionId, user, body, timestamp) {
@@ -3139,14 +3160,15 @@ async function formatMessages(env, context, user, { before = [], after = [], inc
   const where = user.role === "admin" ? "" : " AND m.visibility = 'visible'";
   const [beforeTime = null, beforeId = null] = before;
   const [afterTime = null, afterId = null] = after;
-  const incrementalSelection = after.length ? `WITH new_messages AS (
+  const includeChanged = after.length && includeIds.length;
+  const incrementalSelection = includeChanged ? `WITH new_messages AS (
       SELECT m.* FROM messages m WHERE m.topic_id = ?2 ${where}
         AND (m.created_at, m.id) > (?7, ?8)
       ORDER BY m.created_at, m.id LIMIT ?6
     ), selected_messages AS (
       SELECT * FROM new_messages
       UNION
-      SELECT m.* FROM json_each(?9) AS selected JOIN messages m ON m.id = selected.value
+      SELECT m.* FROM json_each(?9) AS selected CROSS JOIN messages m ON m.id = selected.value
       WHERE m.topic_id = ?2 ${where}
     )` : "";
   const { results } = await env.DB.prepare(
@@ -3156,13 +3178,14 @@ async function formatMessages(env, context, user, { before = [], after = [], inc
             va.alias AS sender_alias,
             m.unread_eligible = 1 AND m.visibility = 'visible' AND m.sender_id <> reader.id
               AND m.created_at >= reader.created_at AND r.message_id IS NULL AS is_unread
-     FROM ${after.length ? "selected_messages" : "messages"} m
+     FROM ${includeChanged ? "selected_messages" : "messages"} m
      JOIN users u ON u.id = m.sender_id
      JOIN topics t ON t.id = m.topic_id AND t.deleted_at IS NULL
      JOIN users reader ON reader.id = ?1
      LEFT JOIN message_reads r ON r.user_id = reader.id AND r.message_id = m.id
      LEFT JOIN topic_vendor_aliases va ON va.topic_id = m.topic_id AND va.user_id = m.sender_id
      WHERE m.topic_id = ?2 ${where}
+       ${after.length && !includeChanged ? "AND (m.created_at, m.id) > (?7, ?8)" : ""}
        ${before.length ? "AND (m.created_at, m.id) < (?3, ?4)" : ""}
        ${messageId ? "AND m.id = ?5" : ""}
      ORDER BY m.created_at ${after.length ? "ASC" : "DESC"}, m.id ${after.length ? "ASC" : "DESC"} LIMIT ?6`
@@ -3173,7 +3196,8 @@ async function formatMessages(env, context, user, { before = [], after = [], inc
     beforeId,
     messageId,
     MESSAGE_PAGE_SIZE + 1,
-    ...after.length ? [afterTime, afterId, JSON.stringify(includeIds)] : []
+    ...after.length ? [afterTime, afterId] : [],
+    ...includeChanged ? [JSON.stringify(includeIds)] : []
   ).all();
   const rows = (results || []).slice(0, MESSAGE_PAGE_SIZE);
   if (!after.length) rows.reverse();
@@ -3620,9 +3644,16 @@ async function portalCatalog(request, env, kind) {
   if (!user) return error("Silakan masuk.", 401);
   if (!isProcurement(user)) return error("Akses khusus Procurement.", 403);
   if (request.method === "GET") {
+    const params = new URL(request.url).searchParams;
+    if (kind === "vendor" && params.has("historyFor")) {
+      const history = await env.DB.prepare(
+        "SELECT vendor_id,actor,action,changed_at FROM portal_vendor_catalog_changes WHERE vendor_id=? ORDER BY id DESC"
+      ).bind(params.get("historyFor")).all();
+      return json({ logs: history.results });
+    }
     const records = env.DB.prepare("SELECT record FROM portal_catalog WHERE kind=? ORDER BY rowid").bind(kind);
     const queries = [records];
-    if (kind === "vendor") {
+    if (kind === "vendor" && params.get("history") !== "0") {
       queries.push(env.DB.prepare("SELECT vendor_id,actor,action,changed_at FROM portal_vendor_catalog_changes ORDER BY id DESC"));
     }
     const [items, history] = await env.DB.batch(queries);
@@ -3683,33 +3714,7 @@ async function routeApi(request, env, executionContext) {
       return error("Rentang tanggal tidak valid.", 400);
     const start = from ?? 0, end = until === null ? Number.MAX_SAFE_INTEGER : until + 86400000;
     // Rank the entire authorized RFQ before selecting the viewer's row, using roomDetails' tie breakers.
-    const rows = await env.DB.prepare(`
-      WITH accessible AS (
-        SELECT a.id, a.status, a.currency, a.deadline, a.rfq_version, a.created_by, a.rfq_id, a.created_at
-        FROM visible_auctions a ${staff ? "" : "WHERE a.status <> 'draft' AND EXISTS (SELECT 1 FROM auction_current_assignments v WHERE v.auction_id=a.id AND v.vendor_id=?4)"}
-      ), bids AS (
-        SELECT b.auction_id, b.vendor_id, b.amount, b.created_at, b.rowid AS seq,
-          COUNT(CASE WHEN b.created_at >= ?1 AND b.created_at < ?2 THEN 1 END) OVER by_vendor AS period_count,
-          MAX(CASE WHEN b.created_at >= ?1 AND b.created_at < ?2 THEN b.created_at END) OVER by_vendor AS last_in_period,
-          ROW_NUMBER() OVER (PARTITION BY b.auction_id,b.vendor_id ORDER BY b.amount,b.created_at,b.rowid) AS best
-        FROM accessible a JOIN auction_bids b ON b.auction_id=a.id
-        WINDOW by_vendor AS (PARTITION BY b.auction_id,b.vendor_id)
-      ), ranked AS (
-        SELECT bids.*, ROW_NUMBER() OVER (PARTITION BY auction_id ORDER BY amount,created_at,seq) AS position
-        FROM bids WHERE best=1
-      )
-      SELECT a.id, r.reference, r.title, a.rfq_version, a.currency,
-        CASE WHEN a.status='live' AND a.deadline <= ?3 THEN 'closed' ELSE a.status END AS status,
-        p.id AS pic_id,p.name AS pic_name,v.id AS vendor_id,v.name AS vendor_name,
-        b.period_count,b.last_in_period,COALESCE(result.amount,b.amount) AS amount,COALESCE(result.rank,b.position) AS rank,
-        CASE WHEN a.status='closed' OR (a.status='live' AND a.deadline <= ?3) THEN COALESCE(rep.closed_at,a.deadline) END AS closed_at
-      FROM ranked b JOIN accessible a ON a.id=b.auction_id JOIN auction_rfqs r ON r.id=a.rfq_id
-      JOIN users p ON p.id=a.created_by JOIN users v ON v.id=b.vendor_id
-      LEFT JOIN auction_reports rep ON rep.auction_id=a.id
-      LEFT JOIN auction_report_results result ON result.auction_id=a.id AND result.vendor_id=b.vendor_id
-      ${staff ? "" : "WHERE b.vendor_id=?4"}
-      ORDER BY a.created_at DESC, a.id, rank
-    `).bind(...(staff ? [start,end,now()] : [start,end,now(),user.id])).all();
+    const rows = await env.DB.prepare(dashboardActivityQuery(staff, from !== null || until !== null)).bind(...(staff ? [start,end,now()] : [start,end,now(),user.id])).all();
     return json({ activity: rows.results, purchaseOrdersAvailable: false });
   }
   if (path === "/api/directory" && method === "GET") {
@@ -3717,12 +3722,12 @@ async function routeApi(request, env, executionContext) {
     if (!user) return error("Silakan masuk.", 401);
     if (!isProcurement(user) && user.role !== "vendor") return error("Akses ditolak.", 403);
     const vendor = user.role === "vendor";
-    const people = env.DB.prepare(
-      `SELECT u.id,u.name,u.role,
-              CASE WHEN u.role='procurement' THEN EXISTS (${liveAgentSessions("u.id")}) ELSE 0 END AS online
-       FROM users u WHERE u.status='active' AND u.removal_batch IS NULL
-         AND ${vendor ? "(u.id=?3 OR u.role='procurement')" : "u.role IN ('vendor','procurement')"}
-       ORDER BY u.name,u.id`);
+    const active = "u.status='active' AND u.removal_batch IS NULL";
+    const agents = `SELECT u.id,u.name,u.role,EXISTS (${liveAgentSessions("u.id")}) AS online
+      FROM users u WHERE ${active} AND u.role='procurement'`;
+    const vendors = `SELECT u.id,u.name,u.role,0 AS online FROM users u
+      WHERE ${active} AND u.role='vendor' ${vendor ? "AND u.id=?3" : ""}`;
+    const people = env.DB.prepare(`${agents} UNION ALL ${vendors} ORDER BY name,id`);
     const timestamp = now();
     const query = people.bind(timestamp, timestamp - SUPPORT_PRESENCE_MS, ...(vendor ? [user.id] : []));
     return json({ people: (await query.all()).results });
@@ -5360,7 +5365,7 @@ async function routeApi(request, env, executionContext) {
     return json({
       conversation: conversation || null,
       messages: await getSupportMessages(env, session.user.id),
-      history: await supportHistory(env, session.user.id)
+      ...(url.searchParams.get("history") === "0" ? {} : { history: await supportHistory(env, session.user.id) })
     });
   }
   if (path === "/api/live-chat/presence" && method === "PATCH") {

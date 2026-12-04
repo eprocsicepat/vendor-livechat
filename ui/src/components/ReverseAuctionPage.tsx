@@ -1,4 +1,5 @@
 import AuctionInvitations from './AuctionInvitations';
+import { formatAuctionMoney, parseBidPrice } from '../auctionMoney';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
@@ -36,7 +37,7 @@ interface ReverseAuctionPageProps {
   detailReference?: string;
   onSelectedAuctionChange?: (auctionId: string | null) => void;
   onUpdateAuctions: (updater: (prev: ReverseAuction[]) => ReverseAuction[]) => void;
-  onCreateAuction?: (auction: ReverseAuction) => Promise<void>;
+  onCreateAuction?: (auction: ReverseAuction) => Promise<string>;
   onEditAuction?: (updated: ReverseAuction, reason: string) => Promise<void>;
   onChangeAuctionStatus?: (
     auction: ReverseAuction,
@@ -78,10 +79,6 @@ function formatTime(sec: number): string {
   const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
   const s = String(sec % 60).padStart(2, '0');
   return `${h}:${m}:${s}`;
-}
-
-function formatRupiah(amount: number): string {
-  return 'Rp ' + amount.toLocaleString('id-ID', { maximumFractionDigits: 2 });
 }
 
 const SUMMARY_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -151,7 +148,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
     ['Referensi RFQ', auction.id],
     ['Versi RFQ', auction.rfq.replace(/^RFQ\s*/i, '')],
     ['Status', auction.status],
-    ['Mata Uang', 'IDR'],
+    ['Mata Uang', auction.createOptions?.currency ?? 'IDR'],
     ['Batas Penawaran', batas],
     ['Ditutup Pada', closedAt],
     ['Vendor Diundang', String(auction.vendors.length)],
@@ -342,6 +339,7 @@ export default function ReverseAuctionPage({
   const [currentTab, setCurrentTab] = useState<DetailTab>('ringkasan');
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [createMode, setCreateMode] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editReason, setEditReason] = useState('');
   const [bidMode, setBidMode] = useState(false);
@@ -496,11 +494,12 @@ export default function ReverseAuctionPage({
     return Math.max(0, base.secondsLeft - elapsed);
   };
 
-  // Live 1-second visual timer + Firestore auto-close once when reaching 0
+  // The server compares its own deadline, including extensions accepted since the last refresh.
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now();
       setTickNowMs(now);
+      if (onChangeAuctionStatus) return;
 
       for (const a of auctions) {
         if (a.status !== 'Live') continue;
@@ -509,36 +508,26 @@ export default function ReverseAuctionPage({
         const elapsed = Math.max(0, Math.floor((now - base.syncedAtMs) / 1000));
         if (base.secondsLeft - elapsed <= 0 && !autoClosedRef.current.has(a.id)) {
           autoClosedRef.current.add(a.id);
-          if (onChangeAuctionStatus) {
-            void onChangeAuctionStatus(
-              a,
-              'Ditutup',
-              'Submit Penawaran ditutup otomatis saat batas waktu tercapai',
-              'Selesai · Batas waktu habis',
-              0
-            );
-          } else {
-            onUpdateAuctions((prev) =>
-              prev.map((item) =>
-                item.id === a.id
-                  ? {
-                      ...item,
-                      secondsLeft: 0,
-                      status: 'Ditutup',
-                      deadline: 'Selesai · Batas waktu habis',
-                      history: [
-                        {
-                          time: 'Baru saja',
-                          text: 'Submit Penawaran ditutup otomatis saat batas waktu tercapai',
-                          actor: 'Sistem',
-                        },
-                        ...item.history,
-                      ],
-                    }
-                  : item
-              )
-            );
-          }
+          onUpdateAuctions((prev) =>
+            prev.map((item) =>
+              item.id === a.id
+                ? {
+                    ...item,
+                    secondsLeft: 0,
+                    status: 'Ditutup',
+                    deadline: 'Selesai · Batas waktu habis',
+                    history: [
+                      {
+                        time: 'Baru saja',
+                        text: 'Submit Penawaran ditutup otomatis saat batas waktu tercapai',
+                        actor: 'Sistem',
+                      },
+                      ...item.history,
+                    ],
+                  }
+                : item
+            )
+          );
         }
       }
     }, 1000);
@@ -715,14 +704,19 @@ export default function ReverseAuctionPage({
 
 
 
-  const parsedBidNumeric = Number(bidAmountRaw.replace(/[^0-9]/g, '')) || 0;
+  const auctionCurrency = selectedAuction?.createOptions?.currency ?? 'IDR';
+  const formatMoney = (amount: number) => formatAuctionMoney(amount, auctionCurrency);
   const bidHasItems = !!selectedAuction?.specItems?.length;
+  const pricedItems = selectedAuction?.specItems?.map(item => ({
+    ...item, unitPrice: parseBidPrice(bidItemPrices[item.code] ?? '', 1e12),
+  })) ?? [];
+  const bidItems = pricedItems.filter((item): item is AuctionBidItem => item.unitPrice !== null);
+  const aggregatePrice = parseBidPrice(bidAmountRaw);
   const bidTotalExcl = bidHasItems
-    ? selectedAuction!.specItems!.reduce((sum, it) => {
-        const unit = Number((bidItemPrices[it.code] ?? '').replace(/[^0-9]/g, '')) || 0;
-        return sum + unit * it.qty;
-      }, 0)
-    : parsedBidNumeric;
+    ? bidItems.reduce((sum, item) => sum + item.unitPrice * item.qty, 0)
+    : aggregatePrice ?? 0;
+  const pricesValid = Number.isSafeInteger(bidTotalExcl) &&
+    (bidHasItems ? bidItems.length === pricedItems.length : aggregatePrice !== null);
   const previewPpn = Math.round(bidTotalExcl * 0.11 * 100) / 100;
   const previewIncl = Math.round((bidTotalExcl + previewPpn) * 100) / 100;
 
@@ -898,7 +892,7 @@ export default function ReverseAuctionPage({
 
   const handleCreateAuction = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (simulationRole !== 'procurement') return;
+    if (simulationRole !== 'procurement' || creating) return;
     const isEdit = editMode && !!selectedAuction;
     const legacyEdit = isEdit && !selectedAuction!.specItems?.length;
     if (!newTitle.trim()) {
@@ -1053,17 +1047,24 @@ export default function ReverseAuctionPage({
       },
     };
 
+    let reference = id;
     if (onCreateAuction) {
+      setCreating(true);
       try {
-        await onCreateAuction(created);
+        reference = await onCreateAuction(created);
       } catch (err) {
         showToast((err as Error).message);
         return;
+      } finally {
+        setCreating(false);
       }
     } else {
       onUpdateAuctions((prev) => [created, ...prev]);
     }
-    setSelectedId(id);
+    setSelectedId(reference);
+    setCurrentFilter(newStatus);
+    setAuctionSearch('');
+    setCurrentTab('ringkasan');
     setCreateMode(false);
     resetAuctionForm();
     showToast('Sesi Submit Penawaran berhasil dibuat.');
@@ -1073,8 +1074,12 @@ export default function ReverseAuctionPage({
     e.preventDefault();
     if (!selectedAuction || selectedAuction.status !== 'Live' || simulationRole !== 'vendor') return;
     const numeric = bidTotalExcl;
+    if (!pricesValid) {
+      showToast('Periksa nominal penawaran. Masukkan bilangan bulat, misalnya 1.250.000.');
+      return;
+    }
     if (!numeric || numeric < 1000) {
-      showToast('Masukkan harga satuan per barang. Total penawaran minimal Rp 1.000.');
+      showToast('Total penawaran minimal ' + formatMoney(1000) + '.');
       return;
     }
     if (!bidDocFile) {
@@ -1086,20 +1091,9 @@ export default function ReverseAuctionPage({
       return;
     }
     const fileName = bidDocFile.name;
-    const bidItems: AuctionBidItem[] | undefined = bidHasItems
-      ? selectedAuction!.specItems!.map((it) => ({
-          code: it.code,
-          name: it.name,
-          uom: it.uom,
-          qty: it.qty,
-          unitPrice: Number((bidItemPrices[it.code] ?? '').replace(/[^0-9]/g, '')) || 0,
-          ...(it.spec ? { spec: it.spec } : {}),
-        }))
-      : undefined;
-
     if (onSubmitAuctionBid) {
       try {
-        await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile, bidItems);
+        await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile, bidHasItems ? bidItems : undefined);
       } catch (err) {
         showToast((err as Error).message);
         return;
@@ -1122,27 +1116,27 @@ export default function ReverseAuctionPage({
           if (existingIdx >= 0) {
             updatedBids[existingIdx] = {
               ...updatedBids[existingIdx],
-              excl: formatRupiah(numeric),
+              excl: formatMoney(numeric),
               exclNumeric: numeric,
-              ppn: formatRupiah(ppnVal),
-              incl: formatRupiah(inclVal),
+              ppn: formatMoney(ppnVal),
+              incl: formatMoney(inclVal),
               count: updatedBids[existingIdx].count + 1,
               time: timeLabel,
               file: fileName,
-              ...(bidItems ? { items: bidItems } : {}),
+              ...(bidHasItems ? { items: bidItems } : {}),
             };
           } else {
             updatedBids.push({
               rank: updatedBids.length + 1,
               vendor: vendorLabel,
-              excl: formatRupiah(numeric),
+              excl: formatMoney(numeric),
               exclNumeric: numeric,
-              ppn: formatRupiah(ppnVal),
-              incl: formatRupiah(inclVal),
+              ppn: formatMoney(ppnVal),
+              incl: formatMoney(inclVal),
               count: 1,
               time: timeLabel,
               file: fileName,
-              ...(bidItems ? { items: bidItems } : {}),
+              ...(bidHasItems ? { items: bidItems } : {}),
             });
           }
           updatedBids.sort((x, y) => x.exclNumeric - y.exclNumeric);
@@ -1162,7 +1156,7 @@ export default function ReverseAuctionPage({
             history: [
               {
                 time: timeLabel,
-                text: `Penawaran ${formatRupiah(numeric)} · ${
+                text: `Penawaran ${formatMoney(numeric)} · ${
                   fileName
                 }`,
                 actor: vendorLabel,
@@ -1900,9 +1894,10 @@ export default function ReverseAuctionPage({
                     </button>
                     <button
                       type="submit"
+                      disabled={creating}
                       className="px-4 py-2 text-sm font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer"
                     >
-                      {formIsEdit ? 'Simpan Perubahan' : 'Simpan Lelang'}
+                      {creating ? 'Menyimpan…' : formIsEdit ? 'Simpan Perubahan' : 'Simpan Lelang'}
                     </button>
                   </div>
                 </div>
@@ -1940,9 +1935,8 @@ export default function ReverseAuctionPage({
                       <p className="m-0 font-semibold">
                         Harga Satuan per Barang <span className="text-slate-400 font-normal">(Excl. PPN)</span>
                       </p>
-                      {selectedAuction.specItems!.map((it, idx) => {
-                        const unit = Number((bidItemPrices[it.code] ?? '').replace(/[^0-9]/g, '')) || 0;
-                        const subtotal = unit * it.qty;
+                      {pricedItems.map((it, idx) => {
+                        const subtotal = it.unitPrice === null ? null : it.unitPrice * it.qty;
                         return (
                           <div key={it.code} className="border border-slate-200 rounded-lg p-3 space-y-2">
                             <div className="flex items-start gap-2">
@@ -1957,22 +1951,22 @@ export default function ReverseAuctionPage({
                             <div className="flex items-center gap-2">
                               <div className="flex-1">
                                 <label htmlFor={`bid-price-${it.code}`} className="block text-slate-500 mb-1">
-                                  Harga satuan (Rp)
+                                  Harga satuan ({auctionCurrency})
                                 </label>
                                 <input
                                   id={`bid-price-${it.code}`}
-                                  type="number"
-                                  min={0}
+                                  type="text"
+                                  inputMode="numeric"
                                   required
                                   value={bidItemPrices[it.code] ?? ''}
                                   onChange={(e) => setBidItemPrices((prev) => ({ ...prev, [it.code]: e.target.value }))}
-                                  placeholder="0"
+                                  placeholder="Contoh 1.250.000"
                                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono"
                                 />
                               </div>
                               <div className="text-right shrink-0 pt-4">
                                 <span className="block text-slate-400">Subtotal</span>
-                                <span className="font-mono font-semibold text-slate-800">{formatRupiah(subtotal)}</span>
+                                <span className="font-mono font-semibold text-slate-800">{subtotal !== null && Number.isSafeInteger(subtotal) ? formatMoney(subtotal) : '—'}</span>
                               </div>
                             </div>
                           </div>
@@ -1982,13 +1976,14 @@ export default function ReverseAuctionPage({
                   ) : (
                     <div>
                       <label htmlFor="bid-amount-input" className="block font-semibold mb-1">
-                        Harga Penawaran Excl. PPN (Rp)
+                        Harga Penawaran Excl. PPN ({auctionCurrency})
                       </label>
                       <input
                         id="bid-amount-input"
                         required
-                        type="number"
-                        min={1000}
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Contoh 1.250.000"
                         value={bidAmountRaw}
                         onChange={(e) => setBidAmountRaw(e.target.value)}
                         className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono"
@@ -1998,15 +1993,15 @@ export default function ReverseAuctionPage({
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1 tabular-nums">
                     <div className="flex justify-between text-slate-600">
                       <span>Total Excl. PPN</span>
-                      <span className="font-mono">{formatRupiah(bidTotalExcl)}</span>
+                      <span className="font-mono">{pricesValid ? formatMoney(bidTotalExcl) : '—'}</span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>PPN 11%</span>
-                      <span className="font-mono">{formatRupiah(previewPpn)}</span>
+                      <span className="font-mono">{pricesValid ? formatMoney(previewPpn) : '—'}</span>
                     </div>
                     <div className="flex justify-between font-bold text-emerald-700 border-t border-slate-200 pt-1">
                       <span>Total Incl. PPN</span>
-                      <span className="font-mono">{formatRupiah(previewIncl)}</span>
+                      <span className="font-mono">{pricesValid ? formatMoney(previewIncl) : '—'}</span>
                     </div>
                   </div>
                   <div>
@@ -2615,8 +2610,8 @@ export default function ReverseAuctionPage({
                                     {spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{spec}</p>}
                                   </div>
                                   <div><span className="block text-slate-500">Qty</span>{item.qty} {item.uom}</div>
-                                  <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatRupiah(item.unitPrice)}
-                                    {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatRupiah(item.qty * item.unitPrice)}</small>}
+                                  <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatMoney(item.unitPrice)}
+                                    {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatMoney(item.qty * item.unitPrice)}</small>}
                                   </div>
                                 </div>
                               );})}
