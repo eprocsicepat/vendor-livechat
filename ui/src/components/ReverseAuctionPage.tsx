@@ -1,6 +1,6 @@
 import AuctionInvitations from './AuctionInvitations';
 import { formatAuctionMoney, parseBidPrice } from '../auctionMoney';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
@@ -72,6 +72,23 @@ interface ReverseAuctionPageProps {
 
 type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti';
 type DetailTab = 'ringkasan' | 'detail' | 'diskusi' | 'riwayat' | 'vendor';
+
+async function downloadBidPdf(url: string, filename: string) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error || 'Lampiran belum dapat diunduh. Coba lagi.');
+  }
+  const pdf = await response.blob();
+  if (pdf.type.split(';')[0] !== 'application/pdf' || await pdf.slice(0, 5).text() !== '%PDF-') {
+    throw new Error('File yang diterima bukan PDF. Silakan hubungi Procurement.');
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(pdf);
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
 
 function formatTime(sec: number): string {
   if (sec <= 0) return '00:00:00';
@@ -1228,32 +1245,35 @@ export default function ReverseAuctionPage({
 
   const latestAttachments = useMemo(() => {
     const seen = new Set<string>();
-    const out: { actor: string; time: string; bidId: string; filename: string }[] = [];
+    const out: { actor: string; documentUrl: string; filename: string }[] = [];
     for (const h of selectedAuction?.history ?? []) {
-      if (h.bidId && h.filename && !seen.has(h.actor)) {
+      if (h.documentUrl && h.filename && !seen.has(h.actor)) {
         seen.add(h.actor);
-        out.push({ actor: h.actor, time: h.time, bidId: h.bidId, filename: h.filename });
+        out.push({ actor: h.actor, documentUrl: h.documentUrl, filename: h.filename });
       }
     }
     return out;
   }, [selectedAuction]);
 
-  const downloadAttachment = (bidId: string) => {
-    if (!selectedAuction) return;
-    const link = document.createElement('a');
-    link.href = `/api/auctions/${selectedAuction.id}/document?bid=${encodeURIComponent(bidId)}`;
-    link.download = '';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+  const downloadAttachment = async (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    const { href, download } = event.currentTarget;
+    try {
+      await downloadBidPdf(href, download);
+    } catch (error) {
+      showToast((error as Error).message);
+    }
   };
 
   const handleSendAllAttachments = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedAuction || latestAttachments.length === 0) return;
-    latestAttachments.forEach((item, idx) => {
-      window.setTimeout(() => downloadAttachment(item.bidId), idx * 700);
-    });
+    try {
+      for (const item of latestAttachments) await downloadBidPdf(item.documentUrl, item.filename);
+    } catch (error) {
+      showToast((error as Error).message);
+      return;
+    }
     const fileCount = latestAttachments.length;
     if (onLogAttachmentsSent) {
       await onLogAttachmentsSent(selectedAuction, 'procurement@sicepat.com', fileCount);
@@ -2652,10 +2672,11 @@ export default function ReverseAuctionPage({
                           >
                             {h.text}
                           </p>
-                          {h.filename && h.bidId && (
+                          {h.filename && h.documentUrl && (
                             <a
-                              href={`/api/auctions/${selectedAuction.id}/document?bid=${encodeURIComponent(h.bidId)}`}
-                              download
+                              href={h.documentUrl}
+                              download={h.filename}
+                              onClick={downloadAttachment}
                               className="mt-1 inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-900 hover:underline font-medium break-all"
                             >
                               <i className="bi bi-file-earmark-pdf shrink-0" />
@@ -3075,10 +3096,11 @@ export default function ReverseAuctionPage({
                     <span className="text-slate-400">Belum ada dokumen penawaran.</span>
                   ) : (
                     latestAttachments.map((item) => (
-                      <div key={item.bidId} className="flex items-center justify-between gap-2 text-slate-700">
+                      <div key={item.documentUrl} className="flex items-center justify-between gap-2 text-slate-700">
                         <a
-                          href={`/api/auctions/${selectedAuction.id}/document?bid=${encodeURIComponent(item.bidId)}`}
-                          download
+                          href={item.documentUrl}
+                          download={item.filename}
+                          onClick={downloadAttachment}
                           className="flex items-center gap-2 min-w-0 text-sky-600 hover:text-sky-800 hover:underline"
                         >
                           <i className="bi bi-file-earmark-pdf text-[#d01f3c] shrink-0" />
@@ -3113,7 +3135,7 @@ export default function ReverseAuctionPage({
 
       {/* TOAST NOTIFIKASI */}
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg z-50 no-print">
+        <div role="status" className="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg z-50 no-print">
           {toastMsg}
         </div>
       )}

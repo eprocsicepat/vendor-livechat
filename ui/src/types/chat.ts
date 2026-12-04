@@ -67,7 +67,7 @@ export interface AuctionHistoryItem {
   text: string;
   actor: string;
   highlight?: boolean;
-  bidId?: string;
+  documentUrl?: string;
   filename?: string;
 }
 

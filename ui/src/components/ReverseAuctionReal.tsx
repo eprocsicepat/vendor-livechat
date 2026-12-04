@@ -431,7 +431,10 @@ export default function ReverseAuctionReal({
         text: describeEvent(e, detail.auction.currency),
         actor: e.actor_name ?? 'Sistem',
         highlight: e.type === 'bid',
-        ...(e.type === 'bid' && e.filename ? { bidId: e.id, filename: e.filename } : {}),
+        ...(e.type === 'bid' && e.filename ? {
+          documentUrl: `/api/auctions/${encodeURIComponent(detail.auction.id)}/document?bid=${encodeURIComponent(e.id)}`,
+          filename: e.filename,
+        } : {}),
       }));
     const discussions: (AuctionDiscussionMessage & { sentAt: number })[] = [];
     for (const q of questions) {
