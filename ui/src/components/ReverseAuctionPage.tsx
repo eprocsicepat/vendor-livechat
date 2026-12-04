@@ -978,7 +978,8 @@ export default function ReverseAuctionPage({
         newItems.length === 1 ? `${newItems[0].qty} ${newItems[0].uom}` : `${newItems.length} barang · ${totalQty} unit`;
       addressLabel = `${address!.addressName} — ${address!.deliveryLocationDetail}`;
     }
-    if (fullSpec.length > 4000) {
+    // For structured edits the server discounts unchanged descriptions from an oversized RFQ.
+    if (fullSpec.length > 4000 && (!isEdit || legacyEdit)) {
       showToast('Spesifikasi melebihi batas 4000 karakter. Kurangi barang atau catatan.');
       return;
     }
@@ -1966,6 +1967,7 @@ export default function ReverseAuctionPage({
                               <div className="min-w-0 flex-1">
                                 <p className="m-0 font-semibold text-slate-800">{it.name}</p>
                                 <p className="m-0 text-slate-400">{it.code} · {it.qty} {it.uom}</p>
+                                {it.spec && <p className="mt-1 mb-0 whitespace-pre-line break-words text-slate-600">{it.spec}</p>}
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
@@ -2532,24 +2534,18 @@ export default function ReverseAuctionPage({
                         <div>
                           <p className="text-slate-700 m-0">Barang yang diadakan :</p>
                           <ul className="list-none p-0 m-0 mt-0.5 space-y-2">
-                            {selectedAuction.specItems.map((it, idx) => {
-                              const itemSpec =
-                                it.spec ||
-                                masterItems.find((m) => m.itemCode === it.code)?.specification ||
-                                '';
-                              return (
+                            {selectedAuction.specItems.map((it, idx) => (
                                 <li key={it.code}>
                                   <p className="font-bold text-slate-900 m-0">
                                     {String.fromCharCode(65 + idx)}. {it.qty} {it.uom} @ {it.name} ({it.code})
                                   </p>
-                                  {itemSpec && (
-                                    <p className="text-slate-600 m-0 mt-0.5 whitespace-pre-line leading-relaxed">
-                                      {itemSpec}
+                                  {it.spec && (
+                                    <p className="text-slate-600 m-0 mt-0.5 whitespace-pre-line break-words leading-relaxed">
+                                      {it.spec}
                                     </p>
                                   )}
                                 </li>
-                              );
-                            })}
+                            ))}
                           </ul>
                         </div>
                       ) : (
@@ -2625,19 +2621,17 @@ export default function ReverseAuctionPage({
                           {(b.items?.length || selectedAuction.specItems?.length) ? (
                             <div className="mt-3 border-t border-slate-200">
                               {!b.items?.length && <p className="my-2 text-xs text-slate-500">Daftar barang mengikuti RFQ saat ini. Harga satuan belum tercatat pada penawaran ini.</p>}
-                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => {
-                                const spec = item.spec || selectedAuction.specItems?.find(line => line.code === item.code)?.spec;
-                                return (
+                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => (
                                 <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_7rem_10rem] gap-2 border-b border-slate-100 py-3 text-xs">
                                   <div className="min-w-0 break-words"><p className="m-0 font-semibold">{index+1}. {item.name}{item.code && ` (${item.code})`}</p>
-                                    {spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{spec}</p>}
+                                    {item.spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{item.spec}</p>}
                                   </div>
                                   <div><span className="block text-slate-500">Qty</span>{item.qty} {item.uom}</div>
                                   <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatMoney(item.unitPrice)}
                                     {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatMoney(item.qty * item.unitPrice)}</small>}
                                   </div>
                                 </div>
-                              );})}
+                              ))}
                             </div>
                           ) : (
                             <p className="mt-3 text-xs text-slate-500">Rincian barang belum tercatat.</p>

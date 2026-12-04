@@ -422,7 +422,8 @@ async function roomDetails(db, auction, user, staff) {
   if (at >= 0) {
     let data;
     try { data = JSON.parse(auction.specification.slice(at + marker.length)); } catch {}
-    const missing = Array.isArray(data?.items) ? data.items.filter(item => item?.code && !item.spec) : [];
+    const missing = auction.status !== "live" && Array.isArray(data?.items)
+      ? data.items.filter(item => item?.code && item.spec == null) : [];
     if (missing.length) {
       const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
         json_extract(record,'$.specification') AS spec FROM portal_catalog
@@ -447,12 +448,16 @@ async function roomDetails(db, auction, user, staff) {
   };
 }
 __name(roomDetails, "roomDetails");
-async function roomRevision(db, auctionId, staff) {
+async function roomRevision(db, auction, staff) {
   const row = await db.prepare(`SELECT
     COALESCE((SELECT rowid FROM auction_events WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0) AS event_revision,
     ${staff ? "COALESCE((SELECT rowid FROM auction_audit WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0)" : "0"} AS audit_revision,
-    COALESCE((SELECT revision FROM auction_discussion_revisions WHERE auction_id=?1 AND viewer_id=''),0) AS discussion_revision`).bind(auctionId).first();
-  return `${row?.event_revision || 0}:${row?.audit_revision || 0}:${row?.discussion_revision || 0}`;
+    COALESCE((SELECT revision FROM auction_discussion_revisions WHERE auction_id=?1 AND viewer_id=''),0) AS discussion_revision`).bind(auction.id).first();
+  const revision = `${row?.event_revision || 0}:${row?.audit_revision || 0}:${row?.discussion_revision || 0}`;
+  if (auction.status !== "live" || !auction.specification.includes("\n%%RA-DATA%%")) return revision;
+  // The selected RFQ is already loaded. Include its catalog changes without another D1 query.
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(auction.specification));
+  return revision + ":" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 __name(roomRevision, "roomRevision");
 async function changeStatus(db, auction, user, next, timestamp) {
@@ -500,6 +505,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
   if (!Number.isSafeInteger(body.rfqVersion) || body.rfqVersion < 1) return invalid("Pilih versi RFQ untuk penawaran.");
   if (body.requestId !== void 0 && (typeof body.requestId !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId))) return invalid("ID penawaran tidak valid.");
   let bidItems = null;
+  let staleSpecification = false;
   if (body?.items != null) {
     let raw = body.items;
     if (typeof raw === "string") {
@@ -516,14 +522,15 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
         return invalid("Barang atau kuantitas berbeda dari RFQ. Muat ulang formulir penawaran.");
       }
       if (expected) remaining.delete(line.code);
+      if (expected && line.spec !== undefined && line.spec !== (expected.spec ?? "")) staleSpecification = true;
       if (typeof line?.unitPrice !== "number") return invalid("Masukkan harga satuan untuk setiap barang.");
       const it = expected ? { ...expected, unitPrice: line.unitPrice } : line;
       const qty = Number(it?.qty), unitPrice = Number(it?.unitPrice);
       const name = String(it?.name ?? "").slice(0, 200);
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1e6 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || unitPrice > 1e12 || !name) return invalid("Rincian barang tidak valid.");
-      const spec = String(it?.spec ?? "").slice(0, 4000);
+      const spec = expected ? String(expected.spec ?? "") : String(it?.spec ?? "").slice(0, 4000);
       itemsTotal += qty * unitPrice;
-      bidItems.push({ code: String(it?.code ?? "").slice(0, 40), name, uom: String(it?.uom ?? "").slice(0, 20), qty, unitPrice, ...spec ? { spec } : {} });
+      bidItems.push({ code: String(it?.code ?? "").slice(0, 40), name, uom: String(it?.uom ?? "").slice(0, 20), qty, unitPrice, spec });
     }
     if (itemsTotal !== body.amount) return invalid("Total rincian barang tidak sama dengan nominal penawaran.");
   }
@@ -534,6 +541,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
       ON av.auction_id=b.auction_id AND av.vendor_id=b.vendor_id WHERE b.id=?`).bind(id).first();
     return saved ? saved.amount === body.amount ? reply({ id }) : invalid("ID penawaran sudah digunakan.", 409) : null;
   }, "storedBid");
+  if (staleSpecification) return await storedBid() ?? invalid("Spesifikasi barang berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
   let driveId;
   const discardUnreferencedUpload = /* @__PURE__ */ __name(async () => {
     if (!driveId) return;
@@ -542,8 +550,10 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
     });
   }, "discardUnreferencedUpload");
   try {
+    // A master edit can land during the Drive upload without changing the formal RFQ version.
+    const matchingRfq = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND a.rfq_version=? AND r.specification=?";
     const insert = db.prepare(`INSERT INTO auction_bids(id,auction_id,vendor_id,amount,created_at)
-      SELECT ?,id,?,?,? FROM visible_auctions WHERE id=? AND rfq_version=?`).bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion);
+      SELECT ?,a.id,?,?,? ${matchingRfq}`).bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion, auction.specification);
     const statements = [insert];
     if (audit2) statements.push(auditInsert(db, auctionId, user.id, "bid", audit2, timestamp));
     if (file) {
@@ -570,12 +580,12 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
       }
     }
     if (bidItems) {
-      statements.push(db.prepare("UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 FROM visible_auctions WHERE id=? AND rfq_version=?)").bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion));
+      statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 ${matchingRfq})`).bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion, auction.specification));
     }
     const [result] = await db.batch(statements);
     if (!result.meta.changes) {
       await discardUnreferencedUpload();
-      return await storedBid() ?? invalid("RFQ telah direvisi. Muat ulang sebelum mengirim penawaran.", 409);
+      return await storedBid() ?? invalid("Data RFQ berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
     }
 
   } catch (error2) {
@@ -640,7 +650,7 @@ async function auctionApi(request, env, user) {
     const selected = results.find((item) => item.id === params.get("selected"));
     let selectedDetail = null;
     if (selected) {
-      const revision = await roomRevision(db, selected.id, staff);
+      const revision = await roomRevision(db, selected, staff);
       selectedDetail = params.get("revision") === revision ? { unchanged: true, auctionId: selected.id, revision, serverTime: timestamp } : await roomDetails(db, { ...selected, revision }, user, staff);
     }
     return reply({ auctions: results, badge: badgeState, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
@@ -695,7 +705,7 @@ async function auctionApi(request, env, user) {
     return reply({ report: summary.results[0], results: rows.results, userScope: staff ? "staff" : "vendor" });
   }
   if (method === "GET" && !action) {
-    const revision = await roomRevision(db, id, staff);
+    const revision = await roomRevision(db, auction, staff);
     if (new URL(request.url).searchParams.get("revision") === revision) {
       return reply({ unchanged: true, auctionId: id, revision, serverTime: timestamp });
     }
@@ -777,6 +787,31 @@ __name(verifyLocalChallenge, "verifyLocalChallenge");
 var respond = /* @__PURE__ */ __name((data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } }), "respond");
 var problem = /* @__PURE__ */ __name((message, status) => respond({ error: message }, status), "problem");
 var field = /* @__PURE__ */ __name((value, max) => typeof value === "string" && value.trim().length <= max ? value.trim() : "", "field");
+function withinRfqEditLimit(proposed, stored) {
+  if (proposed.length <= 4000) return true;
+  if (stored.length <= 4000 || proposed.length > stored.length + 4000) return false;
+  const marker = "\n%%RA-DATA%%";
+  function itemsFrom(text) {
+    const position = text.indexOf(marker);
+    if (position < 0) return [];
+    try {
+      const items = JSON.parse(text.slice(position + marker.length))?.items;
+      return Array.isArray(items) ? items : [];
+    } catch { return []; }
+  }
+  // Only unchanged stored item text can exceed the ordinary RFQ budget, once per item.
+  const priorSpecs = new Map(itemsFrom(stored)
+    .filter(item => typeof item?.code === "string" && typeof item.spec === "string")
+    .map(item => [item.code, item.spec]));
+  let countedLength = proposed.length;
+  for (const item of itemsFrom(proposed)) {
+    if (typeof item?.spec === "string" && priorSpecs.get(item.code) === item.spec) {
+      countedLength -= JSON.stringify(item.spec).length - 2;
+      priorSpecs.delete(item.code);
+    }
+  }
+  return countedLength <= 4000;
+}
 async function auctionOperations(request, db, user, id, action) {
   if (!user) return problem("Silakan masuk.", 401);
   const staff = user.role === "procurement" || user.role === "admin";
@@ -817,7 +852,8 @@ async function auctionOperations(request, db, user, id, action) {
     return respond({ ok: true });
   }
   if (action === "edit" && staff) {
-    const title = field(body?.title, 4e3), spec = field(body?.specification, 4e3);
+    const title = field(body?.title, 4e3);
+    const spec = typeof body?.specification === "string" ? body.specification.trim() : "";
     const reason = field(body?.reason, 1e3) || "Perubahan data pengadaan";
     const currency = typeof body?.currency === "string" ? body.currency.trim().toUpperCase() : "";
     const deadline = body?.deadline;
@@ -829,9 +865,11 @@ async function auctionOperations(request, db, user, id, action) {
     if (!["hard", "auto"].includes(closeMethod) || ![extensionWindow, extensionSeconds, extensionLimit].every((n) => Number.isSafeInteger(n) && n > 0) || extensionWindow > 86400 || extensionSeconds > 86400 || extensionLimit > 100) {
       return problem("Pengaturan perpanjangan waktu tidak valid.", 400);
     }
-    const current = await db.prepare("SELECT status,deadline FROM visible_auctions WHERE id=?").bind(id).first();
+    const current = await db.prepare(`SELECT a.status,a.deadline,r.specification FROM visible_auctions a
+      JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=?`).bind(id).first();
     if (!current) return problem("Auction tidak ditemukan.", 404);
     if (!["draft", "live", "paused"].includes(current.status)) return problem("Lelang yang sudah ditutup atau dibatalkan tidak dapat diedit.", 409);
+    if (!withinRfqEditLimit(spec, current.specification)) return problem("Spesifikasi melebihi batas 4000 karakter di luar deskripsi barang yang sudah tersimpan.", 400);
     if (deadline !== current.deadline && deadline <= now2) return problem("Batas penawaran baru harus di masa depan.", 400);
     const results = await db.batch([
       db.prepare(`UPDATE auction_rfqs SET title=?1 WHERE id=(SELECT rfq_id FROM visible_auctions WHERE id=?2 AND rfq_version=?3 AND status IN ('draft','live','paused'))`).bind(title, id, body.rfqVersion),
