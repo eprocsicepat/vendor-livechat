@@ -2485,7 +2485,10 @@ export default function ReverseAuctionPage({
                             <li>Estimasi waktu pengiriman barang</li>
                             <li>Term of Payment 30 hari kerja, tidak termasuk Sabtu, Minggu, dan hari libur nasional. Pembayaran dilakukan pada hari Rabu setelah dokumen penagihan diterima lengkap oleh SiCepat.</li>
                             <li>Harga sudah termasuk PPN</li>
-                            <li>Harga sudah termasuk PPh jasa, referensi PMK 141 Tahun 2015</li>
+                            <li>
+                              Harga sudah termasuk PPh jasa, referensi{' '}
+                              <a href="https://peraturan.bpk.go.id/Read/106580/141~PMK.03~2015Per.pdf" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">PMK 141 Tahun 2015</a>
+                            </li>
                             <li>Harga sudah termasuk ongkos kirim atau Franco</li>
                           </ol>
                         </div>
