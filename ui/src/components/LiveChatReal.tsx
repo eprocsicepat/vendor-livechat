@@ -511,6 +511,7 @@ export default function LiveChatReal({
   return (
     <div className="relative">
       <LiveChatPage
+        account={person}
         simulationRole={simulationRole}
         activeVendorId={isVendor ? person.id : directoryVendors[0]?.id ?? ''}
         activeProcurementId={isVendor ? procurementMembers[0]?.id ?? '' : person.id}

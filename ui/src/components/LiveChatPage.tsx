@@ -18,6 +18,7 @@ import type {
 import AppSidebar from './AppSidebar';
 
 interface LiveChatPageProps {
+  account: { name: string; role: 'vendor' | 'procurement' | 'admin' };
   simulationRole: SimulationRole;
   activeVendorId: string;
   activeProcurementId: string;
@@ -86,6 +87,7 @@ function picMailto(m: ProcurementMember): string {
 }
 
 export default function LiveChatPage({
+  account,
   simulationRole,
   activeVendorId,
   activeProcurementId,
@@ -131,15 +133,15 @@ export default function LiveChatPage({
   );
 
   const activeProcurement = useMemo(
-    () => procurementMembers.find((m) => m.id === activeProcurementId) ?? procurementMembers[0],
+    () => procurementMembers.find((m) => m.id === activeProcurementId),
     [procurementMembers, activeProcurementId]
   );
 
-  const currentUserName = (simulationRole==='vendor' ? activeVendor?.name : activeProcurement?.name) || (simulationRole==='vendor'?'Vendor':'Procurement');
+  const currentUserName = account.name;
   const currentUserAvatar =
     simulationRole === 'vendor' ? activeVendor?.avatarUrl : activeProcurement?.avatarUrl;
   const currentUserRoleLabel =
-    simulationRole === 'vendor' ? activeVendor?.company || 'Vendor' : activeProcurement?.title || 'Procurement';
+    account.role === 'admin' ? 'Super Admin' : account.role === 'vendor' ? activeVendor?.company || 'Vendor' : 'Procurement';
 
   useEffect(() => {
     const handleResize = () => {
@@ -436,6 +438,7 @@ export default function LiveChatPage({
     <div className="h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row overflow-hidden">
       <AppSidebar
         activePage="live-chat"
+        portalRole={account.role}
         userName={currentUserName}
         userAvatarUrl={currentUserAvatar}
         userRoleLabel={currentUserRoleLabel}
