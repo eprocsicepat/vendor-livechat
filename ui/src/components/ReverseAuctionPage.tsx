@@ -36,6 +36,7 @@ interface ReverseAuctionPageProps {
   selectedAuctionDetails?: AuctionDetailsPayload;
   detailReference?: string;
   onSelectedAuctionChange?: (auctionId: string | null) => void;
+  onOpenBidDetail?: () => void;
   onUpdateAuctions: (updater: (prev: ReverseAuction[]) => ReverseAuction[]) => void;
   onCreateAuction?: (auction: ReverseAuction) => Promise<string>;
   onEditAuction?: (updated: ReverseAuction, reason: string) => Promise<void>;
@@ -335,6 +336,7 @@ export default function ReverseAuctionPage({
   selectedAuctionDetails: loadedDetails,
   detailReference,
   onSelectedAuctionChange,
+  onOpenBidDetail,
   onUpdateAuctions,
   onCreateAuction,
   onEditAuction,
@@ -2207,7 +2209,10 @@ export default function ReverseAuctionPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCurrentTab('detail')}
+                    onClick={() => {
+                      if (currentTab !== 'detail') onOpenBidDetail?.();
+                      setCurrentTab('detail');
+                    }}
                     className={`pb-2.5 sm:pb-3 border-x-0 border-t-0 border-b-2 bg-transparent whitespace-nowrap cursor-pointer shrink-0 ${
                       currentTab === 'detail'
                         ? 'border-[#d01f3c] text-[#d01f3c]'
@@ -2621,17 +2626,23 @@ export default function ReverseAuctionPage({
                           {(b.items?.length || selectedAuction.specItems?.length) ? (
                             <div className="mt-3 border-t border-slate-200">
                               {!b.items?.length && <p className="my-2 text-xs text-slate-500">Daftar barang mengikuti RFQ saat ini. Harga satuan belum tercatat pada penawaran ini.</p>}
-                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => (
-                                <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_7rem_10rem] gap-2 border-b border-slate-100 py-3 text-xs">
-                                  <div className="min-w-0 break-words"><p className="m-0 font-semibold">{index+1}. {item.name}{item.code && ` (${item.code})`}</p>
-                                    {item.spec && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{item.spec}</p>}
+                              {(b.items?.length ? b.items : (selectedAuction.specItems ?? []).map(item => ({...item, unitPrice: null}))).map((item,index) => {
+                                const specs = selectedAuctionDetails?.bidItemSpecifications;
+                                const specification = specs
+                                  ? specs.get(item.code)?.trim() || 'Spesifikasi belum tersedia di master Barang.'
+                                  : item.spec;
+                                return (
+                                  <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_7rem_10rem] gap-2 border-b border-slate-100 py-3 text-xs">
+                                    <div className="min-w-0 break-words"><p className="m-0 font-semibold">{index+1}. {item.name}{item.code && ` (${item.code})`}</p>
+                                      {specification && <p className="mt-1 mb-0 whitespace-pre-line text-slate-600">{specification}</p>}
+                                    </div>
+                                    <div><span className="block text-slate-500">Qty</span>{item.qty} {item.uom}</div>
+                                    <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatMoney(item.unitPrice)}
+                                      {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatMoney(item.qty * item.unitPrice)}</small>}
+                                    </div>
                                   </div>
-                                  <div><span className="block text-slate-500">Qty</span>{item.qty} {item.uom}</div>
-                                  <div><span className="block text-slate-500">Harga satuan</span>{item.unitPrice == null ? 'Belum tercatat' : formatMoney(item.unitPrice)}
-                                    {item.unitPrice != null && <small className="block text-slate-500">Jumlah {formatMoney(item.qty * item.unitPrice)}</small>}
-                                  </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           ) : (
                             <p className="mt-3 text-xs text-slate-500">Rincian barang belum tercatat.</p>

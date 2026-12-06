@@ -124,7 +124,19 @@ const HEAD_BG = rgb(0xee / 255, 0xf1 / 255, 0xf4 / 255);
 const ZEBRA = rgb(0xf5 / 255, 0xf6 / 255, 0xf8 / 255);
 const WHITE = rgb(1, 1, 1);
 
-export async function buildSummaryPdf({detail, report = null, userName, generatedAt, letterhead = null, loadItemSpecifications}) {
+export function rankedBidLines(events, results) {
+  const rankedBidIds = new Set(results.map(result => result.bid_id));
+  const linesByBid = new Map();
+  for (const event of events) {
+    if (event.type !== "bid" || !rankedBidIds.has(event.id)) continue;
+    let items;
+    try { items = JSON.parse(event.detail)?.items; } catch { continue; }
+    if (Array.isArray(items) && items.length) linesByBid.set(event.id, items);
+  }
+  return linesByBid;
+}
+
+export async function buildSummaryPdf({detail, report = null, userName, generatedAt, letterhead = null}) {
   const {auction, bids = [], assignments = [], events = [], audit = []} = detail;
   const final = Boolean(report);
   const results = final ? report.results : bids;
@@ -519,18 +531,8 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   // 2. Detail penawaran per barang.
   sectionTitle(2, "Detail penawaran per barang");
   paragraph("Rincian penawaran seluruh vendor, diurutkan dari harga terbaik.", {size: 8, color: MID, gap: 4 * MM});
-  const rankedBidIds = new Set(results.map(result => result.bid_id));
-  const linesByBid = new Map();
-  const itemCodes = new Set();
-  for (const event of events) {
-    if (event.type !== "bid" || !rankedBidIds.has(event.id)) continue;
-    let items;
-    try { items = JSON.parse(event.detail)?.items; } catch { continue; }
-    if (!Array.isArray(items) || !items.length) continue;
-    linesByBid.set(event.id, items);
-    for (const item of items) if (item.code) itemCodes.add(item.code);
-  }
-  const masterSpecs = itemCodes.size && loadItemSpecifications ? await loadItemSpecifications([...itemCodes]) : new Map();
+  const linesByBid = rankedBidLines(events, results);
+  const masterSpecs = new Map((detail.bidItemSpecifications ?? []).map(item => [item.code, item.spec]));
   for (const result of results) {
     const items = linesByBid.get(result.bid_id);
     paragraph((result.rank ?? "-") + ". " + result.vendor_name, {f: bold, size: 10, gap: 2 * MM});

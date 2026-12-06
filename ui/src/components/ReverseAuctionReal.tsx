@@ -55,7 +55,7 @@ type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: 
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
 type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { alias?: string; id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
-type RoomDetail = { auction: AuctionRow; bids: BidRow[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
+type RoomDetail = { auction: AuctionRow; bids: BidRow[]; bidItemSpecifications: { code: string; spec: string | null }[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
 
 const STATUS_TO_UI: Record<AuctionRow['status'], AuctionStatus> = {
   draft: 'Draf',
@@ -464,7 +464,8 @@ export default function ReverseAuctionReal({
       }
     }
     discussions.sort((a, b) => a.sentAt - b.sentAt);
-    return { bids, history, vendors, discussions, bidDocIdsByVendor: {}, vendorDocIdsByName: {} };
+    const bidItemSpecifications = new Map((detail.bidItemSpecifications ?? []).map(item => [item.code, item.spec] as const));
+    return { bids, bidItemSpecifications, history, vendors, discussions, bidDocIdsByVendor: {}, vendorDocIdsByName: {} };
   }, [detail, questions, selectedUuid, isVendor, person.id]);
 
   const handleSelectedAuctionChange = useCallback(
@@ -679,6 +680,11 @@ export default function ReverseAuctionReal({
         selectedAuctionDetails={selectedAuctionDetails}
         detailReference={detail?.auction.reference}
         onSelectedAuctionChange={handleSelectedAuctionChange}
+        onOpenBidDetail={() => {
+          if (!selectedUuidRef.current || !revisionRef.current) return;
+          revisionRef.current = null;
+          void refresh();
+        }}
         onUpdateAuctions={handleUpdateAuctions}
         onCreateAuction={handleCreateAuction}
         onEditAuction={handleEditAuction}

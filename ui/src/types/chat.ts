@@ -97,6 +97,7 @@ export interface AuctionDiscussionMessage {
 
 export interface AuctionDetailsPayload {
   bids: AuctionBid[];
+  bidItemSpecifications?: ReadonlyMap<string, string | null>;
   history: AuctionHistoryItem[];
   vendors: AuctionVendorItem[];
   discussions: AuctionDiscussionMessage[];

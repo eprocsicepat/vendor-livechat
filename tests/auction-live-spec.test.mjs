@@ -60,7 +60,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   const item = {code:record.itemCode, name:'APAR', qty:8, uom:'PC', spec:oldSpec};
   const missingItem = {code:'missing', name:'Other', qty:1, uom:'PC', spec:'RFQ description only'};
   const original = 'Notes' + marker + JSON.stringify({items:[item, missingItem], notes:'Original RFQ notes'});
-  for (const [id, role] of [['staff','procurement'],['vendor','vendor']]) {
+  for (const [id, role] of [['staff','procurement'],['admin','admin'],['vendor','vendor'],['waiting','vendor']]) {
     sql.prepare("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES (?,?,?,'h','s',?,?)").run(id,id,id,role,now);
     const hash = createHash('sha256').update(id).digest('base64');
     sql.prepare('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,?,?)').run(hash,id,now,now+3600000);
@@ -179,5 +179,29 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
       assert.ok(!linkTargets.includes(secondSpec));
     }
     assert.equal(bidEvent(), stored);
+  });
+
+  await t.test('web bid details expose current master specifications only for visible bid lines', async () => {
+    const latest = 'Current APAR specification for the web';
+    await update(latest);
+    sql.prepare("INSERT INTO auction_assignments VALUES ('a','waiting',?)").run(now);
+    for (const role of ['staff','admin','vendor']) {
+      const detail = await request(role,'auctions/a');
+      assert.deepEqual(detail.bidItemSpecifications, [{code:record.itemCode, spec:latest}]);
+      const bid = detail.bids.find(b => b.bid_id === legacyBid.id);
+      assert.equal(bid.amount,730);
+      const storedLines = JSON.parse(detail.events.find(e => e.id === bid.bid_id).detail).items;
+      assert.deepEqual(storedLines.map(i => [i.code,i.spec,i.qty,i.unitPrice]), [
+        [record.itemCode,secondSpec,8,90],
+        [missingItem.code,missingItem.spec,1,10],
+      ]);
+    }
+    const waiting = (await request('waiting','auctions?selected=a')).selectedDetail;
+    assert.deepEqual(waiting.bids,[]);
+    assert.deepEqual(waiting.bidItemSpecifications,[]);
+    assert.deepEqual((await selected()).bidItemSpecifications, [{code:record.itemCode, spec:latest}]);
+    const duplicate = {...record,id:'another-master-record',specification:'Ambiguous match'};
+    sql.prepare("INSERT INTO portal_catalog(kind,id,record) VALUES ('barang',?,?)").run(duplicate.id,JSON.stringify(duplicate));
+    assert.deepEqual((await get('a')).bidItemSpecifications,[]);
   });
 });

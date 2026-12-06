@@ -1,6 +1,6 @@
 import { dashboardActivityQuery } from "./dashboard-query.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
-import { buildSummaryPdf } from "./auction-attachment-pdf.mjs";
+import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
 var __freeze = Object.freeze;
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -398,6 +398,24 @@ async function editInvitations(db, auctionId, user, body, timestamp) {
   return reply({ ok: true });
 }
 __name(editInvitations, "editInvitations");
+async function bidItemSpecifications(db, bids, events, rfqItems) {
+  const linesByBid = rankedBidLines(events, bids);
+  const codes = new Set();
+  for (const bid of bids) {
+    // Legacy total-only bids display the RFQ lines with no unit prices.
+    const lines = linesByBid.get(bid.bid_id) ?? rfqItems;
+    for (const item of lines) if (item?.code) codes.add(item.code);
+  }
+  if (!codes.size) return [];
+  const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
+    CASE WHEN json_type(record,'$.specification')='text' THEN json_extract(record,'$.specification') END AS spec
+    FROM portal_catalog
+    WHERE kind='barang' AND json_extract(record,'$.itemCode') IN (SELECT value FROM json_each(?))
+    GROUP BY json_extract(record,'$.itemCode') HAVING COUNT(*)=1`)
+    .bind(JSON.stringify([...codes])).all();
+  return catalog.results;
+}
+
 async function roomDetails(db, auction, user, staff) {
   const visible = staff ? [auction.id] : [auction.id, user.id];
   const bids = db.prepare(`WITH vendor_bids AS (
@@ -419,11 +437,12 @@ async function roomDetails(db, auction, user, staff) {
   if (!staff && !result[1].results.length) return null;
   const marker = "\n%%RA-DATA%%";
   const at = auction.specification?.indexOf(marker) ?? -1;
+  let rfqItems = [];
   if (at >= 0) {
     let data;
     try { data = JSON.parse(auction.specification.slice(at + marker.length)); } catch {}
-    const missing = auction.status !== "live" && Array.isArray(data?.items)
-      ? data.items.filter(item => item?.code && item.spec == null) : [];
+    if (Array.isArray(data?.items)) rfqItems = data.items;
+    const missing = auction.status === "live" ? [] : rfqItems.filter(item => item?.code && item.spec == null);
     if (missing.length) {
       const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
         json_extract(record,'$.specification') AS spec FROM portal_catalog
@@ -439,6 +458,7 @@ async function roomDetails(db, auction, user, staff) {
   return {
     auction,
     bids: result[0].results,
+    bidItemSpecifications: await bidItemSpecifications(db, result[0].results, result[2].results, rfqItems),
     assignments: result[1].results,
     assignment: staff ? null : result[1].results[0],
     events: result[2].results,
@@ -682,16 +702,7 @@ async function auctionApi(request, env, user) {
       return invalid("Kop surat SEI belum tersedia. Silakan coba lagi.", 503);
     }
     const letterhead = new Uint8Array(await logo.arrayBuffer());
-    const loadItemSpecifications = async codes => {
-      const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
-        CASE WHEN json_type(record,'$.specification')='text' THEN json_extract(record,'$.specification') END AS spec
-        FROM portal_catalog
-        WHERE kind='barang' AND json_extract(record,'$.itemCode') IN (SELECT value FROM json_each(?))
-        GROUP BY json_extract(record,'$.itemCode') HAVING COUNT(*)=1`)
-        .bind(JSON.stringify(codes)).all();
-      return new Map(catalog.results.map(row => [row.code, row.spec]));
-    };
-    const bytes = await buildSummaryPdf({detail, userName: user.name, generatedAt, letterhead, loadItemSpecifications});
+    const bytes = await buildSummaryPdf({detail, userName: user.name, generatedAt, letterhead});
     const filename = "Ringkasan " + auction.reference + ".pdf";
     return new Response(bytes, {headers: {
       "content-type": "application/pdf",
