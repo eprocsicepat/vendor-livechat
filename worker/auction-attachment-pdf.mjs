@@ -124,7 +124,7 @@ const HEAD_BG = rgb(0xee / 255, 0xf1 / 255, 0xf4 / 255);
 const ZEBRA = rgb(0xf5 / 255, 0xf6 / 255, 0xf8 / 255);
 const WHITE = rgb(1, 1, 1);
 
-export async function buildSummaryPdf({detail, report = null, userName, generatedAt, letterhead = null}) {
+export async function buildSummaryPdf({detail, report = null, userName, generatedAt, letterhead = null, loadItemSpecifications}) {
   const {auction, bids = [], assignments = [], events = [], audit = []} = detail;
   const final = Boolean(report);
   const results = final ? report.results : bids;
@@ -519,15 +519,20 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   // 2. Detail penawaran per barang.
   sectionTitle(2, "Detail penawaran per barang");
   paragraph("Rincian penawaran seluruh vendor, diurutkan dari harga terbaik.", {size: 8, color: MID, gap: 4 * MM});
-  for (const result of results) {
-    const event = events.find(e => e.id === result.bid_id && e.type === "bid");
+  const rankedBidIds = new Set(results.map(result => result.bid_id));
+  const linesByBid = new Map();
+  const itemCodes = new Set();
+  for (const event of events) {
+    if (event.type !== "bid" || !rankedBidIds.has(event.id)) continue;
     let items;
-    if (event?.detail) {
-      try {
-        const data = JSON.parse(event.detail);
-        if (Array.isArray(data.items) && data.items.length) items = data.items;
-      } catch { /* Older bids may not contain item details. */ }
-    }
+    try { items = JSON.parse(event.detail)?.items; } catch { continue; }
+    if (!Array.isArray(items) || !items.length) continue;
+    linesByBid.set(event.id, items);
+    for (const item of items) if (item.code) itemCodes.add(item.code);
+  }
+  const masterSpecs = itemCodes.size && loadItemSpecifications ? await loadItemSpecifications([...itemCodes]) : new Map();
+  for (const result of results) {
+    const items = linesByBid.get(result.bid_id);
     paragraph((result.rank ?? "-") + ". " + result.vendor_name, {f: bold, size: 10, gap: 2 * MM});
     paragraph("Subtotal (Excl. PPN): " + money(result.amount, auction.currency) + "  ·  PPN 11%: " + money(ppnOf(result.amount), auction.currency) + "  ·  Incl. PPN: " + money(result.amount + ppnOf(result.amount), auction.currency), {f: bold, size: 9, gap: 3 * MM});
     if (items) {
@@ -538,7 +543,8 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
           {label: "Harga satuan", align: "right", w: 32}, {label: "Jumlah", align: "right", w: 32},
         ],
         rows: items.map((item, index) => [
-          (index + 1) + ". " + item.name + " (" + item.code + ")" + (item.spec ? "\n" + item.spec : ""),
+          (index + 1) + ". " + item.name + " (" + item.code + ")\n" +
+            (masterSpecs.get(item.code)?.trim() || "Spesifikasi belum tersedia di master Barang."),
           item.qty + " " + item.uom, money(item.unitPrice, auction.currency), money(item.qty * item.unitPrice, auction.currency),
         ]),
       });

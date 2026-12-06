@@ -682,7 +682,16 @@ async function auctionApi(request, env, user) {
       return invalid("Kop surat SEI belum tersedia. Silakan coba lagi.", 503);
     }
     const letterhead = new Uint8Array(await logo.arrayBuffer());
-    const bytes = await buildSummaryPdf({detail, userName: user.name, generatedAt, letterhead});
+    const loadItemSpecifications = async codes => {
+      const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
+        CASE WHEN json_type(record,'$.specification')='text' THEN json_extract(record,'$.specification') END AS spec
+        FROM portal_catalog
+        WHERE kind='barang' AND json_extract(record,'$.itemCode') IN (SELECT value FROM json_each(?))
+        GROUP BY json_extract(record,'$.itemCode') HAVING COUNT(*)=1`)
+        .bind(JSON.stringify(codes)).all();
+      return new Map(catalog.results.map(row => [row.code, row.spec]));
+    };
+    const bytes = await buildSummaryPdf({detail, userName: user.name, generatedAt, letterhead, loadItemSpecifications});
     const filename = "Ringkasan " + auction.reference + ".pdf";
     return new Response(bytes, {headers: {
       "content-type": "application/pdf",

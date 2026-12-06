@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
+import {inflateSync} from 'node:zlib';
 
 // Only the unused Durable Object base class is platform-specific in these HTTP tests.
 const hooks = registerHooks({resolve(name, context, next) {
@@ -100,7 +101,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   await submit(oldSpec,100,409);
   const firstBid = await submit(currentSpec,100,201,'test-bid-one');
   const beforeEdit = await selected();
-  const secondSpec = 'APAR 3Kg, bracket included';
+  const secondSpec = 'https://shopee.co.id/product/207';
   await update(secondSpec);
   const refreshed = await selected(beforeEdit.revision);
   assert.deepEqual(lines(refreshed), [{...item,spec:secondSpec}, missingItem]);
@@ -145,4 +146,38 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   await edit('oversize',expanded.replace('Original RFQ notes','Updated RFQ notes'),200);
   const revised = sql.prepare("SELECT specification FROM auction_revisions WHERE auction_id='oversize' AND version=2").get();
   assert.equal(JSON.parse(revised.specification.split(marker)[1]).items[0].spec, longText);
+
+  await t.test('print and email PDFs use current master descriptions and the original bid quantities and prices', async () => {
+    const currentDescription = 'APAR Mobil Powder 3Kg with bracket';
+    await update(currentDescription);
+    const bidEvent = () => sql.prepare('SELECT detail FROM auction_events WHERE id=?').get(legacyBid.id).detail;
+    const stored = bidEvent();
+    assert.equal(JSON.parse(stored).items[0].spec, secondSpec);
+    const letterhead = readFileSync(new URL('../assets/kop-surat-sei.png', import.meta.url));
+    env.ASSETS = {fetch: () => new Response(letterhead, {headers: {'content-type':'image/png'}})};
+    for (const [query, disposition] of [['?inline=1', 'inline'], ['', 'attachment']]) {
+      const response = await worker.fetch(new Request('https://portal.test/api/auctions/a/summary-pdf'+query, {
+        headers: {cookie:'vdp_session=staff'},
+      }), env);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'application/pdf');
+      assert.equal(response.headers.get('content-disposition').split(';')[0], disposition);
+      const pdf = Buffer.from(await response.arrayBuffer()).toString('latin1');
+      const streams = Array.from(pdf.matchAll(/\bstream\r?\n([\s\S]*?)\r?\nendstream/g),
+        match => inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1')).join('\n');
+      const text = Array.from(streams.matchAll(/<([\da-f]+)> Tj/gi),
+        match => Buffer.from(match[1], 'hex').toString('latin1')).join('\n').replaceAll('\u00a0',' ');
+      const details = text.match(/Detail penawaran per barang([\s\S]*?)Riwayat Submit Penawaran/);
+      assert.ok(details, 'the printed details appear between sections 2 and 3');
+      assert.match(details[1], /APAR \(B00000207\)[\s\S]*8 PC\s+Rp\s*90\s+Rp\s*720/);
+      assert.match(details[1], /Other \(missing\)[\s\S]*1 PC\s+Rp\s*10\s+Rp\s*10/);
+      assert.match(details[1], /Subtotal \(Excl\. PPN\): Rp\s*730/);
+      assert.ok(details[1].includes(currentDescription));
+      assert.doesNotMatch(details[1], /shopee\.co\.id|RFQ description only/);
+      const linkTargets = Array.from(streams.matchAll(/\/URI\s+<([\da-f]+)>/gi),
+        match => Buffer.from(match[1], 'hex').toString('utf8'));
+      assert.ok(!linkTargets.includes(secondSpec));
+    }
+    assert.equal(bidEvent(), stored);
+  });
 });
