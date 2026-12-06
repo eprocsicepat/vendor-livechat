@@ -1,5 +1,6 @@
 import AuctionInvitations from './AuctionInvitations';
 import { formatAuctionMoney, parseBidPrice } from '../auctionMoney';
+import { formatAuctionCountdown } from '../auctionTime';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
@@ -89,14 +90,6 @@ async function downloadBidPdf(url: string, filename: string) {
   link.download = filename;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-}
-
-function formatTime(sec: number): string {
-  if (sec <= 0) return '00:00:00';
-  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
-  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
-  const s = String(sec % 60).padStart(2, '0');
-  return `${h}:${m}:${s}`;
 }
 
 const SUMMARY_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -1515,7 +1508,7 @@ export default function ReverseAuctionPage({
                       </span>
                       {a.status === 'Live' && (
                         <span className="tabular-nums font-mono font-bold text-[#d01f3c]">
-                          {formatTime(getRemainingSeconds(a))}
+                          {formatAuctionCountdown(getRemainingSeconds(a))}
                         </span>
                       )}
                     </span>
@@ -2095,7 +2088,7 @@ export default function ReverseAuctionPage({
                         Sisa Waktu
                       </span>
                       <span className="tabular-nums font-mono text-base sm:text-lg font-bold text-[#d01f3c]">
-                        {formatTime(getRemainingSeconds(selectedAuction))}
+                        {formatAuctionCountdown(getRemainingSeconds(selectedAuction))}
                       </span>
                     </div>
 

@@ -1,4 +1,5 @@
-import {useEffect, useState} from 'react';
+import {memo, useEffect, useMemo, useState} from 'react';
+import {formatAuctionCountdown} from '../auctionTime';
 import HubungiProcurementWidget from './HubungiProcurementWidget';
 
 type PublicTopic = {
@@ -23,23 +24,25 @@ type PublicAuction = {
 
 const badgeStyle = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#fdf2f4] border border-[#f5c2c9] text-[#a91d32] text-xs font-semibold whitespace-nowrap tabular-nums';
 const cardBadgeStyle = 'inline-flex min-w-0 items-center gap-1 px-2.5 py-0.5 rounded-full border border-[#e06d7d] text-[#a91d32] text-[11px] font-semibold';
-const auctionStatusLabels: Record<string, string> = {draft:'Draf', live:'Live', paused:'Dijeda', closed:'Ditutup', cancelled:'Dibatalkan'};
 const formatDeadline = (ms: number) => new Date(ms).toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + ' WIB';
 
-function AuctionCard({auction, signedIn}: {auction: PublicAuction; signedIn: boolean}) {
+function AuctionCard({auction, signedIn, now}: {auction: PublicAuction; signedIn: boolean; now: number}) {
+  const deadlineLabel = useMemo(() => formatDeadline(auction.deadline), [auction.deadline]);
   return (
     <article className="min-w-0 bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-slate-300 transition-colors">
       <div>
         <div className="flex items-center justify-between gap-2 mb-3">
           <span className={cardBadgeStyle}><span className="truncate">{auction.reference}</span></span>
-          <span className={cardBadgeStyle + ' shrink-0'}>{auctionStatusLabels[auction.status] ?? auction.status}</span>
+          <span role="timer" aria-label="Sisa waktu penawaran" title="Sisa waktu penawaran" className={cardBadgeStyle + ' shrink-0 font-mono tabular-nums'}>
+            {formatAuctionCountdown(Math.ceil((auction.deadline - now) / 1000))}
+          </span>
         </div>
         <h2 className="text-base font-bold text-slate-900 m-0 mb-3 leading-snug wrap-anywhere">{auction.title}</h2>
         <div className="flex items-start gap-2 text-xs text-slate-600 pt-3 mb-4 border-t border-slate-100">
           <i className="bi bi-calendar3 text-slate-400 mt-0.5 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             <span className="block text-[11px] text-slate-500">Batas waktu</span>
-            <span className="font-semibold text-slate-800 wrap-anywhere">{formatDeadline(auction.deadline)}</span>
+            <span className="font-semibold text-slate-800 wrap-anywhere">{deadlineLabel}</span>
           </div>
         </div>
       </div>
@@ -52,7 +55,7 @@ function AuctionCard({auction, signedIn}: {auction: PublicAuction; signedIn: boo
   );
 }
 
-function TopicCard({topic, signedIn}: {topic: PublicTopic; signedIn: boolean}) {
+const TopicCard = memo(function TopicCard({topic, signedIn}: {topic: PublicTopic; signedIn: boolean}) {
   const open = topic.status === 'open';
   return (
     <article className="min-w-0 bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-slate-300 transition-colors">
@@ -86,36 +89,69 @@ function TopicCard({topic, signedIn}: {topic: PublicTopic; signedIn: boolean}) {
       </a>
     </article>
   );
-}
+});
 
 export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
   const [topics, setTopics] = useState<PublicTopic[] | null>(null);
   const [auctions, setAuctions] = useState<PublicAuction[] | null>(null);
+  const [now, setNow] = useState(Date.now);
   const [failed, setFailed] = useState(false);
   const [auctionFailed, setAuctionFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    async function load() {
-      setFailed(false);
-      setAuctionFailed(false);
-      const [topicResult, auctionResult] = await Promise.allSettled([
-        fetch('/api/public/topics', {signal:controller.signal, cache:'no-store', credentials:'same-origin'}),
-        fetch('/api/public/auctions', {signal:controller.signal, cache:'no-store', credentials:'same-origin'}),
-      ]);
-      if (controller.signal.aborted) return;
-      if (topicResult.status === 'fulfilled' && topicResult.value.ok) {
-        const data: {topics: PublicTopic[]} = await topicResult.value.json();
+    async function loadTopics() {
+      try {
+        const response = await fetch('/api/public/topics', {signal:controller.signal, cache:'no-store', credentials:'same-origin'});
+        if (!response.ok) throw new Error('Daftar topik gagal dimuat');
+        const data: {topics: PublicTopic[]} = await response.json();
         if (!controller.signal.aborted) setTopics(data.topics);
-      } else if (!controller.signal.aborted) setFailed(true);
-      if (auctionResult.status === 'fulfilled' && auctionResult.value.ok) {
-        const data: {auctions: PublicAuction[]} = await auctionResult.value.json();
-        if (!controller.signal.aborted) setAuctions(data.auctions);
-      } else if (!controller.signal.aborted) setAuctionFailed(true);
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
     }
-    void load();
-    return () => controller.abort();
+    let timer: number | undefined;
+    let clockOffset = 0;
+    let nextDeadline: number | undefined;
+    function tick() {
+      if (nextDeadline === undefined || document.hidden) return;
+      const current = Date.now() + clockOffset;
+      setNow(current);
+      if (current >= nextDeadline) {
+        nextDeadline = undefined;
+        window.clearInterval(timer);
+        setAuctions(rows => rows?.filter(row => row.deadline > current) ?? null);
+        void loadAuctions();
+      }
+    }
+    async function loadAuctions() {
+      try {
+        const response = await fetch('/api/public/auctions', {signal:controller.signal, cache:'no-store', credentials:'same-origin'});
+        if (!response.ok) throw new Error('Daftar pengadaan gagal dimuat');
+        const data: {auctions: PublicAuction[]; serverTime?: number} = await response.json();
+        if (controller.signal.aborted) return;
+        const received = Date.now();
+        const serverTime = data.serverTime ?? received;
+        clockOffset = serverTime - received;
+        setNow(serverTime);
+        setAuctions(data.auctions);
+        nextDeadline = data.auctions[0]?.deadline;
+        if (nextDeadline !== undefined) timer = window.setInterval(tick, 1000);
+      } catch {
+        if (!controller.signal.aborted) setAuctionFailed(true);
+      }
+    }
+    setFailed(false);
+    setAuctionFailed(false);
+    void loadTopics();
+    void loadAuctions();
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [attempt,signedIn]);
 
   return (
@@ -156,7 +192,7 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
             ) : auctions === null ? <p role="status" className="p-4 text-center text-slate-600">Memuat pengadaan…</p>
               : auctions.length === 0 ? <p className="p-4 text-center text-slate-600">{signedIn ? 'Belum ada pengadaan yang dapat Anda akses.' : 'Masuk untuk melihat undangan Pengadaan Anda.'}</p>
               : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
-                  {auctions.map(auction => <AuctionCard key={auction.id} auction={auction} signedIn={signedIn} />)}
+                  {auctions.map(auction => <AuctionCard key={auction.id} auction={auction} signedIn={signedIn} now={now} />)}
                 </div>}
           </div>
         </section>

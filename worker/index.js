@@ -4472,9 +4472,9 @@ async function routeApi(request, env, executionContext) {
     const timestamp = Date.now();
     await env.DB.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const { results } = await env.DB.prepare(
-      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? ORDER BY a.created_at DESC,a.id LIMIT 100"
+      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? ORDER BY a.deadline ASC,a.id LIMIT 100"
     ).bind(timestamp).all();
-    return json({ auctions: results }, 200, { "cache-control": "no-store" });
+    return json({ auctions: results, serverTime: timestamp }, 200, { "cache-control": "no-store" });
   }
   if (path === "/api/public/topics" && method === "GET") {
     const { results } = await env.DB.prepare(
