@@ -1,6 +1,6 @@
 import {getAuctionBadge} from '../auctionBadge';
 import {availableLinks,portalLinks} from '../portalLinks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   PageRoute,
   ProcurementMember,
@@ -116,6 +116,25 @@ export default function AppSidebar({
     syncRail();
     return () => window.removeEventListener('resize', syncRail);
   }, []);
+
+  // Auto-minimize the desktop sidebar after 5s without interaction.
+  const autoMinTimer = useRef<number | null>(null);
+  const clearAutoMin = () => {
+    if (autoMinTimer.current !== null) {
+      window.clearTimeout(autoMinTimer.current);
+      autoMinTimer.current = null;
+    }
+  };
+  const scheduleAutoMin = () => {
+    clearAutoMin();
+    if (isMobileRail || sidebarMini || settingsOpen || mobileOpen) return;
+    autoMinTimer.current = window.setTimeout(() => setSidebarMini(true), 5000);
+  };
+  useEffect(() => {
+    scheduleAutoMin();
+    return clearAutoMin;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sidebarMini, isMobileRail, settingsOpen, mobileOpen]);
 
   useEffect(() => {
     if (!settingsOpen && !mobileOpen) return;
@@ -305,6 +324,10 @@ export default function AppSidebar({
       )}
 
       <aside
+        onPointerMove={scheduleAutoMin}
+        onPointerDown={scheduleAutoMin}
+        onKeyDown={scheduleAutoMin}
+        onFocusCapture={scheduleAutoMin}
         className={`fixed top-0 bottom-0 left-0 bg-[#343a40] text-[#c2c7d0] flex flex-col z-40 transition-all duration-200 ease-in-out no-print ${
           isMobileRail
             ? `w-[260px] ${
