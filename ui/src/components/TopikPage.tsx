@@ -361,7 +361,7 @@ export default function TopikPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setInfoOpen(true)}
+                  onClick={() => setInfoOpen((prev) => !prev)}
                   aria-label="Buka info topik"
                   className="min-w-0 flex-1 cursor-pointer bg-transparent border-0 p-0 text-left"
                 >

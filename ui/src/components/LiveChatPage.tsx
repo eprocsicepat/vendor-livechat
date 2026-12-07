@@ -757,7 +757,7 @@ export default function LiveChatPage({
 
                     <button
                       type="button"
-                      onClick={() => setInfoOpen(true)}
+                      onClick={() => setInfoOpen((prev) => !prev)}
                       aria-label="Buka info kontak"
                       className={`relative shrink-0 w-[40px] h-[40px] rounded-full border-0 p-0 flex items-center justify-center font-semibold text-[0.9rem] cursor-pointer ${
                         activeTarget.isDeskChannel
@@ -784,7 +784,7 @@ export default function LiveChatPage({
 
                     <button
                       type="button"
-                      onClick={() => setInfoOpen(true)}
+                      onClick={() => setInfoOpen((prev) => !prev)}
                       className="flex-1 min-w-0 cursor-pointer bg-transparent border-0 p-0 text-left"
                     >
                       <span className="block font-semibold text-[#212529] truncate">
