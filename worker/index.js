@@ -547,7 +547,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
       const it = expected ? { ...expected, unitPrice: line.unitPrice } : line;
       const qty = Number(it?.qty), unitPrice = Number(it?.unitPrice);
       const name = String(it?.name ?? "").slice(0, 200);
-      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1e6 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || unitPrice > 1e12 || !name) return invalid("Rincian barang tidak valid.");
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 100_000_000 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || unitPrice > 1e12 || !name) return invalid("Rincian barang tidak valid.");
       const spec = expected ? String(expected.spec ?? "") : String(it?.spec ?? "").slice(0, 4000);
       itemsTotal += qty * unitPrice;
       bidItems.push({ code: String(it?.code ?? "").slice(0, 40), name, uom: String(it?.uom ?? "").slice(0, 20), qty, unitPrice, spec });
