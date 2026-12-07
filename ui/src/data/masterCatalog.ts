@@ -9,7 +9,7 @@ export const MATERIAL_GROUP_OPTIONS: string[] = [
   'Safety Equipment',
 ];
 
-export const UOM_OPTIONS: string[] = ['BOX', 'PC', 'UNIT', 'PACK', 'ROLL', 'SET'];
+export const UOM_OPTIONS: string[] = ['BOX', 'PC', 'UNIT', 'PACK', 'ROLL', 'SET', 'KG'];
 
 export const INITIAL_MASTER_ITEMS: MasterItem[] = [
   {
