@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {readFileSync, readdirSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
+import {unstable_splitSqlQuery} from 'wrangler';
+
+const root = path.resolve(import.meta.dirname, '..');
+const baselineRef = process.env.RFQ_BASELINE_REF;
+const count = 22;
+const idlePolls = 6;
+
+// Lives only in the test runtime. Report genuine D1 metadata even for first(),
+// whose public return value omits the accounting fields.
+function observe(db, counters) {
+  const statement = (native, sql) => ({
+    native,
+    bind: (...args) => statement(native.bind(...args), sql),
+    async all() {
+      if (sql.includes('JOIN auction_list_totals totals')) counters.listReads++;
+      return record(await native.all());
+    },
+    async first(column) {
+      const row = (await this.all()).results[0];
+      return row ? (column === undefined ? row : row[column]) : null;
+    },
+    async run() { return record(await native.run()); },
+  });
+  function record(result) {
+    counters.read += result.meta.rows_read;
+    counters.written += result.meta.rows_written;
+    return result;
+  }
+  return {
+    prepare: sql => statement(db.prepare(sql), sql),
+    batch: async stmts => (await db.batch(stmts.map(s => s.native))).map(record),
+  };
+}
+
+function read(file, ref) {
+  return ref
+    ? execFileSync('git', ['show', ref + ':' + file], {cwd:root, encoding:'utf8', maxBuffer:4_000_000})
+    : readFileSync(path.join(root, file), 'utf8');
+}
+
+function runtimeOptions(ref) {
+  const wrapper = `
+    import app from './index.js';
+    export { ChatRoom } from './index.js';
+    ${observe}
+    export default { async fetch(req, env, ctx) {
+      const counters = {read:0, written:0, listReads:0};
+      const result = await app.fetch(req, {...env, DB:observe(env.DB, counters)}, ctx);
+      const response = new Response(result.body, result);
+      response.headers.set('x-local-d1-usage', JSON.stringify(counters));
+      return response;
+    }}`;
+  const module = (name, contents) => ({type:'ESModule', path:path.join(root,'worker',name), contents});
+  const files = readdirSync(path.join(root,'worker')).filter(file => file.endsWith('.mjs'));
+  return {cf:false, host:'127.0.0.1', port:0, modulesRoot:root, compatibilityDate:'2026-11-12',
+    modules:[module('test-wrapper.mjs',wrapper), module('index.js',read('worker/index.js',ref)),
+      ...files.map(file => module(file,read('worker/'+file)))],
+    d1Databases:{DB:'rfq-in-memory'}, durableObjects:{CHAT_ROOMS:{className:'ChatRoom',useSQLite:true}},
+    outboundService:() => new Response(null,{status:503})};
+}
+
+async function setup(db, ref) {
+  const schema = unstable_splitSqlQuery(read('docs/production-schema.sql', ref));
+  await db.batch(schema.map(q => db.prepare(q)));
+  const statements = [];
+  const add = (sql, ...args) => statements.push(db.prepare(sql).bind(...args));
+  for (const role of ['procurement','vendor']) {
+    add('INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES(?,?,?,?,?,?,1)',
+      role,role,role,'fixture','fixture',role);
+    add('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,1,253402300799000)',
+      createHash('sha256').update('local-'+role).digest('base64'),role);
+  }
+  for (let n=1; n<=count; n++) {
+    add('INSERT INTO auction_rfqs VALUES(?,?,?,?,?,?)','rq'+n,'RFQ'+n,'Fixture '+n,'Fixture','procurement',n);
+    add(`INSERT INTO auctions(id,rfq_id,currency,status,deadline,created_by,created_at)
+      VALUES(?,?,'IDR','live',253402300799000,'procurement',?)`, 'a'+n,'rq'+n,n);
+    add("INSERT INTO auction_assignments VALUES(?,'vendor',1)",'a'+n);
+  }
+  await db.batch(statements);
+}
+
+async function exercise(ref, t) {
+  const runtime = new Miniflare(convertV4MiniflareOptions(runtimeOptions(ref)));
+  try {
+    await setup(await runtime.getD1Database('DB'), ref);
+    const worker = await runtime.getWorker();
+    const req = async (role, route, body) => {
+      const response = await worker.fetch('http://localhost/api/auctions'+route,{
+        method: body ? 'POST':'GET',
+        headers:{cookie:'vdp_session=local-'+role,origin:'http://localhost','content-type':'application/json'},
+        body:body ? JSON.stringify(body) : undefined,
+      });
+      const data = await response.json();
+      assert.ok(response.ok,JSON.stringify(data));
+      return {data,usage:JSON.parse(response.headers.get('x-local-d1-usage'))};
+    };
+    const views = {procurement:{},vendor:{}};
+    async function poll(role) {
+      const view = views[role];
+      const params = new URLSearchParams({selected:'a1',badge:'1'});
+      if (view.token) params.set('listRevision',view.token);
+      if (view.detail) params.set('revision',view.detail);
+      const {data,usage} = await req(role,'?'+params);
+      if (data.auctions !== null) view.rows = data.auctions;
+      view.token = data.listRevision;
+      view.detail = data.selectedDetail?.revision;
+      return {data,usage};
+    }
+    const metrics = {};
+    for (const role of Object.keys(views)) {
+      const initial = await poll(role);
+      assert.equal(initial.data.auctions.length,count);
+      if (!ref) assert.ok(initial.data.listRevision);
+      if (initial.data.badge.cursor) await req(role,'/badge',{cursor:initial.data.badge.cursor});
+      metrics[role] = {read:0,written:0,listReads:0};
+      for (let n=0;n<idlePolls;n++) {
+        const {data,usage} = await poll(role);
+        assert.equal(data.selectedDetail.unchanged,true);
+        assert.equal(Boolean(data.badge.unread),false);
+        if (!ref) {
+          assert.equal(data.auctions,null);
+          assert.equal(data.listUnchanged,true);
+        }
+        for (const key of Object.keys(usage)) metrics[role][key] += usage[key];
+      }
+      assert.equal(metrics[role].written,0);
+      assert.equal(metrics[role].listReads,ref ? idlePolls : 0);
+    }
+    metrics.bid = (await req('vendor','/a1/bid',{amount:100,rfqVersion:1})).usage;
+    for (const role of Object.keys(views)) {
+      const {data} = await poll(role);
+      const row = data.auctions.find(r => r.id==='a1');
+      assert.equal(role==='vendor' ? row.list_bid_count : row.bid_count,1);
+      assert.equal(data.selectedDetail.bids.length,1);
+      if (role==='procurement') assert.equal(data.badge.unread,1);
+    }
+    metrics.revoke = (await req('procurement','/a1/vendors',{add:[],remove:['vendor']})).usage;
+    const removed = (await poll('vendor')).data;
+    assert.equal(removed.auctions.length,count-1);
+    assert.equal(removed.auctions.some(row => row.id==='a1'),false);
+    assert.equal(removed.selectedDetail,null);
+    const remaining = (await poll('procurement')).data;
+    assert.equal(remaining.auctions.find(row => row.id==='a1').vendor_count,0);
+    if (!ref) {
+      const db = await runtime.getD1Database('DB');
+      const denied = await worker.fetch('http://localhost/api/auctions/a1', {
+        headers:{cookie:'vdp_session=local-vendor'},
+      });
+      assert.equal(denied.status,404);
+      await db.prepare("UPDATE auction_rfqs SET title='Private edit' WHERE id='rq1'").run();
+      const unrelated = await poll('vendor');
+      assert.equal(unrelated.data.listUnchanged,true);
+      assert.equal(unrelated.usage.listReads,0);
+      assert.equal(unrelated.data.selectedDetail,null);
+      await req('procurement','/a1/vendors',{add:['vendor'],remove:[]});
+      const invited = (await poll('vendor')).data;
+      assert.equal(invited.auctions.find(row => row.id==='a1').title,'Private edit');
+      assert.equal(invited.selectedDetail.bids.length,1);
+      assert.equal(invited.badge.unread,1);
+      const otherUser = await req('vendor','?listRevision='+encodeURIComponent(views.procurement.token));
+      assert.equal(otherUser.data.auctions.length,count);
+      assert.ok(otherUser.data.auctions.every(row => !('room_revision' in row)));
+      await db.prepare("UPDATE auctions SET deadline=1 WHERE id='a2'").run();
+      const expired = (await poll('vendor')).data;
+      assert.equal(expired.auctions.find(row => row.id==='a2').status,'closed');
+      await db.prepare("INSERT INTO auction_deletions VALUES ('a3','procurement',1)").run();
+      assert.equal((await poll('vendor')).data.auctions.some(row => row.id==='a3'),false);
+      assert.equal((await poll('vendor')).data.listUnchanged,true);
+    }
+    t.diagnostic(JSON.stringify({version:ref || 'current',rfqs:count,idlePolls,metrics}));
+    return metrics;
+  } finally {
+    await runtime.dispose();
+  }
+}
+
+test('idle RFQ polling skips the full list, next poll reflects bids and invitation removal', async t => {
+  // Use RFQ_BASELINE_REF to compare the same fixtures against an earlier production commit.
+  const before = baselineRef ? await exercise(baselineRef,t) : null;
+  const after = await exercise(null,t);
+  if (before) {
+    for (const role of ['procurement','vendor']) assert.ok(after[role].read < before[role].read);
+  }
+});
+
+test('two active browser tabs update on the next scheduled RFQ poll', {
+  skip: process.env.RFQ_BROWSER_TEST !== '1',
+}, async t => {
+  const require = createRequire(import.meta.url);
+  const paths = [...require.resolve.paths('playwright'),path.join(path.dirname(process.execPath),'../node_modules')];
+  const {chromium} = require(require.resolve('playwright',{paths}));
+  const runtime = new Miniflare(convertV4MiniflareOptions(runtimeOptions()));
+  t.after(() => runtime.dispose());
+  await setup(await runtime.getD1Database('DB'));
+  const origin = (await runtime.ready).origin;
+  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  t.after(() => browser.close());
+  const assets = path.join(root,'assets');
+  const errors = [];
+  async function open(role) {
+    const context = await browser.newContext({serviceWorkers:'block'});
+    await context.addCookies([{name:'vdp_session',value:'local-'+role,url:origin}]);
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith('/api/')) return route.continue();
+      const file = path.join(assets,url.pathname === '/' ? 'index.html' : url.pathname);
+      return route.fulfill({path:file}).catch(() => route.abort());
+    });
+    await page.goto(origin+'/?selected=a1#/reverse-auction');
+    const row = page.getByRole('button').filter({has:page.getByText('RFQ1',{exact:true})});
+    await row.waitFor({timeout:10000}).catch(async error => {
+      t.diagnostic(JSON.stringify({role,errors,screen:(await page.locator('body').innerText()).slice(0,250)}));
+      throw error;
+    });
+    await row.click();
+    return {page,row,context};
+  }
+  const [staff,vendor] = await Promise.all(['procurement','vendor'].map(open));
+  const nextPoll = view => view.page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/auctions' && url.searchParams.get('selected') === 'a1'
+      && url.searchParams.has('listRevision') && url.searchParams.has('revision');
+  },{timeout:13000}).then(response => response.json());
+  const views = [staff,vendor];
+  for (const result of await Promise.all(views.map(nextPoll))) assert.equal(result.listUnchanged,true);
+  async function change(actor,action,data) {
+    const responses = Promise.all(views.map(nextPoll));
+    const start = Date.now();
+    const result = await actor.context.request.post(origin+'/api/auctions/a1/'+action,{data,headers:{origin}});
+    assert.ok(result.ok(),await result.text());
+    const updated = await responses;
+    t.diagnostic(action+' reached both tabs in '+(Date.now()-start)+' ms');
+    return updated;
+  }
+  const bids = await change(vendor,'bid',{amount:100,rfqVersion:1});
+  assert.equal(bids[0].selectedDetail.bids.length,1);
+  for (const view of views) await view.row.getByText('1 Penawaran · 1 Vendor').waitFor({timeout:3000});
+  const removed = await change(staff,'vendors',{add:[],remove:['vendor']});
+  assert.equal(removed[1].selectedDetail,null);
+  await vendor.row.waitFor({state:'detached',timeout:3000});
+  await staff.row.getByText('1 Penawaran · 0 Vendor').waitFor({timeout:3000});
+  assert.deepEqual(errors,[]);
+});

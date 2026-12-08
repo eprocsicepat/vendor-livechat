@@ -261,6 +261,7 @@ export default function ReverseAuctionReal({
   }, [isVendor]);
 
   const initialUuidRef = useRef<string | null>(new URLSearchParams(location.search).get('selected'));
+  const listRevisionRef = useRef<string | null>(null);
   const revisionRef = useRef<string | null>(null);
   const selectedUuidRef = useRef<string | null>(null);
   const errorTimerRef = useRef<number | undefined>(undefined);
@@ -284,19 +285,21 @@ export default function ReverseAuctionReal({
     const current = () => !request.signal.aborted && selectedUuidRef.current === uuid;
     try {
       const params = new URLSearchParams({badge:'1'});
+      if (listRevisionRef.current) params.set('listRevision', listRevisionRef.current);
       if (uuid) {
         params.set('selected', uuid);
         if (revisionRef.current) params.set('revision', revisionRef.current);
       }
       const query = params.toString();
-      const data = await apiJson<{ auctions: AuctionRow[]; badge?: {cursor:number;unread:number}; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
+      const data = await apiJson<{ auctions: AuctionRow[] | null; listRevision?: string; badge?: {cursor:number;unread:number}; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
         '/api/auctions' + (query ? '?' + query : ''), undefined, request.signal
       );
       if (!current()) return;
-      setRows(data.auctions);
+      if (data.auctions) setRows(data.auctions);
+      listRevisionRef.current = data.listRevision ?? null;
       if (!document.hidden && data.badge) window.dispatchEvent(new CustomEvent('auction-list-visible', { detail: data.badge }));
       setServerTime(data.serverTime);
-      if (initialUuidRef.current) {
+      if (initialUuidRef.current && data.auctions) {
         const match = data.auctions.find((a) => a.id === initialUuidRef.current);
         if (match) {
           setInitialRef(match.reference);
@@ -531,6 +534,8 @@ export default function ReverseAuctionReal({
   };
 
   const handleUpdateAuctions = useCallback((updater: (prev: ReverseAuction[]) => ReverseAuction[]) => {
+    // Reconcile local edits with the server even if a mutation fails.
+    listRevisionRef.current = null;
     setRows((prev) => {
       const mapped = prev.map((row) => ({
         id: row.reference,

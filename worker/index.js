@@ -410,7 +410,7 @@ async function bidItemSpecifications(db, bids, events, rfqItems) {
   if (!codes.size) return [];
   const catalog = await db.prepare(`SELECT json_extract(record,'$.itemCode') AS code,
     CASE WHEN json_type(record,'$.specification')='text' THEN json_extract(record,'$.specification') END AS spec
-    FROM portal_catalog
+    FROM portal_catalog INDEXED BY idx_barang_rfq_item_code
     WHERE kind='barang' AND json_extract(record,'$.itemCode') IN (SELECT value FROM json_each(?))
     GROUP BY json_extract(record,'$.itemCode') HAVING COUNT(*)=1`)
     .bind(JSON.stringify([...codes])).all();
@@ -464,6 +464,44 @@ async function roomDetails(db, auction, user, staff) {
   };
 }
 __name(roomDetails, "roomDetails");
+async function auctionListVersion(db, user, staff, previous) {
+  // Read the version before the list so a concurrent change is checked again next poll.
+  const { epoch, revision } = await db.prepare("SELECT epoch,revision FROM auction_list_revision WHERE id=1").first();
+  const scope = JSON.stringify([epoch, user.id, user.role]);
+  if (staff) {
+    const token = await sha256(scope + revision);
+    return { token, unchanged: previous === token };
+  }
+
+  // A single indexed read suffices while idle. When another room changes, check
+  // membership and the latest visible change before fetching specs and bid counts.
+  const [lastVisible, lastCheck] = (previous || "").split(".");
+  const check = visible => sha256(JSON.stringify([scope, revision, visible]));
+  if (lastVisible && lastCheck === await check(lastVisible)) {
+    return { token: previous, unchanged: true };
+  }
+  const stamp = (rooms, latest) => sha256(JSON.stringify([scope, rooms, latest]));
+  const tokenFor = async visible => visible + "." + await check(visible);
+  if (lastVisible) {
+    // Additions and edits advance latest. Removing an older room changes the count.
+    const membership = await db.prepare(`SELECT COUNT(*) AS rooms, COALESCE(MAX(r.revision),0) AS latest
+      FROM auction_current_assignments v JOIN visible_auctions a ON a.id=v.auction_id
+      LEFT JOIN auction_list_room_revision r ON r.auction_id=a.id
+      WHERE v.vendor_id=? AND a.status<>'draft'`).bind(user.id).first();
+    if (lastVisible === await stamp(membership.rooms, membership.latest)) {
+      return { token: await tokenFor(lastVisible), unchanged: true };
+    }
+  }
+  // Stamp the actual result, even if an invitation changes between the two queries.
+  return { unchanged: false, forRows: async rows => {
+    let latest = 0;
+    for (const row of rows) {
+      latest = Math.max(latest, row.room_revision || 0);
+      delete row.room_revision;
+    }
+    return tokenFor(await stamp(rows.length, latest));
+  }};
+}
 async function roomRevision(db, auction, staff) {
   const row = await db.prepare(`SELECT
     COALESCE((SELECT rowid FROM auction_events WHERE auction_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1),0) AS event_revision,
@@ -659,20 +697,34 @@ async function auctionApi(request, env, user) {
       : `SELECT a.*,r.reference,r.title,r.specification,
           (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,
           1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at,
-          totals.bid_count AS list_bid_count, totals.vendor_count AS list_vendor_count
+          totals.bid_count AS list_bid_count, totals.vendor_count AS list_vendor_count, rev.revision AS room_revision
         ${auctionSource} JOIN auction_current_assignments v ON v.auction_id=a.id
         JOIN auction_list_totals totals ON totals.auction_id=a.id
+        LEFT JOIN auction_list_room_revision rev ON rev.auction_id=a.id
         WHERE v.vendor_id=? AND a.status <> 'draft'`;
-    const badgeState = new URL(request.url).searchParams.has("badge") ? await badge() : undefined;
-    const { results } = await db.prepare(listSql + " ORDER BY a.created_at DESC,a.id").bind(...staff ? [] : [user.id, user.id]).all();
     const params = new URL(request.url).searchParams;
-    const selected = results.find((item) => item.id === params.get("selected"));
+    const version = await auctionListVersion(db, user, staff, params.get("listRevision"));
+    const badgeState = params.has("badge") ? await badge() : undefined;
+    const selectedId = params.get("selected");
+    let auctions = null;
+    let selected;
+    if (!version.unchanged) {
+      const list = await db.prepare(listSql + " ORDER BY a.created_at DESC,a.id").bind(...staff ? [] : [user.id, user.id]).all();
+      auctions = list.results;
+      if (version.forRows) version.token = await version.forRows(auctions);
+      selected = auctions.find(item => item.id === selectedId);
+    } else if (selectedId) {
+      // Never rely on the browser's cached invitation to authorize detail access.
+      selected = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status <> 'draft'"}`)
+        .bind(...staff ? [selectedId] : [selectedId, user.id]).first();
+    }
     let selectedDetail = null;
     if (selected) {
       const revision = await roomRevision(db, selected, staff);
       selectedDetail = params.get("revision") === revision ? { unchanged: true, auctionId: selected.id, revision, serverTime: timestamp } : await roomDetails(db, { ...selected, revision }, user, staff);
     }
-    return reply({ auctions: results, badge: badgeState, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
+    return reply({ auctions, listRevision: version.token, listUnchanged: version.unchanged,
+      badge: badgeState, user: { id: user.id, role: user.role, name: user.name }, serverTime: timestamp, selectedDetail });
   }
   if (!id && method === "POST") return staff ? createAuction(db, user, body, timestamp) : deny();
   if (!id) return invalid("Operasi tidak tersedia.", 405);
@@ -3186,36 +3238,32 @@ async function countUnreadMessages(env, session, { projectId = null, topicId = n
   const byTopic = /* @__PURE__ */ new Map();
   let totalUnread = 0;
   if (!session) return { byProject, byTopic, totalUnread };
-  const params = [session.user.id, session.tokenHash, Number(isProcurement(session.user))];
+  const staff = isProcurement(session.user);
+  const params = staff ? [session.user.id] : [session.user.id, session.tokenHash];
   const scope = [];
   if (projectId !== null) {
     params.push(projectId);
-    scope.push(`AND m.topic_id IN (SELECT id FROM topics WHERE project_id = ?${params.length})`);
+    scope.push(`AND t.project_id = ?${params.length}`);
   }
   if (topicId !== null) {
     params.push(topicId);
-    scope.push(`AND m.topic_id = ?${params.length}`);
+    scope.push(`AND t.id = ?${params.length}`);
   }
   const { results } = await env.DB.prepare(
-    `WITH unread_by_topic AS (
-       SELECT m.topic_id, COUNT(*) AS unread_count
-       FROM users reader CROSS JOIN messages m
-       LEFT JOIN message_reads r ON r.user_id = reader.id AND r.message_id = m.id
-       WHERE reader.id = ?1 AND m.unread_eligible = 1 AND m.visibility = 'visible'
-         AND m.sender_id <> reader.id AND m.created_at >= reader.created_at AND r.message_id IS NULL
-         ${scope.join("\n         ")}
-       GROUP BY m.topic_id
-     )
-     SELECT u.topic_id, t.project_id, u.unread_count
-     FROM unread_by_topic u JOIN topics t ON t.id = u.topic_id
-     JOIN projects p ON p.id = t.project_id
-     LEFT JOIN topic_passwords tp ON tp.topic_id = t.id
-     LEFT JOIN topic_unlocks tu ON tu.topic_id = tp.topic_id AND tu.session_token_hash = ?2
-     WHERE t.deleted_at IS NULL
-       AND (?3 OR (p.status = 'open' AND p.is_hidden = 0 AND t.is_hidden = 0
-                   AND (tp.topic_id IS NULL OR tu.topic_id IS NOT NULL)))`
+    `SELECT t.id AS topic_id, t.project_id,
+       (SELECT COUNT(*) FROM messages m
+        WHERE m.topic_id = t.id AND m.unread_eligible = 1 AND m.visibility = 'visible'
+          AND m.sender_id <> ?1 AND m.created_at >= (SELECT created_at FROM users WHERE id = ?1)
+          AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.user_id = ?1 AND r.message_id = m.id)
+       ) AS unread_count
+     FROM topics t ${staff ? "" : "JOIN projects p ON p.id = t.project_id"}
+     WHERE t.deleted_at IS NULL ${scope.join(" ")}
+       ${staff ? "" : `AND p.status = 'open' AND p.is_hidden = 0 AND t.is_hidden = 0
+         AND (NOT EXISTS (SELECT 1 FROM topic_passwords tp WHERE tp.topic_id = t.id)
+              OR EXISTS (SELECT 1 FROM topic_unlocks tu WHERE tu.topic_id = t.id AND tu.session_token_hash = ?2))`}`
   ).bind(...params).all();
   for (const { project_id, topic_id, unread_count } of results || []) {
+    if (!unread_count) continue;
     byTopic.set(topic_id, unread_count);
     byProject.set(project_id, (byProject.get(project_id) || 0) + unread_count);
     totalUnread += unread_count;
@@ -5230,10 +5278,9 @@ async function routeApi(request, env, executionContext) {
          (SELECT supplier_code FROM vendor_supplier_map m WHERE m.user_id=users.id) AS supplier_code
        FROM users WHERE role <> 'admin' AND removal_batch IS NULL ORDER BY created_at DESC`
     ).all();
-    const vendorTotal = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM users WHERE role = 'vendor' AND removal_batch IS NULL"
-    ).first();
-    return json({ users: result.results || [], vendorTotal: Number(vendorTotal?.count || 0) });
+    const users = result.results || [];
+    const vendorTotal = users.reduce((count, account) => account.role === "vendor" ? count + 1 : count, 0);
+    return json({ users, vendorTotal });
   }
   if (path === "/api/admin/users" && method === "POST") {
     const user = await requireUser(request, env);

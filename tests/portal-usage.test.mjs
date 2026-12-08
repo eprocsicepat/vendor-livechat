@@ -7,7 +7,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const worker = read('worker/index.js');
 const directory = worker.match(/`(WITH directory_topics AS \([\s\S]*?d\.topic_id)`/)[1];
 
-test('directory unread counts match global badges under each role and session unlock', () => {
+test('directory unread counts match global, project and room badges under each role and session unlock', async () => {
   const db = new DatabaseSync(':memory:');
   db.exec(read('docs/production-schema.sql'));
   db.exec(`
@@ -36,13 +36,27 @@ test('directory unread counts match global badges under each role and session un
       ('moderated','open','public','p','',12,1,'hidden'), ('legacy','open','public','p','',12,0,'visible');
     INSERT INTO message_reads VALUES ('v','read');
   `);
-  const globalQuery = worker.match(/`(WITH unread_by_topic AS \([\s\S]*?)`\s*\)\.bind\(\.\.\.params/)[1]
-    .replace(/\$\{scope\.join\([^)]*\)\}/,'');
+  const source = worker.match(/^async function countUnreadMessages\([\s\S]*?^}/m)[0];
+  const unread = Function('isProcurement', 'return ' + source)(user => user.role !== 'vendor');
+  const env = {DB:{prepare: query => ({
+    bind: (...args) => ({
+      all: () => ({results:db.prepare(query).all(Object.fromEntries(args.map((value,i) => [i+1,value])))})
+    })
+  })}};
   const cases = [['v','locked',0],['v','unlocked',0],['p','p-session',1],['a','a-session',1]];
   for (const [user,session,staff] of cases) {
     const actual = db.prepare(directory).all({1:staff,2:session,3:user});
-    const expected = new Map(db.prepare(globalQuery).all({1:user,2:session,3:staff}).map(r => [r.topic_id,r.unread_count]));
-    assert.deepEqual(new Map(actual.filter(r => r.unread_count > 0).map(r => [r.topic_id,r.unread_count])),expected);
+    const reader = {user:{id:user,role:{v:'vendor',p:'procurement',a:'admin'}[user]},tokenHash:session};
+    for (const scope of [{},{projectId:'open'},{topicId:'private'},{projectId:'closed',topicId:'public'}]) {
+      const expected = actual.filter(r => r.unread_count > 0 && (!scope.projectId || r.project_id === scope.projectId)
+        && (!scope.topicId || r.topic_id === scope.topicId));
+      const counts = await unread(env,reader,scope);
+      assert.deepEqual(counts.byTopic,new Map(expected.map(r => [r.topic_id,r.unread_count])));
+      const projects = new Map();
+      for (const row of expected) projects.set(row.project_id,(projects.get(row.project_id)||0)+row.unread_count);
+      assert.deepEqual(counts.byProject,projects);
+      assert.equal(counts.totalUnread,expected.reduce((sum,row) => sum+row.unread_count,0));
+    }
     if (user === 'v') {
       assert.equal(actual.find(r => r.topic_id === 'public').unread_count,2);
       assert.equal(actual.find(r => r.topic_id === 'private').unread_count,session === 'unlocked' ? 1 : 0);

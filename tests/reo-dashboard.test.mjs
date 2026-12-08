@@ -62,6 +62,36 @@ test('MB51 partial receipts, reversal, replacement and outstanding at WIB date b
  assert.equal(read('2026-12-08').completed,null);assert.equal(read('2026-12-08').state,'PASS');
  assert.equal(read('2026-12-09').state,'FAIL');assert.equal(read('2026-12-10').completed,'2026-12-10');
 });
+test('ordered pages and summary retain supplier scope, currency and shipping filters',async t=>{
+ const {sql,db}=database();t.after(()=>sql.close());
+ sql.exec(`INSERT INTO snapshot(id,manifest) VALUES('v','{}');
+   INSERT INTO procurement_dashboard_source(id,snapshot_id) VALUES(1,'v');
+   INSERT INTO sap_vendor VALUES('v','001','Vendor Satu'),('v','002','Vendor Dua');`);
+ const insert=sql.prepare('INSERT INTO sap_po VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+ for(let n=1;n<=28;n++){
+   const po=String(300+n);
+   const supplier=n===28?'002':'001';
+   for(const [item,open,net,currency] of [['10',0,100,'IDR'],['20',5,20,'USD']]){
+     insert.run('v',po,item,supplier,'2026-12-01','2026-12-08','Barang',null,10,'PC',open,null,1,net,currency);
+   }
+ }
+ const get=(scope,params)=>readDashboard(db,scope,new URLSearchParams(params),'2026-12-08');
+ const orders={mode:'orders',shipping:'partial',from:'2026-12-01',to:'2026-12-01'};
+ const first=await get(vendor,orders);
+ assert.equal(first.data.length,25);assert.equal(first.data[0].po_no,'327');
+ const second=await get(vendor,{...orders,cursor:first.meta.next_cursor});
+ assert.deepEqual(second.data.map(po=>po.po_no),['302','301']);assert.equal(second.meta.next_cursor,null);
+ assert.deepEqual(second.data[0].items.map(line=>line.po_item),['20']);
+ assert.deepEqual(second.data[0].totals,[['IDR',100],['USD',20]]);
+ const staffPage=await get(staff,{...orders,search:'Vendor Satu'});
+ assert.deepEqual(staffPage.data.map(po=>po.po_no),first.data.map(po=>po.po_no));
+ for(const search of ['328','Vendor Dua']){
+   const summary=await get(staff,{mode:'summary',search});
+   assert.deepEqual(summary.data.values.map(r=>[r.po_no,r.currency,r.minor]),[['328','IDR','100'],['328','USD','20']]);
+   assert.equal((await get(vendor,{mode:'summary',search})).data.count,0);
+ }
+ assert.equal((await get(staff,{mode:'summary',search:'REO'})).data.count,28);
+});
 test('portal requires a session and a saved supplier code before calling the data service',async()=>{
  const req=new Request('https://portal.example/api/procurement/dashboard?mode=orders');
  assert.equal((await serveReoDashboard(req,{},null)).status,401);

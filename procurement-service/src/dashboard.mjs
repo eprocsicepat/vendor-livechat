@@ -25,7 +25,7 @@ export async function readDashboard(db,scope,params,asOf){
   const ship=params.get('shipping');
   if(ship){requireThat(Object.hasOwn(shippingFilters,ship),400,'INVALID_FILTER');conditions.push(shippingFilters[ship]);}
   const joined=' FROM sap_po p JOIN sap_vendor v ON v.version=p.version AND v.vendor_id=p.vendor_id WHERE ';
-  const base=joined+conditions.join(' AND ');
+  const where=conditions.join(' AND ');
   if(mode==='orders'){
     const key=params.get('cursor');
     let seek='';
@@ -35,7 +35,9 @@ export async function readDashboard(db,scope,params,asOf){
       requireThat(day(cursor.date)&&typeof cursor.po==='string'&&/^\d+$/.test(cursor.po),400,'INVALID_CURSOR');
       seek=' AND (p.po_date,p.po_no)<(?,?)';args.push(cursor.date,cursor.po);
     }
-    const {results:headers}=await db.prepare('SELECT DISTINCT p.po_no,p.po_date'+base+seek+' ORDER BY p.po_date DESC,p.po_no DESC LIMIT 26').bind(...args).all();
+    // The foreign key guarantees a supplier for each line. Only a name search needs its row here.
+    const headerSource=search?joined:' FROM sap_po p WHERE ';
+    const {results:headers}=await db.prepare('SELECT DISTINCT p.po_no,p.po_date'+headerSource+where+seek+' ORDER BY p.po_date DESC,p.po_no DESC LIMIT 26').bind(...args).all();
     const page=headers.slice(0,25), map=new Map(page.map(h=>[h.po_no,{...h,items:[],totals:[],item_count:0}]));
     if(page.length){
       const values=[version,JSON.stringify(page.map(h=>h.po_no))];
@@ -55,7 +57,11 @@ export async function readDashboard(db,scope,params,asOf){
     return {data:[...map.values()],meta:{version,next_cursor:headers.length>25?packJson({version,date:last.po_date,po:last.po_no}):null}};
   }
   const gr='(SELECT json_group_array(json_array(g.posting_date,g.movement,g.qty_order_milli,g.order_uom,g.qty_entry_milli,g.entry_uom) ORDER BY g.posting_date,g.source_row) FROM sap_gr g WHERE g.version=p.version AND g.po_no=p.po_no AND g.po_item=p.po_item)';
-  const {results:items}=await db.prepare('SELECT p.po_no,p.po_date,p.po_item,p.description,p.sap_open_milli,p.sap_delivery_date,p.order_milli,p.uom,p.net_value,p.currency,v.vendor_name,'+gr+' gr'+base+' ORDER BY p.po_date DESC,p.po_no DESC,length(p.po_item),p.po_item').bind(...args).all();
+  // A broad staff summary can look up each supplier once. Keep the PO/date index for narrow ranges.
+  const summarySource=scope.role==='internal' && !from && !to && !ship
+    ? ' FROM sap_vendor v CROSS JOIN sap_po p ON p.version=v.version AND p.vendor_id=v.vendor_id WHERE '
+    : joined;
+  const {results:items}=await db.prepare('SELECT p.po_no,p.po_date,p.po_item,p.description,p.sap_open_milli,p.sap_delivery_date,p.order_milli,p.uom,p.net_value,p.currency,v.vendor_name,'+gr+' gr'+summarySource+where+' ORDER BY p.po_date DESC,p.po_no DESC,length(p.po_item),p.po_item').bind(...args).all();
   const orders=new Set(),totals=new Map();
   for(const line of items){
     orders.add(line.po_no);

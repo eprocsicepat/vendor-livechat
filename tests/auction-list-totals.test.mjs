@@ -88,10 +88,12 @@ test('an invited vendor sees staff card totals but only their own bids, invitati
   const handler = Function('__name', 'rankedBidLines', 'rankedAuctionBids',
     worker.slice(worker.indexOf('var reply ='), worker.indexOf('function captureAudit')) +
     functionSource('bidItemSpecifications') + '\n' +
-    functionSource('roomDetails') + '\n' + functionSource('roomRevision') + '\nreturn ' + functionSource('auctionApi')
+    functionSource('roomDetails') + '\n' + functionSource('roomRevision') + '\n' +
+    worker.match(/^function bytesToB64\([^]*?^}/m)[0] + '\n' + functionSource('sha256') + '\n' +
+    functionSource('auctionListVersion') + '\nreturn ' + functionSource('auctionApi')
   )(fn => fn, rankedBidLines, rankedAuctionBids);
   const db = {
-    prepare: query => ({ bind(...values) {
+    prepare: query => ({ first: () => sql.prepare(query).get(), bind(...values) {
       const statement = sql.prepare(query);
       const args = /\?\d/.test(query) ? [Object.fromEntries(values.map((v,i) => [i+1,v]))] : values;
       return {
