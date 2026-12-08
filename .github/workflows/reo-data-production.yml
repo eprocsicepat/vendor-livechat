@@ -1,0 +1,30 @@
+name: REO data worker production
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'procurement-service/**'
+      - 'worker/reo-protocol.mjs'
+      - '.github/workflows/reo-data-production.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: reo-data-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: node --test tests/reo-dashboard.test.mjs
+      - name: Deploy the account B dashboard Worker
+        run: npx --no-install wrangler deploy --config procurement-service/wrangler.production.json
+        env:
+          CLOUDFLARE_ACCOUNT_ID: b299a2442da6d25029f249ed4f3e25d8
+          CLOUDFLARE_API_TOKEN: ${{ secrets.REO_B_WORKER_DEPLOY_TOKEN }}

@@ -1,0 +1,21 @@
+{
+  "name": "pct-reo-production",
+  "main": "src/dashboard.mjs",
+  "account_id": "b299a2442da6d25029f249ed4f3e25d8",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "PCT_AUDIENCE": "pct-reo-production",
+    "PCT_KEY_ID": "production-1",
+    "PCT_SOURCE_SCOPE": "SAP_REO"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pct-reo-db-production",
+      "database_id": "d7e100b8-5ed6-4d55-8e34-3dfaca161a26",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
