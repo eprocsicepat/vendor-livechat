@@ -46,3 +46,32 @@ export function dashboardActivityQuery(staff, filtered) {
   ${staff ? '' : 'WHERE b.vendor_id=?4'}
   ORDER BY a.created_at DESC,a.id,rank`;
 }
+
+// The database epoch isolates deployments/database copies initialized separately.
+// Validate the transactional revision on every call, after staff authentication.
+const staffRankings = new Map();
+const maxStaffEntries = 4;
+const maxStaffCharacters = 256 * 1024;
+
+const staffRevisionQuery = `SELECT l.epoch, l.revision AS list_revision, r.revision AS ranking_revision,
+    (SELECT MIN(deadline) FROM auctions WHERE status='live' AND deadline>?1) AS next_deadline
+  FROM auction_list_revision l JOIN auction_dashboard_revision r ON r.id=1 WHERE l.id=1`;
+
+export async function readStaffDashboardActivity(db, start, end, filtered, timestamp) {
+  // Read the marker before the data. A concurrent writer advances the marker
+  // in the same transaction, so its previous result can never satisfy the next check.
+  const marker = await db.prepare(staffRevisionQuery).bind(timestamp).first();
+  const key = JSON.stringify([marker.epoch, marker.list_revision, marker.ranking_revision, start, end, filtered]);
+  const cached = staffRankings.get(key);
+  if (cached && timestamp >= cached.from && timestamp < cached.until) {
+    staffRankings.delete(key);
+    staffRankings.set(key, cached);
+    return cached.results;
+  }
+  const {results} = await db.prepare(dashboardActivityQuery(true, filtered)).bind(start, end, timestamp).all();
+  if (results.length <= 2048 && JSON.stringify(results).length <= maxStaffCharacters) {
+    staffRankings.set(key, {results, from:timestamp, until:Math.min(marker.next_deadline ?? Infinity, timestamp + 300_000)});
+    if (staffRankings.size > maxStaffEntries) staffRankings.delete(staffRankings.keys().next().value);
+  }
+  return results;
+}

@@ -6,11 +6,13 @@ import {readDashboard} from '../procurement-service/src/dashboard.mjs';
 import {deliveryMb51} from '../procurement-service/src/mb51.mjs';
 import {serveReoDashboard} from '../worker/reo-dashboard.mjs';
 import {verifyServiceRequest} from '../worker/reo-protocol.mjs';
+import './mb51-receipt-rollup.mjs';
 
 function database(){
  const sql=new DatabaseSync(':memory:');
  sql.exec(readFileSync(new URL('../procurement-service/migrations/0001_dashboard.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../procurement-service/migrations/0002_procurement_dashboard_source.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../procurement-service/migrations/0003_mb51_receipt_rollup.sql',import.meta.url),'utf8'));
  const db={prepare(query){const statement=sql.prepare(query);return {first:key=>statement.get()?.[key],bind:(...args)=>({all:()=>({results:statement.all(...args)}),first:key=>statement.get(...args)?.[key]})};}};
  return {db,sql};
 }

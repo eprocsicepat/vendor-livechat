@@ -7,7 +7,7 @@ import vm from 'node:vm';
 // Run the actual D1 query builders against SQLite, without Cloudflare bindings.
 const worker = readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
 const functions = vm.createContext({ __name() {} });
-for (const name of ['latestSupportConversationFor', 'getSupportMessages', 'supportVendorUnreadCount', 'supportUnreadTimestamps', 'supportInboxRows', 'countSupportAwaiting']) {
+for (const name of ['latestSupportConversationFor', 'latestInboxRowid', 'getSupportMessages', 'supportVendorUnreadCount', 'supportUnreadTimestamps', 'supportInboxRows', 'countSupportAwaiting']) {
   const fn = worker.match(new RegExp('^(?:async )?function ' + name + '\\([^]*?^}', 'm'));
   vm.runInContext(fn[0], functions);
 }

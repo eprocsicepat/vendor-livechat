@@ -1,5 +1,5 @@
 import { serveReoDashboard } from "./reo-dashboard.mjs";
-import { dashboardActivityQuery, rankedAuctionBids } from "./dashboard-query.mjs";
+import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
 var __freeze = Object.freeze;
@@ -3553,16 +3553,45 @@ async function countSupportAwaiting(env) {
   return row?.count || 0;
 }
 __name(countSupportAwaiting, "countSupportAwaiting");
+function latestInboxRowid(vendorColumn) {
+  // The existing vendor index gives the leading (open, activity) pair. Seeking that
+  // exact pair backwards picks the largest rowid without sorting the vendor's ties.
+  return `(SELECT c2.rowid FROM support_conversations c2 WHERE c2.vendor_id = ${vendorColumn}
+    AND ((c2.status <> 'closed'), COALESCE(c2.last_message_at, c2.created_at)) = (
+      SELECT (head.status <> 'closed'), COALESCE(head.last_message_at, head.created_at)
+      FROM support_conversations head WHERE head.vendor_id = ${vendorColumn}
+      ORDER BY (head.status <> 'closed') DESC, COALESCE(head.last_message_at, head.created_at) DESC LIMIT 1)
+    ORDER BY c2.rowid DESC LIMIT 1)`;
+}
 async function supportInboxRows(env, wanted) {
-  const selection = wanted === "all" ? "" : wanted === "open" ? "AND c.status IN ('waiting', 'active')" : wanted === "history" ? "AND c.status = 'closed'" : wanted === "unanswered" ? "AND stats.last_sender_role = 'vendor'" : "AND c.status = ?1";
-  const params = ["all", "open", "history", "unanswered"].includes(wanted) ? [] : [wanted];
-  let latestFilter = wanted === "all" || wanted === "history" ? `c.id IN (SELECT ${latestSupportConversationFor("vendors.vendor_id")}
-                FROM (SELECT DISTINCT vendor_id FROM support_conversations) vendors)` : `c.id = ${latestSupportConversation}`;
-  if (wanted === "unanswered") {
-    latestFilter = `c.id IN (SELECT ${latestSupportConversationFor("pending.vendor_id")}
-      FROM support_thread_stats pending WHERE pending.last_sender_role = 'vendor')`;
+  const unanswered = wanted === "unanswered";
+  const history = wanted === "closed" || wanted === "history";
+  const statsJoin = "LEFT JOIN support_thread_stats stats ON stats.vendor_id = c.vendor_id";
+  let source, selection;
+  const params = [];
+  if (unanswered) {
+    // Start with the pending vendors and reuse their stats for the response.
+    source = `support_thread_stats stats CROSS JOIN users v ON v.id = stats.vendor_id
+      CROSS JOIN support_conversations c ON c.rowid = ${latestInboxRowid("stats.vendor_id")}`;
+    selection = "AND stats.last_sender_role = 'vendor'";
+  } else if (wanted === "all" || history) {
+    // Pick one conversation per vendor before joining its details, even if it has no messages.
+    source = `(SELECT DISTINCT vendor_id FROM support_conversations) vendors
+      CROSS JOIN users v ON v.id = vendors.vendor_id
+      CROSS JOIN support_conversations c ON c.rowid = ${latestInboxRowid("vendors.vendor_id")}
+      ${statsJoin}`;
+    selection = history ? "AND c.status = 'closed'" : "";
+  } else {
+    // The unique partial index guarantees at most one waiting/active conversation per vendor.
+    source = `support_conversations c JOIN users v ON v.id = c.vendor_id ${statsJoin}`;
+    selection = "AND c.status IN ('waiting','active')";
+    if (wanted !== "open") {
+      selection += " AND c.status = ?1";
+      params.push(wanted);
+    }
   }
-  const order = wanted === "unanswered" ? "awaiting_reply DESC, COALESCE(stats.first_unanswered_at, c.last_message_at, c.created_at) ASC" : "awaiting_reply DESC, CASE c.status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, COALESCE(c.last_message_at, c.created_at) DESC";
+  const tie = history ? ", c.updated_at DESC, c.rowid" : ", c.id";
+  const order = unanswered ? "awaiting_reply DESC, COALESCE(stats.first_unanswered_at, c.last_message_at, c.created_at) ASC, c.id" : "awaiting_reply DESC, CASE c.status WHEN 'waiting' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, COALESCE(c.last_message_at, c.created_at) DESC" + (wanted === "all" || history ? tie : "");
   const result = await env.DB.prepare(
     `SELECT c.id, c.vendor_id, c.assigned_to, c.status, c.created_at, c.updated_at,
             c.last_message_at, c.first_agent_reply_at, c.closed_at,
@@ -3571,9 +3600,8 @@ async function supportInboxRows(env, wanted) {
             c.status = 'closed' AND COALESCE(stats.last_sender_role = 'vendor', 0) AS can_reply_offline,
             stats.first_unanswered_at AS first_unanswered_at,
             stats.last_message_body AS last_message, COALESCE(stats.message_count, 0) AS message_count
-     FROM support_conversations c JOIN users v ON v.id = c.vendor_id LEFT JOIN users a ON a.id = c.assigned_to
-     LEFT JOIN support_thread_stats stats ON stats.vendor_id = c.vendor_id
-     WHERE v.removal_batch IS NULL AND ${latestFilter} ${selection}
+     FROM ${source} LEFT JOIN users a ON a.id = c.assigned_to
+     WHERE v.removal_batch IS NULL ${selection}
      ORDER BY ${order}`
   ).bind(...params).all();
   return result.results || [];
@@ -3847,8 +3875,11 @@ async function routeApi(request, env, executionContext) {
       return error("Rentang tanggal tidak valid.", 400);
     const start = from ?? 0, end = until === null ? Number.MAX_SAFE_INTEGER : until + 86400000;
     // Rank the entire authorized RFQ before selecting the viewer's row, using roomDetails' tie breakers.
-    const rows = await env.DB.prepare(dashboardActivityQuery(staff, from !== null || until !== null)).bind(...(staff ? [start,end,now()] : [start,end,now(),user.id])).all();
-    return json({ activity: rows.results, purchaseOrdersAvailable: false });
+    const filtered = from !== null || until !== null;
+    const timestamp = now();
+    const activity = staff ? await readStaffDashboardActivity(env.DB, start, end, filtered, timestamp)
+      : (await env.DB.prepare(dashboardActivityQuery(false, filtered)).bind(start, end, timestamp, user.id).all()).results;
+    return json({ activity, purchaseOrdersAvailable: false });
   }
   if (path === "/api/directory" && method === "GET") {
     const user = await requireUser(request, env);

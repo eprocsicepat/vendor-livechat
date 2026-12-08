@@ -56,11 +56,12 @@ export async function readDashboard(db,scope,params,asOf){
     const last=page.at(-1);
     return {data:[...map.values()],meta:{version,next_cursor:headers.length>25?packJson({version,date:last.po_date,po:last.po_no}):null}};
   }
-  const gr='(SELECT json_group_array(json_array(g.posting_date,g.movement,g.qty_order_milli,g.order_uom,g.qty_entry_milli,g.entry_uom) ORDER BY g.posting_date,g.source_row) FROM sap_gr g WHERE g.version=p.version AND g.po_no=p.po_no AND g.po_item=p.po_item)';
+  const gr='coalesce(r.receipts,(SELECT json_group_array(json_array(g.posting_date,g.movement,g.qty_order_milli,g.order_uom,g.qty_entry_milli,g.entry_uom) ORDER BY g.posting_date,g.source_row) FROM sap_gr g WHERE g.version=p.version AND g.po_no=p.po_no AND g.po_item=p.po_item))';
+  const receipts=' LEFT JOIN mb51_receipt_rollup r ON r.version=p.version AND r.po_no=p.po_no AND r.po_item=p.po_item';
   // A broad staff summary can look up each supplier once. Keep the PO/date index for narrow ranges.
   const summarySource=scope.role==='internal' && !from && !to && !ship
-    ? ' FROM sap_vendor v CROSS JOIN sap_po p ON p.version=v.version AND p.vendor_id=v.vendor_id WHERE '
-    : joined;
+    ? ' FROM sap_vendor v CROSS JOIN sap_po p ON p.version=v.version AND p.vendor_id=v.vendor_id'+receipts+' WHERE '
+    : ' FROM sap_po p JOIN sap_vendor v ON v.version=p.version AND v.vendor_id=p.vendor_id'+receipts+' WHERE ';
   const {results:items}=await db.prepare('SELECT p.po_no,p.po_date,p.po_item,p.description,p.sap_open_milli,p.sap_delivery_date,p.order_milli,p.uom,p.net_value,p.currency,v.vendor_name,'+gr+' gr'+summarySource+where+' ORDER BY p.po_date DESC,p.po_no DESC,length(p.po_item),p.po_item').bind(...args).all();
   const orders=new Set(),totals=new Map();
   for(const line of items){
