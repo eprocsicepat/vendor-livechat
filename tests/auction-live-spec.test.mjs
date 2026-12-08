@@ -89,8 +89,8 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   const selected = async revision => (await request('vendor','auctions?selected=a' +
     (revision ? '&revision='+encodeURIComponent(revision) : ''))).selectedDetail;
   const update = specification => request('staff','catalog/barang',{create:false, record:{...record,specification}});
-  const submit = (spec, price, expected, requestId) => request('vendor','auctions/a/bid',{
-    rfqVersion:1, amount:price * item.qty + 10, requestId,
+  const submit = (spec, price, expected, requestId, taxMode) => request('vendor','auctions/a/bid',{
+    rfqVersion:1, amount:price * item.qty + 10, requestId, taxMode,
     items:[{...item,spec,unitPrice:price}, {...missingItem,unitPrice:10}],
   },expected);
   const room = await selected();
@@ -112,8 +112,10 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   assert.equal(JSON.parse(firstEvent.detail).items[0].spec,currentSpec);
   assert.equal((await submit(currentSpec,100,200,'test-bid-one')).id, firstBid.id);
   await submit(currentSpec,90,409);
-  const legacyBid = await submit(undefined,90,201);
+  await submit(undefined,90,400,undefined,'invalid');
+  const legacyBid = await submit(undefined,90,201,undefined,'non_ppn');
   const legacyEvent = (await get('a')).events.find(e => e.id === legacyBid.id);
+  assert.equal(JSON.parse(legacyEvent.detail).taxMode, "non_ppn");
   assert.equal(JSON.parse(legacyEvent.detail).items[0].spec, secondSpec);
   // A master edit can also complete after a bid is validated, before its batch is committed.
   const originalBatch = env.DB.batch;
@@ -172,6 +174,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
       assert.match(details[1], /APAR \(B00000207\)[\s\S]*8 PC\s+Rp\s*90\s+Rp\s*720/);
       assert.match(details[1], /Other \(missing\)[\s\S]*1 PC\s+Rp\s*10\s+Rp\s*10/);
       assert.match(details[1], /Subtotal \(Excl\. PPN\): Rp\s*730/);
+      assert.match(details[1], /PPN 11%: Rp\s*0\s*·\s*Incl\. PPN: Rp\s*730/);
       assert.ok(details[1].includes(currentDescription));
       assert.doesNotMatch(details[1], /shopee\.co\.id|RFQ description only/);
       const linkTargets = Array.from(streams.matchAll(/\/URI\s+<([\da-f]+)>/gi),

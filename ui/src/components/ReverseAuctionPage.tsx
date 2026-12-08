@@ -53,7 +53,7 @@ interface ReverseAuctionPageProps {
     numericAmount: number,
     fileName: string,
     file?: File,
-    items?: AuctionBidItem[]
+    items?: AuctionBidItem[], taxMode?: "ppn" | "non_ppn"
   ) => Promise<void>;
   onSendAuctionDiscussion?: (
     auction: ReverseAuction,
@@ -164,7 +164,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
     ['Ditutup Pada', closedAt],
     ['Vendor Diundang', String(auction.vendors.length)],
     ['Total Penawaran', String(totalBids)],
-    ['Tarif PPN', '11%'],
+    ['Pilihan pajak', 'PPN 11% atau Non PPN'],
     ['Harga Terbaik (Excl. PPN)', best?.excl ?? '—'],
     ['PPN 11%', best?.ppn ?? '—'],
     ['Harga Include PPN', best?.incl ?? '—'],
@@ -272,7 +272,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
   <div class="summary-grid">
     ${summaryCells.map(([label, value]) => `<div><span class="label">${esc(label)}</span><span class="value">${esc(value)}</span></div>`).join('')}
   </div>
-  <p class="note">Seluruh harga penawaran exclude PPN. Nominal PPN memakai tarif 11% dari harga terbaik; harga include PPN = harga terbaik + PPN 11%.</p>
+  <p class="note">Total penawaran mengikuti pilihan pajak vendor. Untuk Non PPN, nominal pajak adalah nol.</p>
 
   <div class="item-card">
     <div class="item-head">
@@ -379,6 +379,7 @@ export default function ReverseAuctionPage({
   const [vendorQuery, setVendorQuery] = useState('');
 
   // Submit bid form state
+  const [taxMode, setTaxMode] = useState<"ppn" | "non_ppn">("ppn");
   const [bidAmountRaw, setBidAmountRaw] = useState('33500000');
   const [bidItemPrices, setBidItemPrices] = useState<Record<string, string>>({});
   const [bidDocFile, setBidDocFile] = useState<File | null>(null);
@@ -729,7 +730,7 @@ export default function ReverseAuctionPage({
     : aggregatePrice ?? 0;
   const pricesValid = Number.isSafeInteger(bidTotalExcl) &&
     (bidHasItems ? bidItems.length === pricedItems.length : aggregatePrice !== null);
-  const previewPpn = Math.round(bidTotalExcl * 0.11 * 100) / 100;
+  const previewPpn = Math.round(bidTotalExcl * (taxMode === "ppn" ? 0.11 : 0) * 100) / 100;
   const previewIncl = Math.round((bidTotalExcl + previewPpn) * 100) / 100;
 
   const formIsEdit = editMode && !!selectedAuction;
@@ -813,6 +814,7 @@ export default function ReverseAuctionPage({
     } else {
       setBidAmountRaw('25000000');
     }
+    setTaxMode("ppn");
     setBidMode(true);
     if (window.innerWidth < 768) {
       setInDetailMobile(true);
@@ -1106,13 +1108,13 @@ export default function ReverseAuctionPage({
     const fileName = bidDocFile.name;
     if (onSubmitAuctionBid) {
       try {
-        await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile, bidHasItems ? bidItems : undefined);
+        await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile, bidHasItems ? bidItems : undefined, taxMode);
       } catch (err) {
         showToast((err as Error).message);
         return;
       }
     } else {
-      const ppnVal = Math.round(numeric * 0.11 * 100) / 100;
+      const ppnVal = Math.round(numeric * (taxMode === "ppn" ? 0.11 : 0) * 100) / 100;
       const inclVal = Math.round((numeric + ppnVal) * 100) / 100;
       const vendorLabel = `${userRoleLabel} - ${userName}`;
       const nowStr = new Date().toLocaleTimeString('id-ID', {
@@ -2007,13 +2009,18 @@ export default function ReverseAuctionPage({
                       />
                     </div>
                   )}
+                  <label className="flex flex-col gap-1">Pajak penawaran
+                    <select value={taxMode} onChange={e => setTaxMode(e.target.value === "non_ppn" ? "non_ppn" : "ppn")} className="rounded border p-2">
+                      <option value="ppn">PPN 11%</option><option value="non_ppn">Non PPN</option>
+                    </select>
+                  </label>
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1 tabular-nums">
                     <div className="flex justify-between text-slate-600">
                       <span>Total Excl. PPN</span>
                       <span className="font-mono">{pricesValid ? formatMoney(bidTotalExcl) : '—'}</span>
                     </div>
                     <div className="flex justify-between text-slate-600">
-                      <span>PPN 11%</span>
+                      <span>{taxMode === "ppn" ? "PPN 11%" : "Non PPN"}</span>
                       <span className="font-mono">{pricesValid ? formatMoney(previewPpn) : '—'}</span>
                     </div>
                     <div className="flex justify-between font-bold text-emerald-700 border-t border-slate-200 pt-1">

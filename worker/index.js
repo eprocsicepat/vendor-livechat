@@ -525,6 +525,8 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
   if (!Number.isSafeInteger(body?.amount) || body.amount <= 0) return invalid("Nominal penawaran harus bilangan bulat positif.");
   if (!Number.isSafeInteger(body.rfqVersion) || body.rfqVersion < 1) return invalid("Pilih versi RFQ untuk penawaran.");
   if (body.requestId !== void 0 && (typeof body.requestId !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId))) return invalid("ID penawaran tidak valid.");
+  const taxMode = body.taxMode ?? "ppn";
+  if (!["ppn", "non_ppn"].includes(taxMode)) return invalid("Pilihan pajak tidak valid.");
   let bidItems = null;
   let staleSpecification = false;
   if (body?.items != null) {
@@ -558,9 +560,9 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
   const id = body.requestId ? auctionId + "/" + user.id + "/" + body.requestId : crypto.randomUUID();
   const storedBid = /* @__PURE__ */ __name(async () => {
     if (!body.requestId) return null;
-    const saved = await db.prepare(`SELECT b.amount FROM auction_bids b JOIN auction_current_assignments av
+    const saved = await db.prepare(`SELECT b.amount, COALESCE(json_extract(e.detail,'$.taxMode'),'ppn') AS taxMode FROM auction_bids b LEFT JOIN auction_events e ON e.id=b.id JOIN auction_current_assignments av
       ON av.auction_id=b.auction_id AND av.vendor_id=b.vendor_id WHERE b.id=?`).bind(id).first();
-    return saved ? saved.amount === body.amount ? reply({ id }) : invalid("ID penawaran sudah digunakan.", 409) : null;
+    return saved ? saved.amount === body.amount && saved.taxMode === taxMode ? reply({ id }) : invalid("ID penawaran sudah digunakan.", 409) : null;
   }, "storedBid");
   if (staleSpecification) return await storedBid() ?? invalid("Spesifikasi barang berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
   let driveId;
@@ -600,6 +602,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
         }
       }
     }
+    if (taxMode === "non_ppn") statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.taxMode',?) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 ${matchingRfq})`).bind(taxMode, id, auctionId, body.rfqVersion, auction.specification));
     if (bidItems) {
       statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 ${matchingRfq})`).bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion, auction.specification));
     }
@@ -762,7 +765,7 @@ async function auctionApi(request, env, user) {
     if (!multipart) return submitBid(db, auction, user, body, timestamp, env, null, captureAudit(request, body));
     const form = await request.formData().catch(() => null);
     if (!form?.get("document")) return invalid("Dokumen tidak terbaca.");
-    const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), items: form.get("items") };
+    const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), taxMode: form.get("taxMode"), items: form.get("items") };
     return submitBid(db, auction, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields));
   }
   if (method === "POST" && action === "status") return staff ? changeStatus(db, auction, user, body?.status, timestamp) : deny();

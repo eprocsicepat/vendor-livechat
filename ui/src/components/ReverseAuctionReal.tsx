@@ -397,17 +397,19 @@ export default function ReverseAuctionReal({
     }
     const bidVendorIds = new Set(detail.bids.map((b) => b.vendor_id));
     const bids: AuctionBid[] = detail.bids.map((b) => {
-      const ppn = Math.round(b.amount * 0.11 * 100) / 100;
+      let taxable = true;
       let items: AuctionBidItem[] | undefined;
       const bidEvent = detail.events.find((e) => e.id === b.bid_id);
       if (bidEvent?.detail) {
         try {
-          const parsed = JSON.parse(bidEvent.detail) as { items?: AuctionBidItem[] };
+          const parsed = JSON.parse(bidEvent.detail) as { items?: AuctionBidItem[]; taxMode?: string };
+          taxable = parsed.taxMode !== "non_ppn";
           if (Array.isArray(parsed.items) && parsed.items.length) items = parsed.items;
         } catch {
           // Detail lama tanpa JSON valid; abaikan rincian.
         }
       }
+      const ppn = taxable ? Math.round(b.amount * 0.11 * 100) / 100 : 0;
       return {
         rank: b.rank,
         vendor: b.vendor_name,
@@ -641,7 +643,7 @@ export default function ReverseAuctionReal({
     await refreshRef.current();
   };
 
-  const handleSubmitAuctionBid = async (auction: ReverseAuction, numericAmount: number, _fileName: string, file?: File, items?: AuctionBidItem[]) => {
+  const handleSubmitAuctionBid = async (auction: ReverseAuction, numericAmount: number, _fileName: string, file?: File, items?: AuctionBidItem[], taxMode = "ppn") => {
     const uuid = requireUuid(auction);
     const rfqVersion = detail?.auction.id === uuid ? detail.auction.rfq_version : rows.find((r) => r.id === uuid)?.rfq_version;
     if (!rfqVersion) throw new Error('Versi RFQ belum termuat. Coba lagi.');
@@ -654,6 +656,7 @@ export default function ReverseAuctionReal({
     const itemsJson = items?.length ? JSON.stringify(items) : null;
     if (file) {
       const form = new FormData();
+      form.set('taxMode', taxMode);
       form.set('amount', String(numericAmount));
       form.set('rfqVersion', String(rfqVersion));
       form.set('requestId', requestId);
@@ -664,7 +667,7 @@ export default function ReverseAuctionReal({
       if (!response.ok) throw new Error((data as { error?: string } | null)?.error || 'Gagal mengirim penawaran.');
     } else {
       await apiJson(`/api/auctions/${uuid}/bid`, {
-        amount: numericAmount,
+        amount: numericAmount, taxMode,
         rfqVersion,
         requestId,
         ...(itemsJson ? { items: itemsJson } : {}),

@@ -37,7 +37,7 @@ export async function downloadDraft(id: string, ref: string, title: string, even
     'Proses Submit Penawaran untuk RFQ ' + ref + ' ' + statusText[status] + '. ' +
       (latest.size ? 'Terlampir ringkasan dan dokumen penawaran terbaru dari masing-masing vendor.' : 'Terlampir ringkasan RFQ.'), '',
     'Sistem SiCepat membuat ringkasan ini berdasarkan data saat draf email diunduh.', '',
-    'Sebagai informasi:', '', '- Nominal PPN sebesar 11% dan total harga termasuk PPN telah dicantumkan dalam dokumen ringkasan.', '',
+    'Sebagai informasi:', '', '- Nominal pajak sesuai pilihan PPN atau Non PPN dan total harga penawaran telah dicantumkan dalam dokumen ringkasan.', '',
     'Mohon dapat dilakukan pengecekan dan peninjauan lebih lanjut sebagai bagian dari proses tindak lanjut internal.', '',
     'Demikian kami sampaikan. Terima kasih atas perhatian dan kerja samanya.', '',
   ];
