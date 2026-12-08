@@ -146,6 +146,7 @@ export default function LiveChatReal({
   }, [onlineUntil]);
   const [loaded, setLoaded] = useState<Record<string, { conv: SupportConversation; messages: SupportMessage[] }>>({});
   const [activeVendor, setActiveVendor] = useState<string | null>(null);
+  const [pickedVendors, setPickedVendors] = useState<string[]>([]);
   const [prefs] = useState<Prefs>(() => loadJson('vdp-lc-prefs'));
   const [readAt, setReadAt] = useState<Timestamps>(() => chatReadAt(person.id));
   const [clearedAt] = useState<Timestamps>(() => loadJson('vdp-lc-cleared'));
@@ -362,7 +363,7 @@ export default function LiveChatReal({
     const row = rowsRef.current.find((r) => r.vendor_id === vendorId);
     const conv = loaded[vendorId]?.conv ?? row;
     if (!conv) {
-      if(!hasSnapshot.current || vendorId !== directoryTarget || !directoryVendors.some(v=>v.id===vendorId))throw new Error('Percakapan tidak ditemukan.');
+      if(!hasSnapshot.current || !directoryVendors.some(v=>v.id===vendorId))throw new Error('Percakapan tidak ditemukan.');
       let request=startRequest.current.get(vendorId);
       if(!request || request.text!==text){
         request={id:crypto.randomUUID(),text};
@@ -466,9 +467,24 @@ export default function LiveChatReal({
         lastSenderName: row.awaiting_reply ? row.vendor_name : row.assigned_name ?? 'Procurement',
       };
     }
+    for (const id of pickedVendors) {
+      if (!result[id]) {
+        result[id] = {
+          messages: [],
+          messageCount: 0,
+          lastTime: '',
+          unreadForVendor: 0,
+          unreadForProcurement: 0,
+          updatedAt: 0,
+          lastPreview: '',
+          lastSender: 'procurement',
+          lastSenderName: '',
+        };
+      }
+    }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVendor, person.id, visibleVendorMessages, vendorUnread, rows, loaded, readAt, clearedAt, procurementMembers]);
+  }, [isVendor, person.id, visibleVendorMessages, vendorUnread, rows, loaded, readAt, clearedAt, procurementMembers, pickedVendors]);
 
   const conversationVendors: VendorContact[] = useMemo(() => {
     if (isVendor) {
@@ -500,8 +516,18 @@ export default function LiveChatReal({
     if(hasSnapshot.current && recipient && !contacts.some(v=>v.id===recipient.id)){
       contacts.push({...recipient,online:(onlineUntil[recipient.id]??0)>Date.now()});
     }
+    for (const id of pickedVendors) {
+      const picked = directoryVendors.find(v=>v.id===id);
+      if (picked && !contacts.some(v=>v.id===picked.id)) {
+        contacts.push({...picked,online:(onlineUntil[picked.id]??0)>Date.now()});
+      }
+    }
     return contacts;
-  }, [isVendor, person.id, person.name, directoryVendors, directoryTarget, rows, loaded, prefs, onlineUntil]);
+  }, [isVendor, person.id, person.name, directoryVendors, directoryTarget, pickedVendors, rows, loaded, prefs, onlineUntil]);
+
+  function handleStartChat(vendorId: string) {
+    setPickedVendors((prev) => (prev.includes(vendorId) ? prev : [...prev, vendorId]));
+  }
 
   if (!ready) {
     return (
@@ -529,6 +555,8 @@ export default function LiveChatReal({
         onNavigate={onNavigate}
         onActiveThreadVendorChange={setActiveVendor}
         onSignOut={onSignOut}
+        directoryVendors={directoryVendors}
+        onStartChat={handleStartChat}
       />
       {toast && (
         <div

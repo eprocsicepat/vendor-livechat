@@ -33,6 +33,8 @@ interface LiveChatPageProps {
   onActiveThreadVendorChange?: (vendorId: string | null) => void;
   onSignOut?: () => void;
   initialTargetId?: string | null;
+  directoryVendors?: VendorContact[];
+  onStartChat?: (vendorId: string) => void;
 }
 
 type FilterMode = 'all' | 'unread' | 'fav';
@@ -101,6 +103,8 @@ export default function LiveChatPage({
   onActiveThreadVendorChange,
   onSignOut,
   initialTargetId,
+  directoryVendors,
+  onStartChat,
 }: LiveChatPageProps) {
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(
     initialTargetId ?? null
@@ -112,6 +116,8 @@ export default function LiveChatPage({
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [infoOpen, setInfoOpen] = useState(false);
   const [contactMenuOpen, setContactMenuOpen] = useState(false);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatQuery, setNewChatQuery] = useState('');
   const [inChatMobile, setInChatMobile] = useState(Boolean(initialTargetId));
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [messageSearchOpen, setMessageSearchOpen] = useState(false);
@@ -125,6 +131,7 @@ export default function LiveChatPage({
   const messageSearchInputRef = useRef<HTMLInputElement | null>(null);
   const contactsListRef = useRef<HTMLDivElement | null>(null);
   const contactMenuRef = useRef<HTMLDivElement | null>(null);
+  const newChatRef = useRef<HTMLDivElement | null>(null);
   const emojiPickerRef = useRef<HTMLDivElement | null>(null);
 
   const activeVendor = useMemo(
@@ -160,7 +167,7 @@ export default function LiveChatPage({
   }, [messageSearchOpen]);
 
   useEffect(() => {
-    if (!contactMenuOpen && !showEmojiPicker && !infoOpen && !messageSearchOpen) return;
+    if (!contactMenuOpen && !showEmojiPicker && !infoOpen && !messageSearchOpen && !newChatOpen) return;
 
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -170,6 +177,12 @@ export default function LiveChatPage({
       if (showEmojiPicker && emojiPickerRef.current && !emojiPickerRef.current.contains(target)) {
         setShowEmojiPicker(false);
       }
+      if (
+        newChatOpen && newChatRef.current && !newChatRef.current.contains(target) &&
+        !(target as Element).closest?.('[data-newchat-toggle]')
+      ) {
+        setNewChatOpen(false);
+      }
     };
 
     const handleKeyDownWindow = (e: globalThis.KeyboardEvent) => {
@@ -177,6 +190,7 @@ export default function LiveChatPage({
         setContactMenuOpen(false);
         setShowEmojiPicker(false);
         setInfoOpen(false);
+        setNewChatOpen(false);
         if (messageSearchOpen) {
           setMessageSearchOpen(false);
           setMessageSearchQuery('');
@@ -190,7 +204,15 @@ export default function LiveChatPage({
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDownWindow);
     };
-  }, [contactMenuOpen, showEmojiPicker, infoOpen, messageSearchOpen]);
+  }, [contactMenuOpen, showEmojiPicker, infoOpen, messageSearchOpen, newChatOpen]);
+
+  const newChatItems = useMemo(() => {
+    const q = newChatQuery.trim().toLowerCase();
+    return (directoryVendors ?? [])
+      .filter((v) => !q || v.name.toLowerCase().includes(q) || v.company.toLowerCase().includes(q))
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  }, [directoryVendors, newChatQuery]);
 
   const listItems: ContactListItem[] = useMemo(() => {
     if (simulationRole === 'vendor') {
@@ -469,19 +491,79 @@ export default function LiveChatPage({
             <aside
               className={`${
                 inChatMobile ? 'hidden md:flex' : 'flex'
-              } bg-[#f8f9fa] border-r border-[#dee2e6] flex-col min-h-0 overflow-hidden`}
+              } relative bg-[#f8f9fa] border-r border-[#dee2e6] flex-col min-h-0 overflow-hidden`}
             >
+              {newChatOpen && simulationRole !== 'vendor' && (
+                <div ref={newChatRef} className="absolute inset-0 z-40 bg-white flex flex-col min-h-0">
+                  <div className="flex items-center justify-between px-4 py-[0.6rem] shrink-0 border-b border-[#dee2e6]">
+                    <span className="text-[1.05rem] font-bold truncate">Mulai chat baru</span>
+                    <button
+                      type="button"
+                      title="Tutup pilihan vendor"
+                      aria-label="Tutup pilihan vendor"
+                      onClick={() => setNewChatOpen(false)}
+                      className="bg-transparent border-0 text-[#6c757d] text-[1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-[#e9ecef]"
+                    >
+                      <i className="bi bi-x-lg" />
+                    </button>
+                  </div>
+                  <div className="px-4 py-2 shrink-0">
+                    <input
+                      type="text"
+                      value={newChatQuery}
+                      onChange={(e) => setNewChatQuery(e.target.value)}
+                      placeholder="Cari nama vendor / perusahaan..."
+                      aria-label="Cari vendor untuk chat baru"
+                      className="w-full border border-[#dee2e6] rounded-lg px-3 py-2 text-[0.85rem] bg-[#f8f9fa] focus:outline-none focus:border-[#d01f3c]"
+                    />
+                  </div>
+                  <div className="flex-1 overflow-y-auto min-h-0">
+                    {newChatItems.length === 0 && (
+                      <p className="px-4 py-3 text-[0.85rem] text-[#6c757d]">Tidak ada vendor yang cocok.</p>
+                    )}
+                    {newChatItems.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => {
+                          setNewChatOpen(false);
+                          onStartChat?.(v.id);
+                          handleSelectContact(v.id);
+                        }}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 text-left bg-transparent border-0 border-b border-[#f1f3f5] hover:bg-[#f8f9fa] cursor-pointer"
+                      >
+                        <span className={`w-10 h-10 rounded-full flex items-center justify-center text-[0.8rem] font-bold shrink-0 ${v.colorClass}`}>
+                          {v.initials}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[0.9rem] font-semibold truncate text-[#212529]">{v.name}</span>
+                          <span className="block text-[0.78rem] text-[#6c757d] truncate">{v.company}</span>
+                        </span>
+                        {vendors.some((c) => c.id === v.id) && (
+                          <i className="bi bi-chat-square-text text-[#6c757d] shrink-0" title="Sudah ada obrolan" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="px-4 py-2 text-[0.75rem] text-[#6c757d] border-t border-[#dee2e6] shrink-0">
+                    Pilih vendor untuk membuka obrolan — pesan pertama Anda memulai percakapan.
+                  </p>
+                </div>
+              )}
               <div className="flex items-center justify-between px-4 py-[0.6rem] shrink-0">
                 <span className="text-[1.2rem] font-bold truncate">Procurement Chat</span>
                 {simulationRole !== 'vendor' && (
                 <div className="flex items-center gap-1 relative shrink-0" ref={contactMenuRef}>
                   <button
                     type="button"
-                    title="Cari kontak cepat"
-                    aria-label="Cari kontak cepat"
+                    data-newchat-toggle
+                    title="Mulai chat baru dengan vendor"
+                    aria-label="Mulai chat baru dengan vendor"
+                    aria-expanded={newChatOpen}
                     onClick={() => {
                       setContactMenuOpen(false);
-                      contactSearchRef.current?.focus();
+                      setNewChatQuery('');
+                      setNewChatOpen((prev) => !prev);
                     }}
                     className="bg-transparent border-0 text-[#6c757d] text-[1.1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-[#e9ecef]"
                   >
