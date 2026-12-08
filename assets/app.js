@@ -1232,7 +1232,7 @@ function userRows(){
       <td>
         <b>${esc(user.name)}</b><div class="soft">@${esc(user.username)}</div>
         <div class="row wrap">
-          <button class="btn btn-ghost btn-small" type="button" data-action="edit-account-name" data-id="${esc(user.id)}" >${user.role==="procurement"?"Ubah Nama &amp; Username":"Edit Nama"}</button>
+          <button class="btn btn-ghost btn-small" type="button" data-action="edit-account-name" data-id="${esc(user.id)}" >${user.role==="procurement"?"Ubah Nama &amp; Username":"Edit akun"}</button>
           ${state.user?.role==="admin"&&user.status==="active"?`<button class="btn btn-ghost btn-small" type="button" data-action="reset-procurement-password" data-id="${esc(user.id)}" aria-label="Reset Password @${esc(user.username)}">Reset Password</button>`:""}
         </div>
       </td>
@@ -1277,12 +1277,13 @@ function editAccountNameModal(id){
   if(state.user?.role!=="admin")return;
   const user=state.users.find(account=>account.id===id);
   if(!user)return;
-  openModal("Edit Nama Akun",`@${user.username}`,`
+  openModal("Edit akun",`@${user.username}`,`
     <form data-form="edit-account-name" data-id="${esc(id)}">
       ${user.role==="procurement"?`<label class="field">Username<input class="input" name="username" minlength="3" maxlength="30" required value="${esc(user.username)}"></label>`:""}
       <div class="field"><label for="account-display-name">Nama akun</label><input id="account-display-name" class="input" name="name" value="${esc(user.name)}" required minlength="3" maxlength="120"></div>
+      ${user.role==="vendor"?`<label class="field">Kode supplier SAP<input class="input" name="supplier_code" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" value="${esc(user.supplier_code||"")}"><small>Kode ini menentukan PO yang dapat dilihat vendor. Kosongkan untuk mencabut akses PO.</small></label>`:""}
       <div id="form-error" role="alert"></div>
-      <div class="form-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Nama</button></div>
+      <div class="form-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>
     </form>`);
 }
 function removeAccountsModal(ids){
@@ -3250,10 +3251,10 @@ async function handleForm(form){
       try{
         const {user}=await api(`/api/admin/users/${encodeURIComponent(form.dataset.id)}`,{method:"PATCH",body:values});
         if(state.user===actor){
-          state.users=state.users.map(account=>account.id===user.id?{...account,name:user.name,username:user.username}:account);
+          state.users=state.users.map(account=>account.id===user.id?{...account,...user}:account);
           if(form.isConnected)closeModal();
           if(state.page==="users")render();
-          toast("Nama akun berhasil diperbarui.");
+          toast("Akun berhasil diperbarui.");
         }
       }finally{submit.disabled=false}
       return;

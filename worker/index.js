@@ -5222,7 +5222,8 @@ async function routeApi(request, env, executionContext) {
     const user = await requireUser(request, env);
     if (!user || user.role !== "admin") return error("Hanya Super Admin yang dapat mengelola pengguna.", 403);
     const result = await env.DB.prepare(
-      `SELECT id, username, name, role, status, created_at, last_login
+      `SELECT id, username, name, role, status, created_at, last_login,
+         (SELECT supplier_code FROM vendor_supplier_map m WHERE m.user_id=users.id) AS supplier_code
        FROM users WHERE role <> 'admin' AND removal_batch IS NULL ORDER BY created_at DESC`
     ).all();
     const vendorTotal = await env.DB.prepare(
@@ -5361,6 +5362,9 @@ async function routeApi(request, env, executionContext) {
     if (!target) return error("Pengguna tidak ditemukan atau tidak dapat diubah.", 404);
     const body = await request.json().catch(() => null);
     const isVendor = target.role === "vendor";
+    const hasCode=Boolean(body && Object.hasOwn(body,"supplier_code"));
+    const code=hasCode && typeof body.supplier_code==="string" ? body.supplier_code.trim() : "";
+    if(hasCode && (!isVendor || typeof body.supplier_code!=="string" || (code && !/^[0-9]{1,20}$/.test(code))))return error("Kode supplier SAP harus terdiri dari 1–20 digit.",400);
     const name = isVendor ? vendorDisplayName(body?.name) : procurementDisplayName(body?.name);
     if (!name) {
       return error(isVendor ? "Gunakan format Nama Perusahaan - Nama Anda, maksimal 120 karakter." : "Nama harus 3\u2013120 karakter.");
@@ -5374,6 +5378,11 @@ async function routeApi(request, env, executionContext) {
           `UPDATE users SET name = ?,username=? WHERE id = ? AND role = ? AND removal_batch IS NULL
          RETURNING id, username, name, role, status, created_at, last_login`
         ).bind(name, username, targetId, target.role),
+        ...(hasCode ? [
+          env.DB.prepare("INSERT INTO audit_logs(id,actor_id,event_type,target_id,created_at,reason) SELECT ?,?,'vendor_supplier_edit',u.id,?,json_object('before',m.supplier_code,'after',NULLIF(?,'')) FROM users u LEFT JOIN vendor_supplier_map m ON m.user_id=u.id WHERE u.id=? AND u.role='vendor' AND u.removal_batch IS NULL AND COALESCE(m.supplier_code,'')<>?").bind(makeId("au"),user.id,now(),code,targetId,code),
+          code ? env.DB.prepare("INSERT INTO vendor_supplier_map(user_id,supplier_code) SELECT id,? FROM users WHERE id=? AND role='vendor' AND removal_batch IS NULL ON CONFLICT(user_id) DO UPDATE SET supplier_code=excluded.supplier_code").bind(code,targetId)
+            :env.DB.prepare("DELETE FROM vendor_supplier_map WHERE user_id=?").bind(targetId)
+        ] : []),
         env.DB.prepare(
           `INSERT INTO audit_logs (id, actor_id, event_type, target_id, created_at, reason)
          SELECT ?, ?, ?, id, ?, ?
@@ -5387,7 +5396,7 @@ async function routeApi(request, env, executionContext) {
     const updatedUser = updated.results[0];
     if (!updatedUser) return error("Pengguna tidak ditemukan atau tidak dapat diubah.", 404);
     await notifyDirectory(env, { adminChange: true });
-    return json({ user: updatedUser });
+    return json({ user: hasCode ? {...updatedUser,supplier_code:code||null} : updatedUser });
   }
   if (path === "/api/admin/users/bulk-delete" && method === "POST") {
     const user = await requireUser(request, env);
