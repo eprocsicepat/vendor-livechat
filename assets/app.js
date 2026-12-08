@@ -1237,14 +1237,13 @@ function userRows(){
   });
   if(!users.length)return `<div class="card empty" role="status"><strong>${term?"Tidak ada pengguna yang cocok dengan pencarian.":state.supplierFilter==="missing"?"Semua vendor sudah memiliki kode supplier SAP.":state.supplierFilter==="filled"?"Belum ada vendor dengan kode supplier SAP.":"Belum ada pengguna."}</strong></div>`;
   return `<div class="card user-table"><table>
-    <thead><tr><th scope="col">Pilih</th><th scope="col">Pengguna</th><th scope="col">Kode supplier SAP</th><th scope="col">Role</th><th scope="col">Status akun</th><th scope="col">Terdaftar</th><th scope="col">Login terakhir</th><th scope="col">Aksi</th></tr></thead>
+    <thead><tr><th scope="col">Pilih</th><th scope="col">Nama pengguna</th><th scope="col">Username</th><th scope="col">Kode supplier SAP</th><th scope="col">Role</th><th scope="col">Status akun</th><th scope="col">Terdaftar</th><th scope="col">Login terakhir</th><th scope="col">Aksi</th></tr></thead>
     <tbody>${users.map(user=>`<tr>
       <td>${user.role==="vendor"?`<input type="checkbox" data-select-user="${esc(user.id)}" aria-label="Pilih @${esc(user.username)}" ${state.selectedUsers.has(user.id)?"checked":""}>`:""}</td>
       <td>
-        <b>${esc(user.name)}</b><div class="soft">@${esc(user.username)}</div>
+        <b>${esc(user.name)}</b></td><td data-label="Username" class="soft">@${esc(user.username)}
       </td>
       <td data-label="Kode supplier SAP" class="user-supplier-cell">${user.role==="vendor"?`
-        <span class="supplier-state ${user.supplier_code?"is-filled":"is-missing"}">${user.supplier_code?"Sudah diisi":"Belum diisi"}</span>
         <button type="button" class="supplier-code-action" data-action="edit-supplier-code" data-id="${esc(user.id)}" aria-label="${user.supplier_code?"Ubah":"Isi"} kode supplier SAP untuk @${esc(user.username)}">${user.supplier_code?esc(user.supplier_code):"Isi kode"}</button>`:'<span class="soft">Tidak berlaku</span>'}</td>
       <td data-label="Role">${user.role==="procurement"?"Procurement":"Vendor"}</td>
       <td data-label="Status akun"><span class="pill ${user.status==="active"?"open":"closed"}">${esc(user.status)}</span></td>

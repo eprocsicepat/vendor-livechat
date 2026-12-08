@@ -13,25 +13,19 @@
 #app .users-toolbar .vendor-total { align-self: end; margin: 0 0 .45rem; }
 #user-results .user-table { padding: 0; }
 .user-table th, .user-table td { vertical-align: middle; }
-.user-table td:nth-child(2) { overflow-wrap: anywhere; }
+.user-table :is(td:nth-child(2), td:nth-child(3)) { overflow-wrap: anywhere; }
 .user-row-actions { display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
 @media (max-width: 400px) {
   .user-row-actions { gap: .2rem; }
   .user-row-actions .btn { padding-inline: .3rem; font-size: .8rem; }
 }
-.user-table .supplier-state {
-  display: inline-block; white-space: nowrap; padding: .12rem .55rem;
-  border-radius: .35rem; font-size: .85rem; font-weight: 600;
-}
-.supplier-state.is-filled { color: #115c41; background: #d9f4e7; }
-.supplier-state.is-missing { color: #784204; background: #fff0cd; }
 .user-table .supplier-code-action {
   display: block; background: transparent; color: #8a1630; border: 0;
   padding: .25rem 0; font-weight: 600; font-variant-numeric: tabular-nums;
   text-decoration: underline; text-underline-offset: .16rem;
 }
 html[data-theme=dark] .user-table .supplier-code-action { color: #ffb5c7; background: transparent; }
-@media (max-width: 850px) {
+@media (max-width: 1024px) {
   #app .users-toolbar { gap: .7rem; }
   .user-search-field, .user-supplier-filters, .users-toolbar .user-search-field input { width: 100%; }
   .users-toolbar .user-tools { margin-inline-start: 0; }
@@ -46,8 +40,8 @@ html[data-theme=dark] .user-table .supplier-code-action { color: #ffb5c7; backgr
   #user-results .user-table tbody td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
   #user-results .user-table td:first-child { grid-column: 2; grid-row: 1; justify-self: end; }
   #user-results .user-table td:nth-child(2) { grid-column: 1/-1; grid-row: 1; margin-inline-end: 2rem; }
-  #user-results .user-table .user-supplier-cell { grid-column: 1/-1; }
+  #user-results .user-table td:first-child { z-index: 1; }
   #user-results .user-table td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; opacity: .8; }
-  #user-results .user-table .supplier-code-action { display: inline-block; margin-inline-start: .6rem; }
+  #user-results .user-table .supplier-code-action { display: inline-block; margin-inline-start: 0; }
   #user-results .user-table td:last-child { grid-column: 1/-1; }
 }
