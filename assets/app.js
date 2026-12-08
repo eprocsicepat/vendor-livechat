@@ -1242,10 +1242,6 @@ function userRows(){
       <td>${user.role==="vendor"?`<input type="checkbox" data-select-user="${esc(user.id)}" aria-label="Pilih @${esc(user.username)}" ${state.selectedUsers.has(user.id)?"checked":""}>`:""}</td>
       <td>
         <b>${esc(user.name)}</b><div class="soft">@${esc(user.username)}</div>
-        <div class="row wrap">
-          <button class="btn btn-ghost btn-small" type="button" data-action="edit-account-name" data-id="${esc(user.id)}" >${user.role==="procurement"?"Ubah Nama &amp; Username":"Edit akun"}</button>
-          ${state.user?.role==="admin"&&user.status==="active"?`<button class="btn btn-ghost btn-small" type="button" data-action="reset-procurement-password" data-id="${esc(user.id)}" aria-label="Reset Password @${esc(user.username)}">Reset Password</button>`:""}
-        </div>
       </td>
       <td data-label="Kode supplier SAP" class="user-supplier-cell">${user.role==="vendor"?`
         <span class="supplier-state ${user.supplier_code?"is-filled":"is-missing"}">${user.supplier_code?"Sudah diisi":"Belum diisi"}</span>
@@ -1254,7 +1250,9 @@ function userRows(){
       <td data-label="Status akun"><span class="pill ${user.status==="active"?"open":"closed"}">${esc(user.status)}</span></td>
       <td data-label="Terdaftar" class="soft">${fmtTime(user.created_at)}</td>
       <td data-label="Login terakhir" class="soft">${user.last_login?fmtLogin.format(user.last_login):"Belum Pernah"}</td>
-      <td><div class="row wrap">
+      <td><div class="user-row-actions">
+        <button class="btn btn-ghost btn-small" type="button" data-action="edit-account-name" data-id="${esc(user.id)}" aria-label="Edit akun @${esc(user.username)}">Edit akun</button>
+        ${state.user?.role==="admin"&&user.status==="active"?`<button class="btn btn-ghost btn-small" type="button" data-action="reset-procurement-password" data-id="${esc(user.id)}" aria-label="Reset Password @${esc(user.username)}">Reset Password</button>`:""}
         ${user.status==="active"?`<button class="btn btn-danger btn-small" data-user-status="${esc(user.id)}" data-status="blocked">Blokir</button>`:`<button class="btn btn-primary btn-small" data-user-status="${esc(user.id)}" data-status="active">Aktifkan</button>`}
         ${user.role==="procurement"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-procurement" data-id="${esc(user.id)}">Hapus Akun</button>`:""}
         ${user.role==="vendor"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-account" data-id="${esc(user.id)}" aria-label="Hapus Akun @${esc(user.username)}">Hapus Akun</button>`:""}
