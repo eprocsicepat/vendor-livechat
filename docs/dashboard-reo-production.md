@@ -6,6 +6,8 @@ Portal A meminta data melalui Worker `pct-reo-production` di akun B. Worker B me
 
 ## Rekonsiliasi SAP
 
+Jika cakupan ekspor belum dikonfirmasi, pengelola dapat memilih satu versi hasil rekonsiliasi untuk dashboard internal dengan mengisi `procurement_dashboard_source` pada D1 akun B. Catat ID versi yang disetujui. Procurement dan Superadmin dapat melihat PO dan SLA dari versi tersebut selama belum ada publikasi lengkap. Untuk menariknya kembali, hapus baris pilihan internal dengan mencocokkan ID versinya. Akun vendor membaca versi dari `published` sesuai kode supplier yang disimpan Superadmin.
+
 Simpan hash berkas serta kontrol per supplier, item PO, mata uang dan pergerakan MB51 di manifest D1 privat. Sebelum publikasi, pemilik ekspor perlu mengonfirmasi periode seleksi, tanggal ekstraksi serta kelengkapan PO terbuka.
 
 ## Rilis dan pengembalian versi

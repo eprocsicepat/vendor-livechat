@@ -7,7 +7,11 @@ const shippingFilters={complete:'p.sap_open_milli<=0',partial:'p.sap_open_milli>
 export async function readDashboard(db,scope,params,asOf){
   const mode=params.get('mode');
   requireThat(['summary','orders'].includes(mode) && [...params.keys()].every(k=>['mode','search','from','to','shipping',...(mode==='orders'?['cursor']:[])].includes(k)),400,'INVALID_FILTER');
-  const version=await db.prepare('SELECT s.id FROM published a JOIN snapshot s ON s.id=a.snapshot_id WHERE a.id=1 AND s.complete=1').first('id');
+  const confirmed = 'SELECT s.id FROM published a JOIN snapshot s ON s.id=a.snapshot_id WHERE a.id=1 AND s.complete=1';
+  const source = scope.role === 'internal'
+    ? `SELECT COALESCE((${confirmed}), (SELECT snapshot_id FROM procurement_dashboard_source WHERE id=1)) AS id`
+    : confirmed;
+  const version = await db.prepare(source).first('id');
   requireThat(version,409,'SNAPSHOT_UNPUBLISHED');
   const conditions=['p.version=?'],args=[version];
   if(scope.role==='vendor'){conditions.push('p.vendor_id=?');args.push(scope.vendor_id);}

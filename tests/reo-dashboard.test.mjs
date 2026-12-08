@@ -9,6 +9,7 @@ import {serveReoDashboard} from '../worker/reo-dashboard.mjs';
 function database(){
  const sql=new DatabaseSync(':memory:');
  sql.exec(readFileSync(new URL('../procurement-service/migrations/0001_dashboard.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../procurement-service/migrations/0002_procurement_dashboard_source.sql',import.meta.url),'utf8'));
  const db={prepare(query){const statement=sql.prepare(query);return {first:key=>statement.get()?.[key],bind:(...args)=>({all:()=>({results:statement.all(...args)}),first:key=>statement.get(...args)?.[key]})};}};
  return {db,sql};
 }
@@ -18,6 +19,20 @@ test('unpublished snapshot stays private and cannot activate without confirmed c
  sql.exec("INSERT INTO snapshot VALUES('s','{}',NULL,NULL,NULL,0)");
  assert.throws(()=>sql.exec("INSERT INTO published VALUES(1,'s')"),/coverage/);
  await assert.rejects(readDashboard(db,staff,new URLSearchParams('mode=orders'),'2026-12-08'),/SNAPSHOT_UNPUBLISHED/);
+});
+test('Procurement can read its selected extract until a confirmed publication supersedes it',async()=>{
+ const {db,sql}=database();
+ sql.exec("INSERT INTO snapshot VALUES('selected','{}',NULL,NULL,NULL,0),('other','{}',NULL,NULL,NULL,0)");
+ sql.exec("INSERT INTO procurement_dashboard_source(id,snapshot_id) VALUES(1,'selected')");
+ for(const mode of ['summary','orders']){
+   const params=new URLSearchParams({mode});
+   assert.equal((await readDashboard(db,staff,params,'2026-01-01')).meta.version,'selected');
+   await assert.rejects(readDashboard(db,vendor,params,'2026-01-01'),/SNAPSHOT_UNPUBLISHED/);
+ }
+ sql.exec("INSERT INTO snapshot VALUES('confirmed','{}','2026-01-01','2026-01-01','2026-01-01',1); INSERT INTO published VALUES(1,'confirmed')");
+ for(const scope of [staff,vendor]){
+   assert.equal((await readDashboard(db,scope,new URLSearchParams({mode:'summary'}),'2026-01-01')).meta.version,'confirmed');
+ }
 });
 test('same PO totals and SLA in supplier and procurement views with date and shipping filters',async()=>{
  const {sql,db}=database();
