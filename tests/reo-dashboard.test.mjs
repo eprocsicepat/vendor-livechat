@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {readDashboard} from '../procurement-service/src/dashboard.mjs';
 import {deliveryMb51} from '../procurement-service/src/mb51.mjs';
 import {serveReoDashboard} from '../worker/reo-dashboard.mjs';
+import {verifyServiceRequest} from '../worker/reo-protocol.mjs';
 
 function database(){
  const sql=new DatabaseSync(':memory:');
@@ -20,14 +21,14 @@ test('unpublished snapshot stays private and cannot activate without confirmed c
  assert.throws(()=>sql.exec("INSERT INTO published VALUES(1,'s')"),/coverage/);
  await assert.rejects(readDashboard(db,staff,new URLSearchParams('mode=orders'),'2026-12-08'),/SNAPSHOT_UNPUBLISHED/);
 });
-test('Procurement can read its selected extract until a confirmed publication supersedes it',async()=>{
+test('both dashboard roles read the selected extract until a confirmed publication supersedes it',async()=>{
  const {db,sql}=database();
  sql.exec("INSERT INTO snapshot VALUES('selected','{}',NULL,NULL,NULL,0),('other','{}',NULL,NULL,NULL,0)");
  sql.exec("INSERT INTO procurement_dashboard_source(id,snapshot_id) VALUES(1,'selected')");
  for(const mode of ['summary','orders']){
    const params=new URLSearchParams({mode});
    assert.equal((await readDashboard(db,staff,params,'2026-01-01')).meta.version,'selected');
-   await assert.rejects(readDashboard(db,vendor,params,'2026-01-01'),/SNAPSHOT_UNPUBLISHED/);
+   assert.equal((await readDashboard(db,vendor,params,'2026-01-01')).meta.version,'selected');
  }
  sql.exec("INSERT INTO snapshot VALUES('confirmed','{}','2026-01-01','2026-01-01','2026-01-01',1); INSERT INTO published VALUES(1,'confirmed')");
  for(const scope of [staff,vendor]){
@@ -67,4 +68,41 @@ test('portal requires a session and a saved supplier code before calling the dat
  const env={DB:{prepare:()=>({bind:()=>({first:()=>null})})}};
  const res=await serveReoDashboard(req,env,{role:'vendor',id:'u'});
  assert.equal(res.status,403);assert.equal((await res.json()).error,'SUPPLIER_UNASSIGNED');
+});
+
+test('two portal accounts sharing a supplier see the same scoped extract, and revocation affects only one',async t=>{
+ const {sql,db}=database();
+ sql.exec(`CREATE TABLE users(id TEXT PRIMARY KEY);
+   INSERT INTO users VALUES('a'),('b'),('c');
+   INSERT INTO snapshot(id,manifest) VALUES('selected','{}');
+   INSERT INTO procurement_dashboard_source(id,snapshot_id) VALUES(1,'selected');
+   INSERT INTO sap_vendor VALUES('selected','001','Supplier A'),('selected','002','Supplier B');`);
+ sql.exec(readFileSync(new URL('../migrations/8810-supplier-sap.sql',import.meta.url),'utf8'));
+ sql.exec("INSERT INTO vendor_supplier_map VALUES('a','001'),('b','001'),('c','002')");
+ const insert=sql.prepare('INSERT INTO sap_po VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+ for(const [po,code] of [['100','001'],['200','002']]){
+   insert.run('selected',po,'10',code,'2026-01-01','2026-01-02','Item',null,1000,'PC',0,null,100,100,'IDR');
+ }
+ sql.exec("INSERT INTO sap_gr VALUES('selected','100','10',1,'2026-01-02','101',1000,'PC',1000,'PC')");
+ const key=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+ const portal={DB:db,REO_DASHBOARD_HMAC:key};
+ const service={PCT_AUDIENCE:'pct-reo-production',PCT_KEY_ID:'production-1',PCT_HMAC_CURRENT:key,PCT_SOURCE_SCOPE:'SAP_REO'};
+ t.mock.method(globalThis,'fetch',async request=>{
+   const {scope}=await verifyServiceRequest(request,new Uint8Array(),service,{permission:'po.read'});
+   return Response.json(await readDashboard(db,scope,new URL(request.url).searchParams,'2026-01-03'));
+ });
+ const get=(id,mode)=>serveReoDashboard(new Request('https://portal.example/api/procurement/dashboard?mode='+mode),portal,{id,role:'vendor'});
+ for(const id of ['a','b']){
+   const {data:orders}=await (await get(id,'orders')).json();
+   assert.deepEqual(orders.map(row=>row.po_no),['100']);
+   const {data:summary}=await (await get(id,'summary')).json();
+   assert.equal(summary.count,1);
+   assert.equal(summary.delivery.PASS,1);
+   assert.deepEqual(summary.mb51.samples.map(row=>row.po_no),['100']);
+ }
+ const other=await (await get('c','orders')).json();
+ assert.deepEqual(other.data.map(row=>row.po_no),['200']);
+ sql.exec("DELETE FROM vendor_supplier_map WHERE user_id='a'");
+ assert.equal((await get('a','summary')).status,403);
+ assert.equal((await get('b','summary')).status,200);
 });
