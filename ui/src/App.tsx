@@ -163,7 +163,7 @@ export default function App() {
   const content=()=>{
   if(roleRestricted)return <div className="min-h-dvh flex flex-col min-[993px]:flex-row"><AppSidebar {...common} activePage={page}/><main className="p-6"><h1>Akses terbatas</h1><a href="#/timeline">Kembali ke Update</a></main></div>;
   if((page==='vendor'||page==='barang'||page==='alamat')&&person.role!=='vendor')return <Catalog key={page+person.id} kind={page} common={common}/>;
-  if(isDashboardRoute(page))return <>{notice}<DashboardPage {...common}/></>;
+  if(isDashboardRoute(page))return <>{notice}<DashboardPage key={person.id} {...common} poScope={person.id}/></>;
   if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} vendorPresence={agentPresence?.accountId===person.id?agentPresence.vendors:undefined} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='timeline')return <div className="flex h-dvh overflow-hidden flex-col min-[993px]:flex-row bg-[#f8f9fa]">

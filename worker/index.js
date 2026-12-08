@@ -1,3 +1,4 @@
+import { serveReoDashboard } from "./reo-dashboard.mjs";
 import { dashboardActivityQuery } from "./dashboard-query.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
@@ -3777,6 +3778,9 @@ async function routeApi(request, env, executionContext) {
   }
   const catalog = /^\/api\/catalog\/(barang|alamat|vendor)$/.exec(path);
   if (catalog) return portalCatalog(request, env, catalog[1]);
+  if (path === "/api/procurement/dashboard" && method === "GET") {
+    return serveReoDashboard(request,env,await requireUser(request,env));
+  }
   if (path === "/api/dashboard" && method === "GET") {
     const user = await requireUser(request, env);
     if (!user) return error("Silakan masuk.", 401);
