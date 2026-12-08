@@ -19,6 +19,8 @@ import type {
 } from '../types/chat';
 import AppSidebar from './AppSidebar';
 
+const bidTaxLabel = (bid: AuctionBid) => bid.taxMode === "non_ppn" ? "Non PPN" : "PPN 11%";
+
 interface ReverseAuctionPageProps {
   summaryPdfUrl?: string;
   onDownloadDraft?: (auction: ReverseAuction) => Promise<void>;
@@ -1133,6 +1135,7 @@ export default function ReverseAuctionPage({
               ...updatedBids[existingIdx],
               excl: formatMoney(numeric),
               exclNumeric: numeric,
+              taxMode,
               ppn: formatMoney(ppnVal),
               incl: formatMoney(inclVal),
               count: updatedBids[existingIdx].count + 1,
@@ -1146,6 +1149,7 @@ export default function ReverseAuctionPage({
               vendor: vendorLabel,
               excl: formatMoney(numeric),
               exclNumeric: numeric,
+              taxMode,
               ppn: formatMoney(ppnVal),
               incl: formatMoney(inclVal),
               count: 1,
@@ -2381,7 +2385,7 @@ export default function ReverseAuctionPage({
 
                               <div className="flex items-center justify-between gap-3">
                                 <span className="text-[11px] uppercase tracking-wide font-medium text-slate-500">
-                                  PPN 11%
+                                  {bidTaxLabel(b)}
                                 </span>
                                 <span className="font-mono tabular-nums text-slate-600">
                                   {b.ppn}
@@ -2427,7 +2431,7 @@ export default function ReverseAuctionPage({
                               <th className="px-4 py-3">Rank</th>
                               <th className="px-4 py-3">Vendor</th>
                               <th className="px-4 py-3 text-right whitespace-nowrap">Excl. PPN</th>
-                              <th className="px-4 py-3 text-right whitespace-nowrap">PPN 11%</th>
+                              <th className="px-4 py-3 text-right whitespace-nowrap">Pajak</th>
                               <th className="px-4 py-3 text-right whitespace-nowrap">Incl. PPN</th>
                               <th className="px-4 py-3 text-center">Bid</th>
                               <th className="px-4 py-3 whitespace-nowrap">Waktu</th>
@@ -2464,7 +2468,7 @@ export default function ReverseAuctionPage({
                                     {b.excl}
                                   </td>
                                   <td className="px-4 py-4 text-right font-mono text-slate-500 whitespace-nowrap">
-                                    {b.ppn}
+                                    {bidTaxLabel(b)} · {b.ppn}
                                   </td>
                                   <td className="px-4 py-4 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
                                     {b.incl}
@@ -2615,7 +2619,7 @@ export default function ReverseAuctionPage({
                               <span className="font-mono tabular-nums font-bold text-slate-900">{b.excl}</span>
                             </div>
                             <div className="py-2 sm:py-0 sm:px-4">
-                              <span className="text-[11px] text-slate-500 block">PPN 11%</span>
+                              <span className="text-[11px] text-slate-500 block">{bidTaxLabel(b)}</span>
                               <span className="font-mono tabular-nums font-bold text-slate-700">{b.ppn}</span>
                             </div>
                             <div className="py-2 sm:py-0 sm:pl-4">
@@ -2969,7 +2973,7 @@ export default function ReverseAuctionPage({
                   <span className="font-mono">{previewBid.excl}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">PPN 11%</span>
+                  <span className="text-slate-500">{bidTaxLabel(previewBid)}</span>
                   <span className="font-mono">{previewBid.ppn}</span>
                 </div>
                 <div className="flex justify-between font-bold text-emerald-700 text-sm pt-1">

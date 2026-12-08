@@ -415,6 +415,7 @@ export default function ReverseAuctionReal({
         vendor: b.vendor_name,
         excl: formatAuctionMoney(b.amount, detail.auction.currency),
         exclNumeric: b.amount,
+        taxMode: taxable ? "ppn" : "non_ppn",
         ppn: formatAuctionMoney(ppn, detail.auction.currency),
         incl: formatAuctionMoney(Math.round((b.amount + ppn) * 100) / 100, detail.auction.currency),
         count: b.bid_count,

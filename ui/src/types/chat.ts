@@ -49,6 +49,7 @@ export interface AuctionBidItem {
 }
 
 export interface AuctionBid {
+  taxMode?: "ppn" | "non_ppn";
   rank: number;
   vendor: string;
   excl: string;
