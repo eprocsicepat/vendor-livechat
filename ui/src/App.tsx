@@ -121,7 +121,10 @@ export default function App() {
     };
   }, [nativePage, person?.id, person?.role, restricted]);
   useAuctionBadge(restricted ? undefined : person?.id, page);
-  useNativeNotifications(nativePage&&!restricted?person?.id:undefined,Boolean(person && person.role!=='vendor'));
+  // Badge unread (chat & topik) harus tetap hidup di SEMUA halaman portal yang sudah login —
+  // termasuk halaman iframe legacy (Update/Project/dll) — kecuali tampilan percakapan legacy.
+  const badgeScope=!location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
+  useNativeNotifications(badgeScope&&!restricted?person?.id:undefined,Boolean(person && person.role!=='vendor'));
   useEffect(()=>{
     const update=()=>setPage(readRoute());
     window.addEventListener('hashchange',update);

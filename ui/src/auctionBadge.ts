@@ -16,8 +16,10 @@ export function useAuctionBadge(account: string | undefined, page: string) {
     if (!account) return;
     const controller = new AbortController();
     let pending = false;
+    let queuedCursor = 0;
     async function refresh(cursor = 0) {
-      if (pending || document.hidden) return;
+      if (pending) { if (cursor) queuedCursor = Math.max(queuedCursor, cursor); return; }
+      if (document.hidden && !cursor) return;
       pending = true;
       try {
         const response = await fetch('/api/auctions/badge', {
@@ -29,7 +31,11 @@ export function useAuctionBadge(account: string | undefined, page: string) {
           if (!controller.signal.aborted) publish(state.unread);
         }
       } catch { /* Retry on the next visible refresh. */ }
-      finally { pending = false; }
+      finally {
+        pending = false;
+        // Jangan buang penanda mark-read yang tertunda saat refresh lain sedang berjalan.
+        if (queuedCursor && !controller.signal.aborted) { const c = queuedCursor; queuedCursor = 0; void refresh(c); }
+      }
     }
     const onList = (event: Event) => {
       if (document.hidden) return;

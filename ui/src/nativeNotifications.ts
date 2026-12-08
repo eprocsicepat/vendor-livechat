@@ -90,9 +90,11 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
       socket.onclose=()=>{socket=undefined;if(!stopped){timer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(30000,retryDelay*2);}};
     }
     schedule();connect();
+    // Poll berkala agar badge chat & topik tetap segar walau event WS terlewat/koneksi putus.
+    const pollTimer=window.setInterval(()=>{if(!document.hidden&&navigator.onLine)schedule();},30000);
     function resume(){if(!document.hidden){connect();schedule();}}
     window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
-    return ()=>{stopped=true;controller.abort();window.clearTimeout(timer);window.clearTimeout(refreshTimer);socket?.close();native?.setAccount(null);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
+    return ()=>{stopped=true;controller.abort();window.clearTimeout(timer);window.clearTimeout(refreshTimer);window.clearInterval(pollTimer);socket?.close();native?.setAccount(null);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
   },[id,staff]);
 }
 export function notifyNativeChat(id:string){native?.onNotice(id);}
