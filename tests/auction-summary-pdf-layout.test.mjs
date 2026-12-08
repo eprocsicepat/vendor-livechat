@@ -13,8 +13,8 @@ test('long product URLs wrap into clickable lines inside the summary margins', a
   const pdf = await buildSummaryPdf({detail: {auction}, generatedAt: time, userName: 'Procurement'});
 
   // This image-free fixture uses Flate streams for both page contents and PDF objects.
-  const streams = Array.from(Buffer.from(pdf).toString('latin1').matchAll(/\bstream\r?\n([\s\S]*?)\r?\nendstream/g),
-    match => inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1')).join('\n');
+  const streams = Array.from(Buffer.from(pdf).toString('latin1').matchAll(/\/Length\s+(\d+)\s*>>\s*stream\r?\n/g),
+    match => inflateSync(Buffer.from(match.input.slice(match.index + match[0].length, match.index + match[0].length + Number(match[1])), 'latin1')).toString('latin1')).join('\n');
   const fragments = Array.from(streams.matchAll(/<([\da-f]+)> Tj/gi),
     match => Buffer.from(match[1], 'hex').toString('latin1'))
     .filter(text => text.startsWith('https://example.test/') || /^W+$/.test(text));

@@ -144,6 +144,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     if (event.type !== "bid") return false;
     try { return JSON.parse(event.detail)?.taxMode === "non_ppn"; } catch { return false; }
   }).map(event => event.id));
+  const taxLabel = row => nonTaxable.has(row.bid_id) ? "Non PPN" : "PPN 11%";
   const bidTax = row => nonTaxable.has(row.bid_id) ? 0 : ppnOf(row.amount);
   const doc = await PDFDocument.create();
   const title = (final ? "Laporan Akhir " : "Ringkasan ") + (report?.report.reference ?? auction.reference);
@@ -281,6 +282,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   // Blok metadata 3 kolom x 4 baris (urutan sama dengan tampilan cetak).
   const amounts = results.map(r => r.amount).filter(a => a != null);
   const best = amounts.length ? Math.min(...amounts) : null;
+  const bestBid = results.find(row => row.amount != null && row.amount === best);
   const closedEvent = [...events].reverse().find(e => {
     try { return e.type === "lifecycle" && JSON.parse(e.detail || "{}").to === "closed"; } catch { return false; }
   });
@@ -293,10 +295,10 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     ["Ditutup pada", report ? dateTime(report.report.closed_at) : closedEvent ? dateTime(closedEvent.created_at) : "—"],
     ["Vendor diundang", String(final ? results.length : assignments.length)],
     ["Total penawaran", String(results.reduce((total, r) => total + (r.bid_count || 0), 0))],
-    ["Pilihan pajak", "PPN 11% atau Non PPN"],
+    ["Pajak penawaran terbaik", bestBid ? taxLabel(bestBid) : "—"],
     ["Harga terbaik (Excl. PPN)", best != null ? money(best, auction.currency) : "Belum ada penawaran"],
-    ["PPN 11%", best != null ? money(bidTax(results.find(row => row.amount === best)), auction.currency) : "—"],
-    ["Harga include PPN", best != null ? money(best + bidTax(results.find(row => row.amount === best)), auction.currency) : "—"],
+    ["Nominal pajak", bestBid ? money(bidTax(bestBid), auction.currency) : "—"],
+    ["Harga include PPN", bestBid ? money(best + bidTax(bestBid), auction.currency) : "—"],
   ];
   const metaPadV = 2.5 * MM, metaPadH = 3.5 * MM;
   const metaColW = CONTENT_W / 3;
@@ -520,14 +522,14 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
       {label: "Peringkat", align: "center"},
       {label: "Vendor", wrap: true},
       {label: "Excl. PPN", align: "right"},
-      {label: "PPN 11%", align: "right"},
+      {label: "Pajak", align: "right", wrap: true},
       {label: "Incl. PPN", align: "right"},
       {label: "Bid", align: "center"},
       {label: "Waktu"},
     ],
     rows: results.map(r => [
       r.rank ?? "—", r.vendor_name,
-      money(r.amount, auction.currency), money(bidTax(r), auction.currency), money(r.amount + bidTax(r), auction.currency),
+      money(r.amount, auction.currency), r.amount == null ? "—" : taxLabel(r) + " · " + money(bidTax(r), auction.currency), money(r.amount + bidTax(r), auction.currency),
       r.bid_count ?? "—", dateTimeShort(r.created_at ?? r.acknowledged_at),
     ]),
   });
@@ -541,7 +543,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   for (const result of results) {
     const items = linesByBid.get(result.bid_id);
     paragraph((result.rank ?? "-") + ". " + result.vendor_name, {f: bold, size: 10, gap: 2 * MM});
-    paragraph("Subtotal (Excl. PPN): " + money(result.amount, auction.currency) + "  ·  PPN 11%: " + money(bidTax(result), auction.currency) + "  ·  Incl. PPN: " + money(result.amount + bidTax(result), auction.currency), {f: bold, size: 9, gap: 3 * MM});
+    paragraph("Subtotal (Excl. PPN): " + money(result.amount, auction.currency) + "  ·  " + taxLabel(result) + ": " + money(bidTax(result), auction.currency) + "  ·  Incl. PPN: " + money(result.amount + bidTax(result), auction.currency), {f: bold, size: 9, gap: 3 * MM});
     if (items) {
       drawTable({
         fontSize: 8, padV: 1.5 * MM, padH: 2 * MM, emptyText: "Belum ada rincian barang.",

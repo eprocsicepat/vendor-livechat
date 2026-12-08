@@ -165,8 +165,8 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
       assert.equal(response.headers.get('content-type'), 'application/pdf');
       assert.equal(response.headers.get('content-disposition').split(';')[0], disposition);
       const pdf = Buffer.from(await response.arrayBuffer()).toString('latin1');
-      const streams = Array.from(pdf.matchAll(/\bstream\r?\n([\s\S]*?)\r?\nendstream/g),
-        match => inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1')).join('\n');
+      const streams = Array.from(pdf.matchAll(/\/Length\s+(\d+)\s*>>\s*stream\r?\n/g),
+        match => inflateSync(Buffer.from(match.input.slice(match.index + match[0].length, match.index + match[0].length + Number(match[1])), 'latin1')).toString('latin1')).join('\n');
       const text = Array.from(streams.matchAll(/<([\da-f]+)> Tj/gi),
         match => Buffer.from(match[1], 'hex').toString('latin1')).join('\n').replaceAll('\u00a0',' ');
       const details = text.match(/Detail penawaran per barang([\s\S]*?)Riwayat Submit Penawaran/);
@@ -174,7 +174,9 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
       assert.match(details[1], /APAR \(B00000207\)[\s\S]*8 PC\s+Rp\s*90\s+Rp\s*720/);
       assert.match(details[1], /Other \(missing\)[\s\S]*1 PC\s+Rp\s*10\s+Rp\s*10/);
       assert.match(details[1], /Subtotal \(Excl\. PPN\): Rp\s*730/);
-      assert.match(details[1], /PPN 11%: Rp\s*0\s*·\s*Incl\. PPN: Rp\s*730/);
+      assert.doesNotMatch(text, /PPN 11%/);
+      assert.match(text, /Non PPN\s*·\s*Rp\s*0/);
+      assert.match(details[1], /Non PPN: Rp\s*0\s*·\s*Incl\. PPN: Rp\s*730/);
       assert.ok(details[1].includes(currentDescription));
       assert.doesNotMatch(details[1], /shopee\.co\.id|RFQ description only/);
       const linkTargets = Array.from(streams.matchAll(/\/URI\s+<([\da-f]+)>/gi),
