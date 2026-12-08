@@ -1476,7 +1476,7 @@ export default function ReverseAuctionPage({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 min-h-0">
+          <div className="flex-1 overflow-y-auto min-h-0">
             {filteredAuctions.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-400">
                 Tidak ada lelang ditemukan.
@@ -1492,21 +1492,19 @@ export default function ReverseAuctionPage({
                     }}
                     type="button"
                     onClick={() => handleSelectAuction(a.id)}
-                    className={`w-full text-left p-4 cursor-pointer transition border-y-0 border-r-0 border-l-4 space-y-1.5 block ${
+                    className={`w-full text-left px-3 py-2 cursor-pointer transition border-t-0 border-r-0 border-l-4 border-b border-b-slate-300 space-y-0.5 block ${
                       isSelected
-                        ? 'bg-red-50/70 border-[#d01f3c]'
-                        : 'bg-white hover:bg-slate-50 border-transparent'
+                        ? 'bg-red-50/70 border-l-[#d01f3c]'
+                        : 'bg-white hover:bg-slate-50 border-l-transparent'
                     }`}
                   >
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-mono text-slate-400">{a.id}</span>
+                      <span className="flex-1 text-[10.5px] leading-tight text-slate-500">{a.deadline}</span>
                       <StatusBadge status={a.status} />
                     </span>
                     <span className="block text-xs font-bold text-slate-900 leading-snug">
                       {a.title}
-                    </span>
-                    <span className="block text-[10.5px] text-slate-400 truncate">
-                      {a.deadline}
                     </span>
                     <span className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
                       <span title="Total penawaran masuk dan jumlah vendor yang diundang ke RFQ ini">
