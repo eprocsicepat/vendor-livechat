@@ -167,8 +167,8 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
     ['Vendor Diundang', String(auction.vendors.length)],
     ['Total Penawaran', String(totalBids)],
     ['Pilihan pajak', 'PPN 11% atau Non PPN'],
-    ['Harga Terbaik (Excl. PPN)', best?.excl ?? '—'],
-    ['PPN 11%', best?.ppn ?? '—'],
+    ['Subtotal penawaran terbaik', best?.excl ?? '—'],
+    [best ? bidTaxLabel(best) : 'Pajak', best?.ppn ?? '—'],
     ['Harga Include PPN', best?.incl ?? '—'],
   ];
 
@@ -179,7 +179,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
             <td class="bold">${b.rank}</td>
             <td>${esc(b.vendor)}</td>
             <td class="num">${esc(b.excl)}</td>
-            <td class="num">${esc(b.ppn)}</td>
+            <td class="num">${bidTaxLabel(b)} · ${esc(b.ppn)}</td>
             <td class="num bold">${esc(b.incl)}</td>
             <td class="num">${b.count}</td>
             <td>${esc(b.time)}</td>
@@ -290,7 +290,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
 
   <h2>1. Peringkat penawaran</h2>
   <table>
-    <thead><tr><th>Peringkat</th><th>Vendor</th><th class="num">Excl. PPN</th><th class="num">PPN 11%</th><th class="num">Incl. PPN</th><th class="num">Bid</th><th>Waktu</th></tr></thead>
+    <thead><tr><th>Peringkat</th><th>Vendor</th><th class="num">Excl. PPN</th><th class="num">Pajak</th><th class="num">Incl. PPN</th><th class="num">Bid</th><th>Waktu</th></tr></thead>
     <tbody>${rankingRows}</tbody>
   </table>
 
@@ -810,7 +810,7 @@ export default function ReverseAuctionPage({
   const openBidForm = () => {
     setBidItemPrices({});
     setBidDocFile(null);
-    const lowest = selectedAuction?.bids[0]?.exclNumeric;
+    const lowest = selectedAuction?.bids.length ? Math.min(...selectedAuction.bids.map(bid => bid.exclNumeric)) : 0;
     if (lowest && lowest > 0) {
       const step = Math.min(500000, Math.max(1000, Math.round(lowest * 0.02)));
       setBidAmountRaw(String(Math.max(1000, lowest - step)));
@@ -1158,7 +1158,7 @@ export default function ReverseAuctionPage({
               ...(bidHasItems ? { items: bidItems } : {}),
             });
           }
-          updatedBids.sort((x, y) => x.exclNumeric - y.exclNumeric);
+          updatedBids.sort((x, y) => bidTotals(x.exclNumeric, x.taxMode).total - bidTotals(y.exclNumeric, y.taxMode).total);
           const ranked = updatedBids.map((b, i) => ({ ...b, rank: i + 1 }));
 
           const hasVendor = a.vendors.some((v) => v.name === vendorLabel);
@@ -2588,7 +2588,7 @@ export default function ReverseAuctionPage({
                       <p className="text-xs text-slate-500 mt-1 mb-0">
                         {simulationRole === 'vendor'
                           ? 'Rincian penawaran Anda untuk pengadaan ini.'
-                          : 'Rincian penawaran seluruh vendor, diurutkan dari harga terbaik.'}
+                          : 'Rincian penawaran seluruh vendor, diurutkan dari total terendah setelah pajak.'}
                       </p>
                     </div>
                     {selectedAuction.bids.length === 0 ? (

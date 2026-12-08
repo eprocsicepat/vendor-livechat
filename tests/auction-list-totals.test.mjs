@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { rankedBidLines } from '../worker/auction-attachment-pdf.mjs';
+import { rankedAuctionBids } from '../worker/dashboard-query.mjs';
 
 test('staff auction totals follow bids and invitations, including historical data', () => {
   const db = new DatabaseSync(':memory:');
@@ -84,11 +85,11 @@ test('an invited vendor sees staff card totals but only their own bids, invitati
 
   const worker = readFileSync('worker/index.js','utf8');
   const functionSource = name => worker.match(new RegExp('^async function ' + name + '\\([^]*?^}', 'm'))[0];
-  const handler = Function('__name', 'rankedBidLines',
+  const handler = Function('__name', 'rankedBidLines', 'rankedAuctionBids',
     worker.slice(worker.indexOf('var reply ='), worker.indexOf('function captureAudit')) +
     functionSource('bidItemSpecifications') + '\n' +
     functionSource('roomDetails') + '\n' + functionSource('roomRevision') + '\nreturn ' + functionSource('auctionApi')
-  )(fn => fn, rankedBidLines);
+  )(fn => fn, rankedBidLines, rankedAuctionBids);
   const db = {
     prepare: query => ({ bind(...values) {
       const statement = sql.prepare(query);

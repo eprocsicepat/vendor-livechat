@@ -1,5 +1,5 @@
 import { serveReoDashboard } from "./reo-dashboard.mjs";
-import { dashboardActivityQuery } from "./dashboard-query.mjs";
+import { dashboardActivityQuery, rankedAuctionBids } from "./dashboard-query.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
 var __freeze = Object.freeze;
@@ -419,15 +419,10 @@ async function bidItemSpecifications(db, bids, events, rfqItems) {
 
 async function roomDetails(db, auction, user, staff) {
   const visible = staff ? [auction.id] : [auction.id, user.id];
-  const bids = db.prepare(`WITH vendor_bids AS (
-    SELECT b.id AS bid_id, b.vendor_id, u.name AS vendor_name, b.amount, b.created_at, b.rowid AS sequence,
-           row_number() OVER(PARTITION BY b.vendor_id ORDER BY b.amount, b.created_at, b.rowid) AS best,
-           count(*) OVER(PARTITION BY b.vendor_id) AS bid_count
-    FROM auction_bids b JOIN users u ON u.id=b.vendor_id WHERE b.auction_id=?
-  ), ranked AS (
-    SELECT bid_id,vendor_id,vendor_name,amount,created_at,bid_count,row_number() OVER(ORDER BY amount,created_at,sequence) AS rank
-    FROM vendor_bids WHERE best=1
-  ) SELECT * FROM ranked ${staff ? "" : "WHERE vendor_id=?"} ORDER BY rank`).bind(...visible);
+  const bids = db.prepare(`WITH accessible AS (SELECT ? AS id), ${rankedAuctionBids}
+    SELECT b.bid_id,b.vendor_id,u.name AS vendor_name,b.amount,b.created_at,b.bid_count,b.position AS rank
+    FROM ranked b JOIN users u ON u.id=b.vendor_id ${staff ? "" : "WHERE b.vendor_id=?"}
+    ORDER BY b.position`).bind(...visible);
   const assignments = db.prepare(`SELECT av.vendor_id,u.name AS vendor_name,av.acknowledged_at
     FROM auction_current_assignments av JOIN users u ON u.id=av.vendor_id
     WHERE av.auction_id=? ${staff ? "" : "AND av.vendor_id=?"} ORDER BY u.name,av.vendor_id`).bind(...visible);
@@ -718,9 +713,11 @@ async function auctionApi(request, env, user) {
   if (method === "GET" && action === "report") {
     const statements = [
       db.prepare("SELECT * FROM auction_reports WHERE auction_id=?").bind(id),
-      db.prepare(`SELECT vendor_id,vendor_name,rank,amount,bid_count,acknowledged_at
-        FROM auction_report_results WHERE auction_id=? ${staff ? "" : "AND vendor_id=?"}
-        ORDER BY rank IS NULL,rank,vendor_name,vendor_id`).bind(...staff ? [id] : [id, user.id])
+      db.prepare(`WITH accessible AS (SELECT ?1 AS id), ${rankedAuctionBids}
+        SELECT s.vendor_id,s.vendor_name,b.bid_id,COALESCE(b.position,s.rank) AS rank,s.amount,s.bid_count,s.acknowledged_at
+        FROM auction_report_results s LEFT JOIN ranked b ON b.auction_id=s.auction_id AND b.vendor_id=s.vendor_id
+        WHERE s.auction_id=?1 ${staff ? "" : "AND s.vendor_id=?2"}
+        ORDER BY COALESCE(b.position,s.rank) IS NULL,rank,s.vendor_name,s.vendor_id`).bind(...staff ? [id] : [id, user.id])
     ];
     if (!staff) statements.push(db.prepare("SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?").bind(id, user.id));
     const [summary, rows, invitation] = await db.batch(statements);

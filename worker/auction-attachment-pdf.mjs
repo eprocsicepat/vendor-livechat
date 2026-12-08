@@ -279,9 +279,8 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   y -= 8 * MM;
 
   // Blok metadata 3 kolom x 4 baris (urutan sama dengan tampilan cetak).
-  const amounts = results.map(r => r.amount).filter(a => a != null);
-  const best = amounts.length ? Math.min(...amounts) : null;
-  const bestBid = results.find(row => row.amount != null && row.amount === best);
+  const bestBid = results.find(row => row.amount != null);
+  const best = bestBid?.amount;
   const closedEvent = [...events].reverse().find(e => {
     try { return e.type === "lifecycle" && JSON.parse(e.detail || "{}").to === "closed"; } catch { return false; }
   });
@@ -295,9 +294,9 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     ["Vendor diundang", String(final ? results.length : assignments.length)],
     ["Total penawaran", String(results.reduce((total, r) => total + (r.bid_count || 0), 0))],
     ["Pajak penawaran terbaik", bestBid ? taxLabel(bestBid) : "—"],
-    ["Harga terbaik (Excl. PPN)", best != null ? money(best, auction.currency) : "Belum ada penawaran"],
+    ["Subtotal penawaran terbaik", best != null ? money(best, auction.currency) : "Belum ada penawaran"],
     ["Nominal pajak", bestBid ? money(totalsFor(bestBid).tax, auction.currency) : "—"],
-    ["Harga include PPN", bestBid ? money(totalsFor(bestBid).total, auction.currency) : "—"],
+    ["Total penawaran terbaik (Incl. PPN)", bestBid ? money(totalsFor(bestBid).total, auction.currency) : "—"],
   ];
   const metaPadV = 2.5 * MM, metaPadH = 3.5 * MM;
   const metaColW = CONTENT_W / 3;
@@ -536,7 +535,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
 
   // 2. Detail penawaran per barang.
   sectionTitle(2, "Detail penawaran per barang");
-  paragraph("Rincian penawaran seluruh vendor, diurutkan dari harga terbaik.", {size: 8, color: MID, gap: 4 * MM});
+  paragraph("Rincian penawaran seluruh vendor, diurutkan dari total terendah setelah pajak.", {size: 8, color: MID, gap: 4 * MM});
   const linesByBid = rankedBidLines(events, results);
   const masterSpecs = new Map((detail.bidItemSpecifications ?? []).map(item => [item.code, item.spec]));
   for (const result of results) {

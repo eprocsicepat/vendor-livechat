@@ -209,4 +209,23 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
     sql.prepare("INSERT INTO portal_catalog(kind,id,record) VALUES ('barang',?,?)").run(duplicate.id,JSON.stringify(duplicate));
     assert.deepEqual((await get('a')).bidItemSpecifications,[]);
   });
+
+  await t.test('ranks current offers by gross total before vendor filtering, including closed reports', async () => {
+    sql.prepare("INSERT INTO auction_assignments VALUES ('free','waiting',?)").run(now);
+    const bid = (user,amount,taxMode) => request(user,'auctions/free/bid',{rfqVersion:1,amount,taxMode},201);
+    const ranks = rows => rows.map(r => [r.vendor_id,r.rank]);
+    const roomFor = async user => ranks((await request(user,'auctions/free')).bids);
+    await bid('vendor',100000); // Legacy default PPN. Both totals are 111,000.
+    await bid('waiting',111000,'non_ppn');
+    assert.deepEqual(await roomFor('staff'), [['vendor',1],['waiting',2]]);
+    await bid('waiting',99000,'non_ppn');
+    await bid('vendor',90123,'ppn');
+    const expected = [['waiting',1],['vendor',2]];
+    assert.deepEqual(await roomFor('staff'), expected);
+    assert.deepEqual(await roomFor('vendor'), [['vendor',2]]);
+    await request('staff','auctions/free/status',{status:'closed'});
+    assert.deepEqual(await roomFor('staff'), expected);
+    assert.deepEqual(ranks((await request('staff','auctions/free/report')).results), expected);
+    assert.deepEqual(ranks((await request('vendor','auctions/free/report')).results), [['vendor',2]]);
+  });
 });
