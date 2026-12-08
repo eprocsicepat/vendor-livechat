@@ -55,6 +55,7 @@ type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: 
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
 type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { alias?: string; id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
+type DiscussionRow = { alias?: string; id: string; actor_id: string; actor_name: string | null; actor_role: string | null; created_at: number; detail: string };
 type RoomDetail = { auction: AuctionRow; bids: BidRow[]; bidItemSpecifications: { code: string; spec: string | null }[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
 
 const STATUS_TO_UI: Record<AuctionRow['status'], AuctionStatus> = {
@@ -236,6 +237,7 @@ export default function ReverseAuctionReal({
   const [serverTime, setServerTime] = useState(() => Date.now());
   const [detail, setDetail] = useState<RoomDetail | null>(null);
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
+  const [discussionRows, setDiscussionRows] = useState<DiscussionRow[]>([]);
   const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [initialRef, setInitialRef] = useState<string | null>(null);
@@ -305,16 +307,21 @@ export default function ReverseAuctionReal({
         revisionRef.current = null;
         setDetail(null);
         setQuestions([]);
+        setDiscussionRows([]);
       } else if (!data.selectedDetail.unchanged) {
         revisionRef.current = null;
         setDetail(data.selectedDetail);
         try {
-          const ops = await apiJson<{ questions: QuestionRow[] }>(`/api/auctions/${data.selectedDetail.auction.id}/operations`, undefined, request.signal);
+          const ops = await apiJson<{ questions: QuestionRow[]; discussion?: DiscussionRow[] }>(`/api/auctions/${data.selectedDetail.auction.id}/operations`, undefined, request.signal);
           if (!current()) return;
           setQuestions(ops.questions);
+          setDiscussionRows(ops.discussion ?? []);
           revisionRef.current = data.selectedDetail.revision;
         } catch {
-          if (current()) setQuestions([]);
+          if (current()) {
+            setQuestions([]);
+            setDiscussionRows([]);
+          }
         }
       }
     } catch (e) {
@@ -330,6 +337,7 @@ export default function ReverseAuctionReal({
     revisionRef.current = null;
     setDetail(null);
     setQuestions([]);
+    setDiscussionRows([]);
     const poll = () => {
       if (!document.hidden && !activeRequest.current) void refresh();
     };
@@ -424,6 +432,7 @@ export default function ReverseAuctionReal({
       confirmedAt: a.acknowledged_at ? formatDateTimeWIB(a.acknowledged_at) : undefined,
     }));
     const history: AuctionHistoryItem[] = detail.events
+      .filter((e) => e.type !== 'discussion')
       .slice()
       .reverse()
       .map((e) => ({
@@ -463,10 +472,46 @@ export default function ReverseAuctionReal({
         });
       }
     }
+    for (const d of discussionRows) {
+      let payload: { text?: string; name?: string; role?: string } = {};
+      try {
+        payload = JSON.parse(d.detail) as typeof payload;
+      } catch {
+        continue;
+      }
+      const text = String(payload.text ?? '');
+      if (!text) continue;
+      if (payload.role === 'vendor') {
+        const name = d.actor_name ?? '';
+        const vendorKey = d.actor_id ?? (isVendor ? person.id : name);
+        const parts = splitVendorName(name);
+        discussions.push({
+          id: d.id,
+          senderRole: 'vendor',
+          vendorId: vendorKey,
+          alias: d.alias ?? getVendorAliasForAuction(detail.auction.reference, vendorKey),
+          vendorCompany: parts.company,
+          vendorName: parts.name,
+          text,
+          time: formatDateTimeWIB(d.created_at),
+          sentAt: d.created_at,
+        });
+      } else {
+        discussions.push({
+          id: d.id,
+          senderRole: 'procurement',
+          alias: 'PR',
+          procurementPic: d.actor_name ?? 'Tim Procurement',
+          text,
+          time: formatDateTimeWIB(d.created_at),
+          sentAt: d.created_at,
+        });
+      }
+    }
     discussions.sort((a, b) => a.sentAt - b.sentAt);
     const bidItemSpecifications = new Map((detail.bidItemSpecifications ?? []).map(item => [item.code, item.spec] as const));
     return { bids, bidItemSpecifications, history, vendors, discussions, bidDocIdsByVendor: {}, vendorDocIdsByName: {} };
-  }, [detail, questions, selectedUuid, isVendor, person.id]);
+  }, [detail, questions, discussionRows, selectedUuid, isVendor, person.id]);
 
   const handleSelectedAuctionChange = useCallback(
     (referenceId: string | null) => {
@@ -638,8 +683,11 @@ export default function ReverseAuctionReal({
       const pending = ops.questions
         .filter((q) => !q.answered_at)
         .sort((a, b) => a.created_at - b.created_at)[0];
-      if (!pending) throw new Error('Belum ada pertanyaan vendor yang menunggu jawaban.');
-      await apiJson(`/api/auctions/${uuid}/answer`, { questionId: pending.id, answer: msg.text });
+      if (pending) {
+        await apiJson(`/api/auctions/${uuid}/answer`, { questionId: pending.id, answer: msg.text });
+      } else {
+        await apiJson(`/api/auctions/${uuid}/discussion`, { text: msg.text });
+      }
     }
     revisionRef.current = null;
     await refreshRef.current();

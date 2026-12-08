@@ -839,12 +839,15 @@ async function auctionOperations(request, db, user, id, action) {
   const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
     (?=1 OR EXISTS (SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?))`).bind(id, Number(staff), id, user.id);
   if (request.method === "GET" && action === "operations") {
-    const [allowed, revisions, questions] = await db.batch([
+    const [allowed, revisions, questions, discussionEvents] = await db.batch([
       accessibleAuction,
       db.prepare("SELECT version,specification,reason,created_at FROM auction_revisions WHERE auction_id=? ORDER BY version DESC").bind(id),
       db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
         FROM auction_questions q JOIN users u ON u.id=q.vendor_id
-        WHERE q.auction_id=? ORDER BY q.created_at DESC,q.id`).bind(id)
+        WHERE q.auction_id=? ORDER BY q.created_at DESC,q.id`).bind(id),
+      db.prepare(`SELECT e.id,e.actor_id,e.created_at,e.detail,u.name AS actor_name,u.role AS actor_role
+        FROM auction_events e LEFT JOIN users u ON u.id=e.actor_id
+        WHERE e.auction_id=? AND e.type='discussion' ORDER BY e.created_at ASC,e.id`).bind(id)
     ]);
     const access = allowed.results[0];
     if (!access) return problem("Auction tidak ditemukan.", 404);
@@ -854,7 +857,13 @@ async function auctionOperations(request, db, user, id, action) {
       if (staff) return { ...row, alias };
       return { ...row, alias, vendor_name: alias, vendor_id: row.vendor_id === user.id ? user.id : "alias:" + alias };
     });
-    return respond({ revisions: revisions.results, questions: discussion, canAsk });
+    const discussionMessages = discussionEvents.results.map(row => {
+      if (row.actor_role !== "vendor") return row;
+      const alias = getVendorAliasForAuction(access.reference, row.actor_id);
+      if (staff) return { ...row, alias };
+      return { ...row, alias, actor_name: row.actor_id === user.id ? row.actor_name : alias, actor_id: row.actor_id === user.id ? user.id : "alias:" + alias };
+    });
+    return respond({ revisions: revisions.results, questions: discussion, discussion: discussionMessages, canAsk });
   }
   if (!await accessibleAuction.first()) return problem("Auction tidak ditemukan.", 404);
   if (request.method !== "POST") return problem("Metode tidak tersedia.", 405);
@@ -916,6 +925,18 @@ async function auctionOperations(request, db, user, id, action) {
     const result = await db.prepare(`UPDATE auction_questions SET answer=?,answered_by=?,answered_at=?
       WHERE id=? AND auction_id=? AND answered_at IS NULL`).bind(answer, user.id, now2, questionId, id).run();
     return result.meta.changes ? respond({ ok: true }) : problem("Pertanyaan tidak tersedia atau sudah dijawab.", 409);
+  }
+  if (action === "discussion") {
+    const text = field(body?.text, 4e3);
+    if (!text) return problem("Isi pesan diskusi (maksimum 4.000 karakter).", 400);
+    const result = await db.prepare(`INSERT INTO auction_events(id,auction_id,actor_id,type,created_at,detail)
+      SELECT ?1,id,?2,'discussion',?3,json_object('text',?4,'name',?5,'role',?6)
+      FROM visible_auctions WHERE id=?7 AND
+      (?8=1 OR ((status='paused' OR (status IN ('draft','live') AND deadline>?3))
+        AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=auctions.id AND vendor_id=?9)))`)
+      .bind(crypto.randomUUID(), user.id, now2, text, user.name, user.role, id, Number(staff), user.id).run();
+    if (!result.meta.changes) return problem("Diskusi tidak tersedia untuk lelang ini.", 409);
+    return respond({ ok: true }, 201);
   }
   return problem("Akses ditolak.", 403);
 }
@@ -3865,7 +3886,7 @@ async function routeApi(request, env, executionContext) {
   }
   if (path === "/api/auctions" || path.startsWith("/api/auctions/")) {
     const user = (await getSession(request, env))?.user;
-    const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|edit|questions|answer)$/.exec(path);
+    const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|edit|questions|answer|discussion)$/.exec(path);
     if (operation) return auctionOperations(request, env.DB, user, operation[1], operation[2]);
     return auctionApi(request, env, user);
   }
