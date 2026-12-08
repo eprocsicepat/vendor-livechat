@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReverseAuctionPage from './ReverseAuctionPage';
-import { formatAuctionMoney } from '../auctionMoney';
+import { bidTotals, formatAuctionMoney } from '../auctionMoney';
 import { getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
@@ -409,15 +409,16 @@ export default function ReverseAuctionReal({
           // Detail lama tanpa JSON valid; abaikan rincian.
         }
       }
-      const ppn = taxable ? Math.round(b.amount * 0.11 * 100) / 100 : 0;
+      const taxMode = taxable ? "ppn" : "non_ppn";
+      const { tax, total } = bidTotals(b.amount, taxMode);
       return {
         rank: b.rank,
         vendor: b.vendor_name,
         excl: formatAuctionMoney(b.amount, detail.auction.currency),
         exclNumeric: b.amount,
-        taxMode: taxable ? "ppn" : "non_ppn",
-        ppn: formatAuctionMoney(ppn, detail.auction.currency),
-        incl: formatAuctionMoney(Math.round((b.amount + ppn) * 100) / 100, detail.auction.currency),
+        taxMode,
+        ppn: formatAuctionMoney(tax, detail.auction.currency),
+        incl: formatAuctionMoney(total, detail.auction.currency),
         count: b.bid_count,
         time: formatDateTimeWIB(b.created_at),
         file: fileByVendor[b.vendor_name] ?? 'Penawaran_Vendor.pdf',

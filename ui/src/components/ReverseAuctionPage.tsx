@@ -1,5 +1,5 @@
 import AuctionInvitations from './AuctionInvitations';
-import { formatAuctionMoney, parseBidPrice } from '../auctionMoney';
+import { bidTotals, formatAuctionMoney, lowestBidTotal, parseBidPrice } from '../auctionMoney';
 import { formatAuctionCountdown } from '../auctionTime';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
@@ -685,6 +685,8 @@ export default function ReverseAuctionPage({
     };
   }, [baseSelectedAuction, selectedAuctionDetails]);
 
+  const lowestIncl = useMemo(() => lowestBidTotal(selectedAuction?.bids ?? []), [selectedAuction?.bids]);
+
   const summaryHtml = useMemo(
     () => (printModalOpen && selectedAuction ? buildSummaryHtml(selectedAuction, userName) : ''),
     [printModalOpen, selectedAuction, userName]
@@ -732,8 +734,7 @@ export default function ReverseAuctionPage({
     : aggregatePrice ?? 0;
   const pricesValid = Number.isSafeInteger(bidTotalExcl) &&
     (bidHasItems ? bidItems.length === pricedItems.length : aggregatePrice !== null);
-  const previewPpn = Math.round(bidTotalExcl * (taxMode === "ppn" ? 0.11 : 0) * 100) / 100;
-  const previewIncl = Math.round((bidTotalExcl + previewPpn) * 100) / 100;
+  const { tax: previewPpn, total: previewIncl } = bidTotals(bidTotalExcl, taxMode);
 
   const formIsEdit = editMode && !!selectedAuction;
   const formLegacyEdit = formIsEdit && !selectedAuction!.specItems?.length;
@@ -1116,8 +1117,7 @@ export default function ReverseAuctionPage({
         return;
       }
     } else {
-      const ppnVal = Math.round(numeric * (taxMode === "ppn" ? 0.11 : 0) * 100) / 100;
-      const inclVal = Math.round((numeric + ppnVal) * 100) / 100;
+      const { tax: ppnVal, total: inclVal } = bidTotals(numeric, taxMode);
       const vendorLabel = `${userRoleLabel} - ${userName}`;
       const nowStr = new Date().toLocaleTimeString('id-ID', {
         hour: '2-digit',
@@ -2278,9 +2278,7 @@ export default function ReverseAuctionPage({
                           Penawaran Terendah (Incl. PPN)
                         </span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-emerald-600 mt-0.5">
-                          {selectedAuction.bids[0]
-                            ? selectedAuction.bids[0].incl
-                            : 'Belum ada bid'}
+                          {lowestIncl === null ? 'Belum ada bid' : formatMoney(lowestIncl)}
                         </div>
                       </div>
                       <div className="py-3.5 sm:py-0 sm:px-4">

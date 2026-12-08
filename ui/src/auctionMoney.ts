@@ -1,3 +1,15 @@
+import { bidTotals } from '../../worker/auction-tax.mjs';
+export { bidTotals };
+
+export function lowestBidTotal(bids: ReadonlyArray<{ exclNumeric: number; taxMode?: "ppn" | "non_ppn" }>): number | null {
+  let lowest: number | null = null;
+  for (const bid of bids) {
+    const { total } = bidTotals(bid.exclNumeric, bid.taxMode);
+    if (lowest === null || total < lowest) lowest = total;
+  }
+  return lowest;
+}
+
 const digits = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 
 export function formatAuctionMoney(amount: number, currency: string): string {

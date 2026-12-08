@@ -55,8 +55,7 @@ end`},ac=function(){for(var e=[],t=0;t<arguments.length;t++)e[t]=arguments[t];re
 // riwayat, vendor diundang + jejak audit, dan footer halaman.
 const PDFDocument = _e, StandardFonts = ar, rgb = _, PDFHexString = z;
 
-const PPN_RATE = 0.11;
-const ppnOf = amount => Math.round(amount * PPN_RATE);
+import { bidTotals } from "./auction-tax.mjs";
 const money = (amount, currency) => new Intl.NumberFormat("id-ID", {style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2}).format(amount);
 const dateTime = value => new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta"}).format(value) + " WIB";
 const dateTimeShort = value => new Intl.DateTimeFormat("id-ID", {day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta"}).format(value).replace(",", "") + " WIB";
@@ -145,7 +144,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     try { return JSON.parse(event.detail)?.taxMode === "non_ppn"; } catch { return false; }
   }).map(event => event.id));
   const taxLabel = row => nonTaxable.has(row.bid_id) ? "Non PPN" : "PPN 11%";
-  const bidTax = row => nonTaxable.has(row.bid_id) ? 0 : ppnOf(row.amount);
+  const totalsFor = row => bidTotals(row.amount, nonTaxable.has(row.bid_id) ? "non_ppn" : "ppn");
   const doc = await PDFDocument.create();
   const title = (final ? "Laporan Akhir " : "Ringkasan ") + (report?.report.reference ?? auction.reference);
   doc.setTitle(clean(title));
@@ -297,8 +296,8 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     ["Total penawaran", String(results.reduce((total, r) => total + (r.bid_count || 0), 0))],
     ["Pajak penawaran terbaik", bestBid ? taxLabel(bestBid) : "—"],
     ["Harga terbaik (Excl. PPN)", best != null ? money(best, auction.currency) : "Belum ada penawaran"],
-    ["Nominal pajak", bestBid ? money(bidTax(bestBid), auction.currency) : "—"],
-    ["Harga include PPN", bestBid ? money(best + bidTax(bestBid), auction.currency) : "—"],
+    ["Nominal pajak", bestBid ? money(totalsFor(bestBid).tax, auction.currency) : "—"],
+    ["Harga include PPN", bestBid ? money(totalsFor(bestBid).total, auction.currency) : "—"],
   ];
   const metaPadV = 2.5 * MM, metaPadH = 3.5 * MM;
   const metaColW = CONTENT_W / 3;
@@ -529,7 +528,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     ],
     rows: results.map(r => [
       r.rank ?? "—", r.vendor_name,
-      money(r.amount, auction.currency), r.amount == null ? "—" : taxLabel(r) + " · " + money(bidTax(r), auction.currency), money(r.amount + bidTax(r), auction.currency),
+      money(r.amount, auction.currency), r.amount == null ? "—" : taxLabel(r) + " · " + money(totalsFor(r).tax, auction.currency), money(totalsFor(r).total, auction.currency),
       r.bid_count ?? "—", dateTimeShort(r.created_at ?? r.acknowledged_at),
     ]),
   });
@@ -543,7 +542,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   for (const result of results) {
     const items = linesByBid.get(result.bid_id);
     paragraph((result.rank ?? "-") + ". " + result.vendor_name, {f: bold, size: 10, gap: 2 * MM});
-    paragraph("Subtotal (Excl. PPN): " + money(result.amount, auction.currency) + "  ·  " + taxLabel(result) + ": " + money(bidTax(result), auction.currency) + "  ·  Incl. PPN: " + money(result.amount + bidTax(result), auction.currency), {f: bold, size: 9, gap: 3 * MM});
+    paragraph("Subtotal (Excl. PPN): " + money(result.amount, auction.currency) + "  ·  " + taxLabel(result) + ": " + money(totalsFor(result).tax, auction.currency) + "  ·  Incl. PPN: " + money(totalsFor(result).total, auction.currency), {f: bold, size: 9, gap: 3 * MM});
     if (items) {
       drawTable({
         fontSize: 8, padV: 1.5 * MM, padH: 2 * MM, emptyText: "Belum ada rincian barang.",
