@@ -915,7 +915,7 @@ async function auctionOperations(request, db, user, id, action) {
     const result = await db.prepare(`INSERT INTO auction_questions(id,auction_id,vendor_id,question,created_at)
       SELECT ?,id,?,?,? FROM visible_auctions WHERE id=? AND
       (status='paused' OR (status IN ('draft','live') AND deadline>?))
-      AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=auctions.id AND vendor_id=?)`).bind(crypto.randomUUID(), user.id, question, now2, id, now2, user.id).run();
+      AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=visible_auctions.id AND vendor_id=?)`).bind(crypto.randomUUID(), user.id, question, now2, id, now2, user.id).run();
     if (!result.meta.changes) return problem("Sesi tanya jawab sudah ditutup.", 409);
     return respond({ ok: true }, 201);
   }
@@ -933,7 +933,7 @@ async function auctionOperations(request, db, user, id, action) {
       SELECT ?1,id,?2,'discussion',?3,json_object('text',?4,'name',?5,'role',?6)
       FROM visible_auctions WHERE id=?7 AND
       (?8=1 OR ((status='paused' OR (status IN ('draft','live') AND deadline>?3))
-        AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=auctions.id AND vendor_id=?9)))`)
+        AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=visible_auctions.id AND vendor_id=?9)))`)
       .bind(crypto.randomUUID(), user.id, now2, text, user.name, user.role, id, Number(staff), user.id).run();
     if (!result.meta.changes) return problem("Diskusi tidak tersedia untuk lelang ini.", 409);
     return respond({ ok: true }, 201);
