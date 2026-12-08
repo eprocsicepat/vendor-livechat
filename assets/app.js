@@ -66,7 +66,7 @@ const actionIcon = (name) => {
   return '<svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || "") + '</svg>';
 };
 const state = {user:null,needsSetup:false,projects:[],users:[],project:null,topics:[],topic:null,messages:[],page:"projects",socket:null,socketTopic:null,reconnect:null,socketPing:null,wsState:"offline",selectedFiles:[],replyTo:null,search:"",publishFileId:null};
-Object.assign(state, {page:"home", selectedUsers:new Set(), userSearch:"", searchResults:null, passwordChangeRequired:false,
+Object.assign(state, {page:"home", selectedUsers:new Set(), userSearch:"", supplierFilter:"all", searchResults:null, passwordChangeRequired:false,
   categories:[],workspaceTopics:[],topicUnreadCount:0,supportInbox:[],supportUnanswered:[],supportHistory:[],supportTab:"unanswered",supportSearch:"",supportTabCounts:{unanswered:0,open:0,history:0},supportServerTimeOffset:0,supportAgents:[],supportSelected:null,supportMessages:[],agentStatus:"offline",supportAwaitingCount:0,vendorTotal:0,vendorProfile:null});
 let passwordChangePending=false;
 const supportState = {open:false,minimized:false,conversation:null,messages:[],socket:null,socketId:null,ping:null,reconnect:null,adminSocket:null,adminPing:null,adminReconnect:null,adminPoll:null,adminHeartbeat:null,unread:0,loaded:false,loading:false};
@@ -452,7 +452,7 @@ function clearSessionView(){
   });
   Object.assign(state,{
     user:null,projects:[],project:null,topic:null,topics:[],messages:[],context:null,chatHistory:null,users:[],
-    userSearch:"",search:"",searchResults:null,searchError:null,loginReturn:null,selectedFiles:[],
+    userSearch:"",supplierFilter:"all",search:"",searchResults:null,searchError:null,loginReturn:null,selectedFiles:[],
     replyTo:null,publishFileId:null,passwordChangeRequired:false,workspaceTopics:[],workspaceSearch:"",topicUnreadCount:0,
     supportInbox:[],supportUnanswered:[],supportHistory:[],supportTab:"unanswered",supportSearch:"",supportTabCounts:{unanswered:0,open:0,history:0},supportServerTimeOffset:0,supportAgents:[],supportSelected:null,supportMessages:[],agentStatus:"offline",supportAwaitingCount:0,
   });
@@ -1210,23 +1210,34 @@ function projectsView(){
     <div id="directory-results">${directoryResults()}</div>
   </div>`;
 }
+function supplierFilters(){
+  const vendors=state.users.filter(user=>user.role==="vendor");
+  const filled=vendors.filter(user=>user.supplier_code).length;
+  return [["all","Semua pengguna",state.users.length],["missing","Belum diisi",vendors.length-filled],["filled","Sudah diisi",filled]]
+    .map(([key,label,count])=>`<button type="button" data-action="filter-supplier" data-filter="${key}" aria-pressed="${state.supplierFilter===key}">${label} <b>${count}</b></button>`).join("");
+}
 function usersView(){
   return `<div class="section-head"><div><h2>Kelola Pengguna</h2><p>Super Admin dapat membuat akun Procurement dan mengelola akun vendor.</p></div><button class="btn btn-primary" data-action="create-procurement">＋ Tambah Procurement</button></div>
     <div class="row wrap users-toolbar">
-      <label for="user-search">Cari pengguna</label>
-      <input id="user-search" class="input" type="search" value="${esc(state.userSearch)}" placeholder="Nama, username, role, atau status">
+      <label class="user-search-field" for="user-search">Cari pengguna<input id="user-search" class="input" type="search" value="${esc(state.userSearch)}" placeholder="Nama, username, atau kode SAP"></label>
+      <div class="user-supplier-filters"><span id="supplier-filter-label">Kode supplier SAP</span><div id="supplier-filters" role="group" aria-labelledby="supplier-filter-label">${supplierFilters()}</div></div>
+      <div class="user-tools">
       <button id="bulk-remove-button" class="btn btn-danger" data-action="bulk-remove" ${state.selectedUsers.size?"":"disabled"}>Hapus Akun Terpilih (${state.selectedUsers.size})</button>
       <button class="btn btn-ghost" data-action="export-users">Export XLSX</button>
-      <strong class="vendor-total" id="vendor-total" aria-live="polite">Total ${state.vendorTotal} Vendor</strong>
+      </div>
+      <span class="vendor-total" id="vendor-total" aria-live="polite">Total ${state.vendorTotal} vendor</span>
     </div>
     <div id="user-results">${userRows()}</div>`;
 }
 function userRows(){
   const term=state.userSearch.trim().toLowerCase();
-  const users=state.users.filter(user=>[user.name,user.username,user.role,user.status].some(value=>value.toLowerCase().includes(term)));
-  if(!users.length)return `<div class="card empty"><strong>${term?"Pengguna tidak ditemukan":"Belum ada pengguna"}</strong></div>`;
+  const users=state.users.filter(user=>{
+    if(state.supplierFilter!=="all" && (user.role!=="vendor" || Boolean(user.supplier_code)!==(state.supplierFilter==="filled")))return false;
+    return [user.name,user.username,user.role,user.status,user.supplier_code].some(value=>String(value??"").toLowerCase().includes(term));
+  });
+  if(!users.length)return `<div class="card empty" role="status"><strong>${term?"Tidak ada pengguna yang cocok dengan pencarian.":state.supplierFilter==="missing"?"Semua vendor sudah memiliki kode supplier SAP.":state.supplierFilter==="filled"?"Belum ada vendor dengan kode supplier SAP.":"Belum ada pengguna."}</strong></div>`;
   return `<div class="card user-table"><table>
-    <thead><tr><th scope="col">Pilih</th><th scope="col">Pengguna</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Terdaftar</th><th scope="col">Login Terakhir</th><th scope="col">Aksi</th></tr></thead>
+    <thead><tr><th scope="col">Pilih</th><th scope="col">Pengguna</th><th scope="col">Kode supplier SAP</th><th scope="col">Role</th><th scope="col">Status akun</th><th scope="col">Terdaftar</th><th scope="col">Login terakhir</th><th scope="col">Aksi</th></tr></thead>
     <tbody>${users.map(user=>`<tr>
       <td>${user.role==="vendor"?`<input type="checkbox" data-select-user="${esc(user.id)}" aria-label="Pilih @${esc(user.username)}" ${state.selectedUsers.has(user.id)?"checked":""}>`:""}</td>
       <td>
@@ -1236,10 +1247,13 @@ function userRows(){
           ${state.user?.role==="admin"&&user.status==="active"?`<button class="btn btn-ghost btn-small" type="button" data-action="reset-procurement-password" data-id="${esc(user.id)}" aria-label="Reset Password @${esc(user.username)}">Reset Password</button>`:""}
         </div>
       </td>
-      <td>${user.role==="procurement"?"Procurement":"Vendor"}</td>
-      <td><span class="pill ${user.status==="active"?"open":"closed"}">${esc(user.status)}</span></td>
-      <td class="soft">${fmtTime(user.created_at)}</td>
-      <td class="soft">${user.last_login?fmtLogin.format(user.last_login):"Belum Pernah"}</td>
+      <td data-label="Kode supplier SAP" class="user-supplier-cell">${user.role==="vendor"?`
+        <span class="supplier-state ${user.supplier_code?"is-filled":"is-missing"}">${user.supplier_code?"Sudah diisi":"Belum diisi"}</span>
+        <button type="button" class="supplier-code-action" data-action="edit-supplier-code" data-id="${esc(user.id)}" aria-label="${user.supplier_code?"Ubah":"Isi"} kode supplier SAP untuk @${esc(user.username)}">${user.supplier_code?esc(user.supplier_code):"Isi kode"}</button>`:'<span class="soft">Tidak berlaku</span>'}</td>
+      <td data-label="Role">${user.role==="procurement"?"Procurement":"Vendor"}</td>
+      <td data-label="Status akun"><span class="pill ${user.status==="active"?"open":"closed"}">${esc(user.status)}</span></td>
+      <td data-label="Terdaftar" class="soft">${fmtTime(user.created_at)}</td>
+      <td data-label="Login terakhir" class="soft">${user.last_login?fmtLogin.format(user.last_login):"Belum Pernah"}</td>
       <td><div class="row wrap">
         ${user.status==="active"?`<button class="btn btn-danger btn-small" data-user-status="${esc(user.id)}" data-status="blocked">Blokir</button>`:`<button class="btn btn-primary btn-small" data-user-status="${esc(user.id)}" data-status="active">Aktifkan</button>`}
         ${user.role==="procurement"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-procurement" data-id="${esc(user.id)}">Hapus Akun</button>`:""}
@@ -1550,7 +1564,7 @@ async function refreshDirectoryView() {
       if (state.vendorTotal !== vendorTotal) {
         state.vendorTotal = vendorTotal;
         const count = $("#vendor-total");
-        if (count) count.textContent = `Total ${vendorTotal} Vendor`;
+        if (count) count.textContent = `Total ${vendorTotal} vendor`;
       }
       if (!changed(state.users, users)) return;
       const results = $("#user-results");
@@ -1559,6 +1573,7 @@ async function refreshDirectoryView() {
         return;
       }
       setUserRows(users);
+      updateDirectoryMarkup($("#supplier-filters"),supplierFilters());
       updateDirectoryMarkup(results, userRows());
       const bulk = $("#bulk-remove-button");
       bulk.disabled = state.selectedUsers.size === 0;
@@ -3519,7 +3534,15 @@ document.addEventListener("click",async event=>{
       if(action==="users"){await loadUsers();go("users","#/users")}
       if(action==="bulk-remove")removeAccountsModal(state.selectedUsers);
       if(action==="remove-account")removeAccountsModal(new Set([control.dataset.id]));
-      if(action==="edit-account-name")editAccountNameModal(control.dataset.id);
+      if(action==="filter-supplier"){
+        state.supplierFilter=control.dataset.filter;
+        for(const button of $("#supplier-filters").querySelectorAll("button"))button.setAttribute("aria-pressed",String(button===control));
+        updateDirectoryMarkup($("#user-results"),userRows());
+      }
+      if(action==="edit-account-name"||action==="edit-supplier-code"){
+        editAccountNameModal(control.dataset.id);
+        if(action==="edit-supplier-code")$('#modal-root input[name="supplier_code"]')?.focus();
+      }
       if(action==="reset-procurement-password")await resetProcurementPassword(control);
       if(action==="create-procurement")procurementModal();
       if(action==="close-modal")closeModal();
