@@ -67,6 +67,31 @@ export default function Catalog({ kind, common }: {
       setSaving(false);
     }
   }
+  async function importItems(items: MasterItem[]) {
+    if (!ready.current) throw new Error('Tunggu sampai daftar barang berhasil dimuat.');
+    if (pending.current) throw new Error('Tunggu sampai penyimpanan sebelumnya selesai.');
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch('/api/catalog/barang/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ records: items }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.ok !== true) {
+        throw new Error(data?.error || 'Impor gagal dikonfirmasi. Muat ulang daftar sebelum mencoba kembali.');
+      }
+      setRecords(previous => [...previous, ...items]);
+    } catch (e) {
+      if (e instanceof TypeError) throw new Error('Koneksi terputus. Muat ulang daftar untuk memeriksa hasil impor.');
+      throw e;
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  }
   async function toggle(id: string) {
     const row = records.find(r => r.id === id);
     if (!row || !('status' in row)) return false;
@@ -79,7 +104,7 @@ export default function Catalog({ kind, common }: {
   }
   return <>
     {error && <p role="alert" className="fixed top-3 right-3 z-[100] bg-white p-3 text-red-800 shadow">{error}</p>}
-    {kind === 'barang' ? <BarangPage {...common} saving={saving} items={records as MasterItem[]} onSaveItem={save} onToggleItemStatus={toggle}/> :
+    {kind === 'barang' ? <BarangPage {...common} saving={saving} items={records as MasterItem[]} onSaveItem={save} onImportItems={importItems} onToggleItemStatus={toggle}/> :
      kind === 'alamat' ? <AlamatPage {...common} saving={saving} addresses={records as MasterAddress[]} onSaveAddress={save} onToggleAddressStatus={toggle}/> :
      <VendorPage {...common} saving={saving} directoryEntries={records as VendorDirectoryEntry[]} loadVendorLogs={loadVendorLogs}
        onAddDirectoryEntry={row => save(row, true, 'Tambah vendor')} onUpdateDirectoryEntry={updateVendor}

@@ -77,6 +77,30 @@ interface ReverseAuctionPageProps {
 type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti';
 type DetailTab = 'ringkasan' | 'detail' | 'diskusi' | 'riwayat' | 'vendor';
 
+interface DriveStatus {
+  folderReady: boolean;
+  folderName?: string;
+  folderMessage?: string;
+  canPrepareFolder: boolean;
+  authorized: boolean;
+  storageReady: boolean;
+  configured: boolean;
+  callbackUrl: string;
+}
+
+function driveFolderNote(status: DriveStatus) {
+  if (status.folderReady) {
+    return status.folderName ? `Folder siap menerima dokumen penawaran: ${status.folderName}.` : 'Folder siap menerima dokumen penawaran.';
+  }
+  if (status.folderMessage) {
+    return status.canPrepareFolder ? `${status.folderMessage} Pilih Uji unggah PDF untuk menyiapkan dan menguji folder.` : status.folderMessage;
+  }
+  if (!status.storageReady) return 'Periksa penyimpanan konfigurasi Google Drive di Cloudflare.';
+  if (!status.configured) return 'Lengkapi konfigurasi Google Drive dan periksa Redirect URI di Cloudflare.';
+  if (!status.authorized) return 'Hubungkan akun Google Drive untuk menyimpan dokumen penawaran.';
+  return 'Folder belum siap. Gunakan Uji unggah PDF untuk memeriksa akses.';
+}
+
 async function downloadBidPdf(url: string, filename: string) {
   const response = await fetch(url);
   if (!response.ok) {
@@ -387,9 +411,65 @@ export default function ReverseAuctionPage({
   const [bidDocFile, setBidDocFile] = useState<File | null>(null);
 
   // Google Drive interactive state
-  const [driveConnected, setDriveConnected] = useState(false);
-  const [driveTesting, setDriveTesting] = useState(false);
-  const [driveSyncNote, setDriveSyncNote] = useState('Klik Uji unggah PDF untuk memeriksa akses folder.');
+  const isDriveAdmin = simulationRole === 'procurement' && userRoleLabel === 'Super Admin';
+  const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null);
+  const [driveCheck, setDriveCheck] = useState<{ ready: boolean; note: string } | null>(null);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const driveRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!driveModalOpen || !isDriveAdmin) return;
+    const request = new AbortController();
+    driveRequest.current = request;
+    async function loadDriveStatus() {
+      try {
+        const response = await fetch('/api/auctions/drive/status', { signal: request.signal, cache: 'no-store' });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || typeof result?.folderReady !== 'boolean') {
+          throw new Error(result?.error || 'Status folder gagal dimuat. Tutup dan buka kembali pengaturan Drive.');
+        }
+        if (!request.signal.aborted) setDriveStatus(result);
+      } catch (error) {
+        if (!request.signal.aborted) setDriveCheck({ ready: false, note: error instanceof Error ? error.message : 'Status folder gagal dimuat.' });
+      } finally {
+        if (!request.signal.aborted) setDriveBusy(false);
+      }
+    }
+    void loadDriveStatus();
+    return () => {
+      request.abort();
+      driveRequest.current = null;
+    };
+  }, [driveModalOpen, isDriveAdmin]);
+
+  const openDriveSettings = () => {
+    setDriveStatus(null);
+    setDriveCheck(null);
+    setDriveBusy(true);
+    setDriveModalOpen(true);
+  };
+
+  async function testDriveUpload() {
+    const request = driveRequest.current;
+    if (!isDriveAdmin || !request || driveBusy) return;
+    setDriveBusy(true);
+    setDriveCheck({ ready: false, note: 'Sedang menguji unggahan PDF…' });
+    try {
+      const response = await fetch('/api/auctions/drive/check-upload', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: request.signal,
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.message) throw new Error(result?.error || 'Uji unggah gagal.');
+      if (!request.signal.aborted) setDriveCheck({ ready: true, note: result.message });
+    } catch (error) {
+      if (!request.signal.aborted) setDriveCheck({ ready: false, note: error instanceof Error ? error.message : 'Uji unggah gagal.' });
+    } finally {
+      if (!request.signal.aborted) setDriveBusy(false);
+    }
+  }
+
+  const driveReady = driveCheck?.ready ?? driveStatus?.folderReady ?? false;
+  const driveNote = driveCheck?.note ?? (driveStatus ? driveFolderNote(driveStatus) : 'Memeriksa akses folder Google Drive…');
 
   // Lampiran penawaran: PDF terbaru dari tiap vendor (diunduh dari dokumen asli).
 
@@ -1430,9 +1510,9 @@ export default function ReverseAuctionPage({
                 >
                   + Buat Sesi Submit Penawaran
                 </button>
-                {userRoleLabel === 'Super Admin' && <button
+                {isDriveAdmin && <button
                   type="button"
-                  onClick={() => setDriveModalOpen(true)}
+                  onClick={openDriveSettings}
                   title="Pengaturan Google Drive"
                   className="inline-flex items-center gap-1.5 text-xs px-2.5 py-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition shrink-0 cursor-pointer"
                 >
@@ -2846,17 +2926,20 @@ export default function ReverseAuctionPage({
       </div>
 
       {/* MODAL PENGATURAN GOOGLE DRIVE */}
-      {driveModalOpen && (
+      {isDriveAdmin && driveModalOpen && (
         <div
           onClick={() => setDriveModalOpen(false)}
           className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50 no-print"
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="drive-settings-title"
             onClick={(e) => e.stopPropagation()}
             className="bg-white border border-slate-200 rounded-xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4 shadow-2xl"
           >
             <div className="flex justify-between items-center">
-              <h3 className="font-bold text-slate-900 m-0 text-base">
+              <h3 id="drive-settings-title" className="font-bold text-slate-900 m-0 text-base">
                 Google Drive untuk Dokumen Penawaran
               </h3>
               <button
@@ -2869,51 +2952,35 @@ export default function ReverseAuctionPage({
               </button>
             </div>
             <div
+              role="status"
               className={`flex items-center gap-2 text-xs p-2.5 rounded-lg ${
-                driveConnected ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'
+                driveReady ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'
               }`}
             >
-              <i className={`bi ${driveConnected ? 'bi-check-circle-fill' : 'bi-arrow-repeat'}`} />
-              <span>{driveSyncNote}</span>
+              <i className={`bi ${driveReady ? 'bi-check-circle-fill' : 'bi-arrow-repeat'}`} aria-hidden="true" />
+              <span>{driveNote}</span>
             </div>
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-slate-500 block">
                 Redirect URI Google OAuth
               </span>
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-[11px] text-sky-600 break-all font-mono">
-                https://vendor-livechat.eprocsicepat.workers.dev/api/auctions/drive/callback
+                {driveStatus?.callbackUrl || new URL('/api/auctions/drive/callback', window.location.origin).href}
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                disabled={driveTesting}
+                disabled={driveBusy}
                 onClick={() => window.location.assign('/api/auctions/drive/connect')}
                 className="px-3.5 py-2 text-xs font-medium border border-slate-300 bg-white rounded-lg hover:bg-slate-50 cursor-pointer"
               >
-                Hubungkan ulang
+                {driveStatus?.authorized ? 'Hubungkan ulang' : 'Hubungkan Google Drive'}
               </button>
               <button
                 type="button"
-                disabled={driveTesting}
-                onClick={async () => {
-                  setDriveTesting(true);
-                  setDriveConnected(false);
-                  setDriveSyncNote('Sedang menguji unggahan PDF...');
-                  try {
-                    const response = await fetch('/api/auctions/drive/check-upload', {
-                      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-                    });
-                    const result = await response.json();
-                    if (!response.ok || !result.message) throw new Error(result.error || 'Uji unggah gagal.');
-                    setDriveSyncNote(result.message);
-                    setDriveConnected(true);
-                  } catch (error) {
-                    setDriveSyncNote(error instanceof Error ? error.message : 'Uji unggah gagal.');
-                  } finally {
-                    setDriveTesting(false);
-                  }
-                }}
+                disabled={driveBusy}
+                onClick={testDriveUpload}
                 className="px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg border-0 cursor-pointer"
               >
                 Uji unggah PDF

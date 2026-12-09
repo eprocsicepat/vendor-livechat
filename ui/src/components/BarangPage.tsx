@@ -9,6 +9,7 @@ import type {
   VendorContact,
 } from '../types/chat';
 import AppSidebar from './AppSidebar';
+import BarangUploadDialog from './BarangUploadDialog';
 
 interface BarangPageProps {
   saving: boolean;
@@ -22,6 +23,7 @@ interface BarangPageProps {
   procurementMembers: ProcurementMember[];
   items: MasterItem[];
   onSaveItem: (item: MasterItem, isNew: boolean) => Promise<boolean>;
+  onImportItems: (items: MasterItem[]) => Promise<void>;
   onToggleItemStatus: (id: string) => Promise<boolean>;
   onNavigate: (page: PageRoute) => void;
   onSignOut?: () => void;
@@ -53,6 +55,7 @@ export default function BarangPage({
   procurementMembers,
   items,
   onSaveItem,
+  onImportItems,
   onToggleItemStatus,
   onNavigate,
   onSignOut,
@@ -63,6 +66,7 @@ export default function BarangPage({
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
@@ -240,14 +244,26 @@ export default function BarangPage({
           <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
               <h2 className="text-sm font-bold text-slate-900 m-0">Filter</h2>
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="px-3.5 py-2 bg-[#a91d32] hover:bg-[#8f182a] text-white text-xs font-semibold rounded-md border-0 cursor-pointer transition-colors whitespace-nowrap flex items-center gap-1.5"
-              >
-                <i className="bi bi-plus-lg" />
-                <span>Tambah Barang</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  aria-haspopup="dialog"
+                  onClick={() => setUploadOpen(true)}
+                  className="px-3.5 py-2 bg-white hover:bg-red-50 text-[#a91d32] border border-[#a91d32] text-xs font-semibold rounded-md cursor-pointer disabled:opacity-50 transition-colors whitespace-nowrap flex items-center gap-1.5"
+                >
+                  <i className="bi bi-upload" aria-hidden="true" />
+                  Bulk Upload
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="px-3.5 py-2 bg-[#a91d32] hover:bg-[#8f182a] text-white text-xs font-semibold rounded-md border-0 cursor-pointer transition-colors whitespace-nowrap flex items-center gap-1.5"
+                >
+                  <i className="bi bi-plus-lg" />
+                  <span>Tambah Barang</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3.5">
@@ -608,6 +624,15 @@ export default function BarangPage({
         </div>
       </main>
 
+      {uploadOpen && (
+        <BarangUploadDialog
+          items={items}
+          onImport={onImportItems}
+          onClose={() => setUploadOpen(false)}
+          onImported={(count) => showToast(`${count} barang berhasil ditambahkan.`)}
+        />
+      )}
+
       {/* Modal Tambah / Edit Barang */}
       {modalOpen && (
         <div
@@ -784,7 +809,7 @@ export default function BarangPage({
       )}
 
       {toastMsg && (
-        <div className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg">
+        <div role="status" className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg">
           {toastMsg}
         </div>
       )}

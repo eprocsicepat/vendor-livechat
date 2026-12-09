@@ -160,9 +160,12 @@ var DriveError = class extends Error {
 };
 function vendorDriveErrorMessage(error2) {
   switch (error2?.code) {
+    case "token":
+      return "Penawaran belum terkirim. Hubungi Super Admin untuk menghubungkan ulang Google Drive.";
+    case "oauth_config":
+      return "Penawaran belum terkirim. Hubungi Super Admin untuk memeriksa konfigurasi koneksi Google Drive.";
     case "permission":
     case "configuration":
-    case "token":
     case "prepare":
       return "Penyimpanan dokumen belum siap. Hubungi Procurement untuk memeriksa folder Google Drive.";
     case "quota":
@@ -179,6 +182,9 @@ async function googleAccessToken(env) {
   const tokens = await response.json().catch(() => ({}));
   if (!response.ok || typeof tokens.access_token !== "string") {
     if (response.status >= 500 || response.status === 429) throw new DriveError("unavailable", "Google Drive sedang sibuk. Coba lagi.");
+    if (tokens.error === "invalid_client" || tokens.error === "unauthorized_client") {
+      throw new DriveError("oauth_config", "Google menolak konfigurasi aplikasi. Periksa Client ID dan Client Secret di Cloudflare sebelum menghubungkan ulang.");
+    }
     throw new DriveError("token", "Koneksi akun Google Drive perlu diperbarui. Hubungkan kembali dari Konsol Procurement.");
   }
   return tokens.access_token;
@@ -3797,11 +3803,55 @@ async function forwardSupportSocket(request, env, session, conversationId = null
   return stub.fetch(forwarded);
 }
 __name(forwardSupportSocket, "forwardSupportSocket");
-async function portalCatalog(request, env, kind) {
+async function importBarang(db, records) {
+  if (!Array.isArray(records) || records.length < 1 || records.length > 100) {
+    return error("Pilih 1 sampai 100 barang untuk diimpor.", 400);
+  }
+  const ids = new Set();
+  const codes = new Set();
+  const encoded = [];
+  for (const [index, item] of records.entries()) {
+    const label = `Barang ke-${index + 1}`;
+    if (!item || ["id", "itemCode", "itemName", "uom", "materialGroup"].some(
+      key => typeof item[key] !== "string" || !item[key].trim()
+    ) || item.id.length > 128 || typeof item.specification !== "string" ||
+      !["Active", "Inactive"].includes(item.status) || !Number.isFinite(item.price) || item.price < 0) {
+      return error(`${label}: periksa kolom wajib, status, dan harga.`, 400);
+    }
+    const code = item.itemCode.trim().toUpperCase();
+    if (ids.has(item.id) || codes.has(code)) return error(`${label}: ID atau Item Code ganda dalam file.`, 400);
+    ids.add(item.id);
+    codes.add(code);
+    const record = JSON.stringify({
+      id: item.id, itemCode: code, itemName: item.itemName.trim(),
+      specification: item.specification.trim() || item.itemName.trim(), status: item.status,
+      uom: item.uom.trim(), materialGroup: item.materialGroup.trim(), price: item.price
+    });
+    if (record.length > 32000) return error(`${label}: data melebihi batas panjang katalog.`, 400);
+    encoded.push(record);
+  }
+
+  // Check conflicts and insert the whole file in one SQLite write statement.
+  const result = await db.prepare(`
+    WITH incoming(record) AS MATERIALIZED (VALUES ${encoded.map(() => "(?)").join(",")}),
+    conflicts AS MATERIALIZED (
+      SELECT 1 FROM portal_catalog WHERE kind='barang' AND (
+        id IN (SELECT json_extract(record, '$.id') FROM incoming) OR
+        upper(trim(json_extract(record, '$.itemCode'))) IN (SELECT json_extract(record, '$.itemCode') FROM incoming)
+      ) LIMIT 1
+    )
+    INSERT INTO portal_catalog(kind,id,record)
+    SELECT 'barang',json_extract(record, '$.id'),record FROM incoming
+    WHERE NOT EXISTS (SELECT 1 FROM conflicts)
+  `).bind(...encoded).run();
+  return result.meta.changes ? json({ ok: true }, 201)
+    : error("ID atau Item Code sudah ada di katalog. Muat ulang daftar dan periksa file.", 409);
+}
+async function portalCatalog(request, env, kind, bulkImport = false) {
   const user = await requireUser(request, env);
   if (!user) return error("Silakan masuk.", 401);
   if (!isProcurement(user)) return error("Akses khusus Procurement.", 403);
-  if (request.method === "GET") {
+  if (request.method === "GET" && !bulkImport) {
     const params = new URL(request.url).searchParams;
     if (kind === "vendor" && params.has("historyFor")) {
       const history = await env.DB.prepare(
@@ -3821,6 +3871,7 @@ async function portalCatalog(request, env, kind) {
   if (request.headers.get("Origin") !== new URL(request.url).origin) return error("Origin tidak valid.", 403);
   if (request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return error("Data harus berformat JSON.", 415);
   const body = await request.json().catch(() => null);
+  if (bulkImport) return importBarang(env.DB, body?.records);
   const record = body?.record;
   if (typeof body?.create !== "boolean" || !record || Array.isArray(record) || typeof record.id !== "string" || !record.id.trim() || record.id.length > 128) {
     return error("Data katalog tidak valid.", 400);
@@ -3830,9 +3881,22 @@ async function portalCatalog(request, env, kind) {
   if (encoded.length > 32000 || required[kind].some(key => typeof record[key] !== "string" || !record[key].trim())) {
     return error("Periksa kembali kolom wajib dan panjang data katalog.", 400);
   }
-  const change = body.create
-    ? env.DB.prepare("INSERT INTO portal_catalog(kind,id,record) VALUES(?,?,?) ON CONFLICT(kind,id) DO NOTHING").bind(kind, record.id, encoded)
-    : env.DB.prepare("UPDATE portal_catalog SET record=? WHERE kind=? AND id=?").bind(encoded, kind, record.id);
+  let change;
+  if (kind === "barang") {
+    const codeAvailable = `NOT EXISTS (SELECT 1 FROM portal_catalog
+      WHERE kind='barang' AND upper(trim(json_extract(record,'$.itemCode')))=?3)`;
+    // Existing records with the same legacy code can still be edited in place.
+    const query = body.create
+      ? `INSERT INTO portal_catalog(kind,id,record) SELECT 'barang',?1,?2 WHERE ${codeAvailable}
+         ON CONFLICT(kind,id) DO NOTHING`
+      : `UPDATE portal_catalog SET record=?2 WHERE kind='barang' AND id=?1
+         AND (upper(trim(json_extract(record,'$.itemCode')))=?3 OR ${codeAvailable})`;
+    change = env.DB.prepare(query).bind(record.id, encoded, record.itemCode.trim().toUpperCase());
+  } else {
+    change = body.create
+      ? env.DB.prepare("INSERT INTO portal_catalog(kind,id,record) VALUES(?,?,?) ON CONFLICT(kind,id) DO NOTHING").bind(kind, record.id, encoded)
+      : env.DB.prepare("UPDATE portal_catalog SET record=? WHERE kind=? AND id=?").bind(encoded, kind, record.id);
+  }
   const batch = [change];
   if (kind === "vendor") {
     batch.push(env.DB.prepare(
@@ -3840,7 +3904,9 @@ async function portalCatalog(request, env, kind) {
     ).bind(record.id, user.name, String(body.action || (body.create ? "Tambah vendor" : "Perbarui vendor")).slice(0,250), now()));
   }
   const [result] = await env.DB.batch(batch);
-  return result.meta.changes ? json({ ok: true }) : error("Data telah berubah. Muat ulang daftar.", 409);
+  if (result.meta.changes) return json({ ok: true });
+  return error(kind === "barang" ? "Item Code sudah digunakan atau data telah berubah. Muat ulang daftar."
+    : "Data telah berubah. Muat ulang daftar.", 409);
 }
 async function routeApi(request, env, executionContext) {
   const url = new URL(request.url);
@@ -3852,6 +3918,7 @@ async function routeApi(request, env, executionContext) {
   if (path === "/api/health" && method === "GET") {
     return json({ ok: true, service: "vendor-discussion-livechat", timestamp: now() });
   }
+  if (path === "/api/catalog/barang/import") return portalCatalog(request, env, "barang", true);
   const catalog = /^\/api\/catalog\/(barang|alamat|vendor)$/.exec(path);
   if (catalog) return portalCatalog(request, env, catalog[1]);
   if (path === "/api/procurement/dashboard" && method === "GET") {

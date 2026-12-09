@@ -1,45 +1,11 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {registerHooks} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {inflateSync} from 'node:zlib';
 
-// Only the unused Durable Object base class is platform-specific in these HTTP tests.
-const hooks = registerHooks({resolve(name, context, next) {
-  return name === 'cloudflare:workers'
-    ? {url: 'data:text/javascript,export class DurableObject {}', shortCircuit: true}
-    : next(name, context);
-}});
-const {default: worker} = await import('../worker/index.js');
-hooks.deregister();
-
-function localD1(sql) {
-  function prepare(query, values = []) {
-    const statement = sql.prepare(query);
-    const args = /\?\d/.test(query) ? [Object.fromEntries(values.map((value, i) => [i + 1, value]))] : values;
-    function execute() {
-      const results = statement.all(...args);
-      return {results, meta: {changes: sql.prepare('SELECT changes() AS n').get().n}};
-    }
-    return {
-      bind: (...v) => prepare(query, v),
-      first: () => statement.get(...args) ?? null, all: execute, run: execute,
-    };
-  }
-  return {prepare, batch(statements) {
-    sql.exec('BEGIN');
-    try {
-      const results = statements.map(statement => statement.run());
-      sql.exec('COMMIT');
-      return results;
-    } catch (error) {
-      sql.exec('ROLLBACK');
-      throw error;
-    }
-  }};
-}
+import {localD1, worker} from './helpers/local-worker.mjs';
 
 test('live RFQ specifications follow Barang while past bids and closed RFQs retain their descriptions', async t => {
   const sql = new DatabaseSync(':memory:');
