@@ -560,7 +560,8 @@ function header(){
     ...(user ? [["timeline","timeline","Update"],topics] : []),
     ...(user && (user.role==="vendor"||isProc()) ? [["livechat","livechat","Live Chat"]] : []),
     ...(user?[["home","projects","Project"]]:[]),
-    ...(user?.role==="admin"?[["users","users","Pengguna"],["categories","categories","Pengaturan"]]:[]),
+    ...(isProc()?[["users","users","Pengguna"]]:[]),
+    ...(user?.role==="admin"?[["categories","categories","Pengaturan"]]:[]),
     ...(isProc()?[["edit-announcement",null,"Pengumuman"]]:[]),
   ];
   const role=user?.role==="admin"?"Super Admin":user?.role==="procurement"?"Procurement":"Vendor";
@@ -645,7 +646,7 @@ function render(){
   else if(state.page==="project"&&state.project&&!conversationWindow) app.innerHTML=projectView();
   else if(state.page==="chat"&&state.topic){app.innerHTML=chatView();connectSocket(state.topic.id);}
   else if(state.page==="locked"&&state.topic) app.innerHTML=lockedTopicView();
-  else if(state.page==="users"&&state.user?.role==="admin") app.innerHTML=usersView();
+  else if(state.page==="users"&&isProc()) app.innerHTML=usersView();
   else if(state.page==="profile"&&state.user) app.innerHTML=profileView();
   else if(state.page==="categories"&&state.user?.role==="admin") app.innerHTML=categoriesView();
   else if(state.page==="workspace"&&state.user) {
@@ -1214,46 +1215,53 @@ function supplierFilters(){
     .map(([key,label,count])=>`<button type="button" data-action="filter-supplier" data-filter="${key}" aria-pressed="${state.supplierFilter===key}">${label} <b>${count}</b></button>`).join("");
 }
 function usersView(){
-  return `<div class="section-head"><div><h2>Kelola Pengguna</h2><p>Super Admin dapat membuat akun Procurement dan mengelola akun vendor.</p></div><button class="btn btn-primary" data-action="create-procurement">＋ Tambah Procurement</button></div>
+  const admin=state.user?.role==="admin";
+  return `${admin ? `<div class="section-head"><div><h2>Kelola Pengguna</h2><p>Super Admin dapat membuat akun Procurement dan mengelola akun vendor.</p></div><button class="btn btn-primary" data-action="create-procurement">＋ Tambah Procurement</button></div>` : ""}
     <div class="row wrap users-toolbar">
       <label class="user-search-field" for="user-search">Cari pengguna<input id="user-search" class="input" type="search" value="${esc(state.userSearch)}" placeholder="Nama, username, atau kode SAP"></label>
       <div class="user-supplier-filters"><span id="supplier-filter-label">Kode supplier SAP</span><div id="supplier-filters" role="group" aria-labelledby="supplier-filter-label">${supplierFilters()}</div></div>
       <div class="user-tools">
-      <button id="bulk-remove-button" class="btn btn-danger" data-action="bulk-remove" ${state.selectedUsers.size?"":"disabled"}>Hapus Akun Terpilih (${state.selectedUsers.size})</button>
+      ${admin ? `<button id="bulk-remove-button" class="btn btn-danger" data-action="bulk-remove" ${state.selectedUsers.size?"":"disabled"}>Hapus Akun Terpilih (${state.selectedUsers.size})</button>` : ""}
       <button class="btn btn-ghost" data-action="export-users">Export XLSX</button>
       </div>
       <span class="vendor-total" id="vendor-total" aria-live="polite">Total ${state.vendorTotal} vendor</span>
     </div>
     <div id="user-results">${userRows()}</div>`;
 }
+function userPhone(phone){
+  if(!phone)return "—";
+  const digits=String(phone).replace(/[ ()+-]/g,"").replace(/^0/,"62");
+  return /^[1-9]\d{7,14}$/.test(digits) ? `<a href="https://wa.me/${digits}" target="_blank" rel="noopener noreferrer">${esc(phone)}</a>` : esc(phone);
+}
 function userRows(){
+  const admin=state.user?.role==="admin";
   const term=state.userSearch.trim().toLowerCase();
   const users=state.users.filter(user=>{
     if(state.supplierFilter!=="all" && (user.role!=="vendor" || Boolean(user.supplier_code)!==(state.supplierFilter==="filled")))return false;
     return [user.name,user.username,user.role,user.status,user.supplier_code].some(value=>String(value??"").toLowerCase().includes(term));
   });
   if(!users.length)return `<div class="card empty" role="status"><strong>${term?"Tidak ada pengguna yang cocok dengan pencarian.":state.supplierFilter==="missing"?"Semua vendor sudah memiliki kode supplier SAP.":state.supplierFilter==="filled"?"Belum ada vendor dengan kode supplier SAP.":"Belum ada pengguna."}</strong></div>`;
-  return `<div class="card user-table"><table>
-    <thead><tr><th scope="col">Pilih</th><th scope="col">Nama pengguna</th><th scope="col">Username</th><th scope="col">Nomor telepon</th><th scope="col">Kode supplier SAP</th><th scope="col">Role</th><th scope="col">Status akun</th><th scope="col">Terdaftar</th><th scope="col">Login terakhir</th><th scope="col">Aksi</th></tr></thead>
+  return `<div class="${admin?"card":"users-readonly"} user-table"><table>
+    <thead><tr>${admin ? '<th scope="col">Pilih</th>' : ''}<th scope="col">Nama pengguna</th><th scope="col">Username</th><th scope="col">Nomor telepon</th><th scope="col">Kode supplier SAP</th>${admin ? '<th scope="col">Role</th>' : ''}<th scope="col">Status akun</th><th scope="col">Terdaftar</th><th scope="col">Login terakhir</th>${admin ? '<th scope="col">Aksi</th>' : ''}</tr></thead>
     <tbody>${users.map(user=>`<tr>
-      <td>${user.role==="vendor"?`<input type="checkbox" data-select-user="${esc(user.id)}" aria-label="Pilih @${esc(user.username)}" ${state.selectedUsers.has(user.id)?"checked":""}>`:""}</td>
+      ${admin ? `<td>${user.role==="vendor"?`<input type="checkbox" data-select-user="${esc(user.id)}" aria-label="Pilih @${esc(user.username)}" ${state.selectedUsers.has(user.id)?"checked":""}>`:""}</td>` : ""}
       <td>
         <b>${esc(user.name)}</b></td><td data-label="Username" class="soft">@${esc(user.username)}
       </td>
-      <td data-label="Nomor telepon">${esc(user.phone || "—")}</td>
-      <td data-label="Kode supplier SAP" class="user-supplier-cell">${user.role==="vendor"?`
-        <button type="button" class="supplier-code-action" data-action="edit-supplier-code" data-id="${esc(user.id)}" aria-label="${user.supplier_code?"Ubah":"Isi"} kode supplier SAP untuk @${esc(user.username)}">${user.supplier_code?esc(user.supplier_code):"Isi kode"}</button>`:'<span class="soft">Tidak berlaku</span>'}</td>
-      <td data-label="Role">${user.role==="procurement"?"Procurement":"Vendor"}</td>
+      <td data-label="Nomor telepon">${userPhone(user.phone)}</td>
+      <td data-label="Kode supplier SAP" class="user-supplier-cell">${!admin ? esc(user.supplier_code || "—") : user.role==="vendor"?`
+        <button type="button" class="supplier-code-action" data-action="edit-supplier-code" data-id="${esc(user.id)}" aria-label="${user.supplier_code?"Ubah":"Isi"} kode supplier SAP untuk @${esc(user.username)}">${user.supplier_code?esc(user.supplier_code):"—"}</button>`:'<span class="soft">Tidak berlaku</span>'}</td>
+      ${admin ? `<td data-label="Role">${user.role==="procurement"?"Procurement":"Vendor"}</td>` : ""}
       <td data-label="Status akun"><span class="pill ${user.status==="active"?"open":"closed"}">${esc(user.status)}</span></td>
       <td data-label="Terdaftar" class="soft">${fmtTime(user.created_at)}</td>
       <td data-label="Login terakhir" class="soft">${user.last_login?fmtLogin.format(user.last_login):"Belum Pernah"}</td>
-      <td><div class="user-row-actions">
+      ${admin ? `<td><div class="user-row-actions">
         <button class="btn btn-ghost btn-small" type="button" data-action="edit-account-name" data-id="${esc(user.id)}" aria-label="Edit akun @${esc(user.username)}">Edit akun</button>
         ${state.user?.role==="admin"&&user.status==="active"?`<button class="btn btn-ghost btn-small" type="button" data-action="reset-procurement-password" data-id="${esc(user.id)}" aria-label="Reset Password @${esc(user.username)}">Reset Password</button>`:""}
         ${user.status==="active"?`<button class="btn btn-danger btn-small" data-user-status="${esc(user.id)}" data-status="blocked">Blokir</button>`:`<button class="btn btn-primary btn-small" data-user-status="${esc(user.id)}" data-status="active">Aktifkan</button>`}
         ${user.role==="procurement"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-procurement" data-id="${esc(user.id)}">Hapus Akun</button>`:""}
         ${user.role==="vendor"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-account" data-id="${esc(user.id)}" aria-label="Hapus Akun @${esc(user.username)}">Hapus Akun</button>`:""}
-      </div></td>
+      </div></td>` : ""}
     </tr>`).join("")}</tbody>
   </table></div>`;
 }
@@ -1571,6 +1579,7 @@ async function refreshDirectoryView() {
       updateDirectoryMarkup($("#supplier-filters"),supplierFilters());
       updateDirectoryMarkup(results, userRows());
       const bulk = $("#bulk-remove-button");
+      if (!bulk) return;
       bulk.disabled = state.selectedUsers.size === 0;
       bulk.textContent = `Hapus Akun Terpilih (${state.selectedUsers.size})`;
     } else {
@@ -3947,7 +3956,7 @@ async function route(){
       if(!state.user){state.loginReturn="#/timeline";go("login","#/login");return}
       go("timeline");return
     }
-    if(parts[0]==="users"&&state.user?.role==="admin"){await loadUsers();if(location.hash===requestedHash)go("users");return}
+    if(parts[0]==="users"&&isProc()){await loadUsers();if(location.hash===requestedHash)go("users");return}
     if(parts[0]==="projects"){await loadProjects();if(location.hash===requestedHash)go("projects");return}
     if(conversationWindow){showConversationUnavailable("Buka jendela ini dari topik atau percakapan yang ingin Anda lihat.");return}
     if(location.hash===requestedHash)go("home",parts[0]?"#/":null);

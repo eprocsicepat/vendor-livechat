@@ -1098,12 +1098,16 @@ function zip(entries) {
   return new Blob([...chunks, ...directory, end.bytes]);
 }
 __name(zip, "zip");
-function userWorkbook(rows) {
+function userWorkbook(rows, directoryOnly = false) {
   const ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-  const table = [["User ID", "Perusahaan", "Nama Lengkap", "Username", "Role", "Status", "WhatsApp", "Email", "Terdaftar (WIB)", "Login terakhir (WIB)", "Diperbarui (WIB)"]];
+  const table = directoryOnly ? [["Nama pengguna","Username","Nomor telepon","Kode supplier SAP","Status akun","Terdaftar (WIB)","Login terakhir (WIB)"]] : [["User ID", "Perusahaan", "Nama Lengkap", "Username", "Role", "Status", "WhatsApp", "Email", "Terdaftar (WIB)", "Login terakhir (WIB)", "Diperbarui (WIB)"]];
   const date = /* @__PURE__ */ __name((n) => n ? new Date(n + 7 * 36e5).toISOString().slice(0, 19).replace("T", " ") : "", "date");
   for (const u of rows) {
+    if (directoryOnly) {
+      table.push([u.name,u.username,u.phone,u.supplier_code || "—",u.status,date(u.created_at),date(u.last_login)]);
+      continue;
+    }
     const split = u.role === "vendor" ? u.name.lastIndexOf(" - ") : -1;
     table.push([u.id, split >= 0 ? u.name.slice(0, split) : "", split >= 0 ? u.name.slice(split + 3) : u.name, u.username, u.role, u.status, u.phone, u.email, date(u.created_at), date(u.last_login), date(u.updated_at || u.created_at)]);
   }
@@ -1114,7 +1118,7 @@ function userWorkbook(rows) {
     "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + rel + '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     "xl/workbook.xml": '<workbook xmlns="' + ns + '" xmlns:r="' + rel + '"><sheets><sheet name="Pengguna" sheetId="1" r:id="rId1"/></sheets></workbook>',
     "xl/_rels/workbook.xml.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + rel + '/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-    "xl/worksheets/sheet1.xml": '<worksheet xmlns="' + ns + '"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="4" width="36" customWidth="1"/><col min="5" max="7" width="20" customWidth="1"/><col min="8" max="8" width="38" customWidth="1"/><col min="9" max="11" width="23" customWidth="1"/></cols><sheetData>' + sheet + '</sheetData><autoFilter ref="A1:K' + table.length + '"/></worksheet>'
+    "xl/worksheets/sheet1.xml": '<worksheet xmlns="' + ns + '"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="4" width="36" customWidth="1"/><col min="5" max="7" width="20" customWidth="1"/><col min="8" max="8" width="38" customWidth="1"/><col min="9" max="11" width="23" customWidth="1"/></cols><sheetData>' + sheet + '</sheetData><autoFilter ref="A1:' + (directoryOnly ? 'G' : 'K') + table.length + '"/></worksheet>'
   });
 }
 __name(userWorkbook, "userWorkbook");
@@ -5381,16 +5385,16 @@ async function routeApi(request, env, executionContext) {
   }
   if (path === "/api/admin/users/export" && method === "POST") {
     const actor = await requireUser(request, env);
-    if (actor?.role !== "admin") return error("Akses khusus Superadmin.", 403);
-    const { results } = await env.DB.prepare("SELECT u.id,u.name,u.username,u.role,u.status,u.created_at,u.last_login,u.updated_at,r.email,r.phone FROM users u LEFT JOIN vendor_recovery r ON r.user_id=u.id WHERE u.role IN ('vendor','procurement') AND u.removal_batch IS NULL ORDER BY u.created_at,u.id").all();
-    const workbook = userWorkbook(results);
+    if (!["admin","procurement"].includes(actor?.role)) return error("Akses khusus Procurement.", 403);
+    const { results } = await env.DB.prepare("SELECT u.id,u.name,u.username,u.role,u.status,u.created_at,u.last_login,u.updated_at,r.email,r.phone,m.supplier_code FROM users u LEFT JOIN vendor_recovery r ON r.user_id=u.id LEFT JOIN vendor_supplier_map m ON m.user_id=u.id WHERE u.role IN ('vendor','procurement') AND u.removal_batch IS NULL ORDER BY u.created_at,u.id").all();
+    const workbook = userWorkbook(results, actor.role === "procurement");
     await audit(env, actor.id, "user_export_xlsx", null, null, null);
     const stamp = new Date(now() + 7 * 36e5).toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "_");
     return new Response(workbook, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": "attachment; filename=SiCepat_User_Export_" + stamp + ".xlsx", "Cache-Control": "no-store" } });
   }
   if (path === "/api/admin/users" && method === "GET") {
     const user = await requireUser(request, env);
-    if (!user || user.role !== "admin") return error("Hanya Super Admin yang dapat mengelola pengguna.", 403);
+    if (!["admin","procurement"].includes(user?.role)) return error("Akses khusus Procurement.", 403);
     const result = await env.DB.prepare(
       `SELECT u.id, u.username, u.name, u.role, u.status, u.created_at, u.last_login, r.phone, m.supplier_code
        FROM users u

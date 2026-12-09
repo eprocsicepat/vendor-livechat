@@ -16,8 +16,9 @@ test('admin list counts all returned vendors in one query and excludes pending d
   }`)(async user=>user, data=>data, (_,status)=>status);
   let queries=0;
   const env={DB:{prepare(sql){queries++;return {all:()=>({results:db.prepare(sql).all()})};}}};
-  for (const role of ['vendor','procurement']) assert.equal(await list({role},env),403);
+  for (const role of ['vendor','guest']) assert.equal(await list({role},env),403);
   assert.equal(queries,0);
+  assert.deepEqual(await list({role:"procurement"},env),{users:[],vendorTotal:0});
   const admin={role:'admin'};
   assert.deepEqual(await list(admin,env),{users:[],vendorTotal:0});
   const insert=db.prepare(`INSERT INTO users(id,username,name,password_hash,password_salt,role,status,removal_batch,created_at)

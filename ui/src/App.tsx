@@ -168,7 +168,7 @@ export default function App() {
     return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired={false}/></CaptchaContext.Provider></>;
   }
   if(new URLSearchParams(location.search).get('view')==='conversation' || /^#\/(?:livechat|live-chat)\/.+/.test(location.hash))return <FeatureView page={page}/>;
-  const roleRestricted=(person.role!=='admin' && ['users','categories'].includes(page)) || (person.role==='vendor' && ['announcement','vendor','barang','alamat'].includes(page));
+  const roleRestricted=(person.role!=='admin' && page==='categories') || (person.role==='vendor' && ['users','announcement','vendor','barang','alamat'].includes(page));
   const common={userName:person.name,userRoleLabel:person.role==='admin'?'Super Admin':person.role,portalRole:person.role,simulationRole:person.role==='admin'?'procurement' as const:person.role,
     activeVendorId:person.role==='vendor'?person.id:(vendors[0]?.id||''), activeProcurementId:person.role==='procurement'?person.id:(procurementMembers[0]?.id||''),
     vendors,procurementMembers,purchaseOrders:[],auctions:[],onNavigate:navigate,onSignOut:logout};

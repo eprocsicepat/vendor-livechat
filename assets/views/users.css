@@ -44,4 +44,7 @@ html[data-theme=dark] .user-table .supplier-code-action { color: #ffb5c7; backgr
   #user-results .user-table td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; opacity: .8; }
   #user-results .user-table .supplier-code-action { display: inline-block; margin-inline-start: 0; }
   #user-results .user-table td:last-child { grid-column: 1/-1; }
+  #user-results .users-readonly td:first-child { grid-column: 1/-1; justify-self: start; }
+  #user-results .users-readonly td:nth-child(2) { grid-column: auto; grid-row: auto; margin: 0; }
+  #user-results .users-readonly tbody tr { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
 }

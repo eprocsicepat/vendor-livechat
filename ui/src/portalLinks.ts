@@ -5,9 +5,9 @@ export const portalLinks = [
   ['users','Pengguna','person-gear'],['categories','Pengaturan kategori','tags']
 ] as const;
 
-const adminOnly = new Set<string>(['users','categories']);
+const adminOnly = new Set<string>(['categories']);
 
-const hiddenForVendor = new Set<string>(['announcement','projects']);
+const hiddenForVendor = new Set<string>(['announcement','projects','users']);
 
 const hiddenForProcurement = new Set<string>(['projects','notifications','announcement']);
 
