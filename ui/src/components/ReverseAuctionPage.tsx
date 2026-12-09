@@ -79,6 +79,7 @@ type DetailTab = 'ringkasan' | 'detail' | 'diskusi' | 'riwayat' | 'vendor';
 
 interface DriveStatus {
   folderReady: boolean;
+  pendingDocuments?: number;
   folderName?: string;
   folderMessage?: string;
   canPrepareFolder: boolean;
@@ -97,7 +98,7 @@ function driveFolderNote(status: DriveStatus) {
   }
   if (!status.storageReady) return 'Periksa penyimpanan konfigurasi Google Drive di Cloudflare.';
   if (!status.configured) return 'Lengkapi konfigurasi Google Drive dan periksa Redirect URI di Cloudflare.';
-  if (!status.authorized) return 'Hubungkan akun Google Drive untuk menyimpan dokumen penawaran.';
+  if (!status.authorized) return 'Hubungkan akun Google Drive untuk menyalin dokumen penawaran ke folder tujuan.';
   return 'Folder belum siap. Gunakan Uji unggah PDF untuk memeriksa akses.';
 }
 
@@ -2960,6 +2961,11 @@ export default function ReverseAuctionPage({
               <i className={`bi ${driveReady ? 'bi-check-circle-fill' : 'bi-arrow-repeat'}`} aria-hidden="true" />
               <span>{driveNote}</span>
             </div>
+            {Number(driveStatus?.pendingDocuments) > 0 && (
+              <p className="m-0 text-xs text-slate-700">
+                {driveStatus?.pendingDocuments} PDF sudah tersimpan di portal dan menunggu disalin ke Google Drive.
+              </p>
+            )}
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-slate-500 block">
                 Redirect URI Google OAuth

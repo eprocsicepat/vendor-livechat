@@ -1,71 +1,153 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
+import {readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import {localD1, worker} from './helpers/local-worker.mjs';
+import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
+import {unstable_splitSqlQuery} from 'wrangler';
 
-test('failed Drive uploads explain the next step and never submit the bid', async t => {
-  const sql = new DatabaseSync(':memory:');
-  t.after(() => sql.close());
-  sql.exec(readFileSync(new URL('../docs/production-schema.sql', import.meta.url), 'utf8'));
-  const env = {DB: localD1(sql), GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
-    GOOGLE_DRIVE_FOLDER_ID: 'test-folder'};
-  const origin = 'https://portal.test';
-  const now = Date.now();
-  for (const role of ['admin', 'vendor']) {
-    sql.prepare("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES (?,?,?,'h','s',?,?)")
-      .run(role,role,role,role,now);
-    const hash = createHash('sha256').update(role).digest('base64');
-    sql.prepare('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,?,?)')
-      .run(hash,role,now,now + 3600000);
-  }
-  sql.prepare("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES ('rfq','001','RFQ','Supply','admin',?)").run(now);
-  sql.prepare("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES ('a','rfq','live','IDR',?,'admin',?)").run(now + 3600000,now);
-  sql.prepare("INSERT INTO auction_assignments VALUES ('a','vendor',?)").run(now);
+const root = path.resolve(import.meta.dirname, '..');
+const origin = 'http://localhost';
+const pdf = Buffer.alloc(5 * 1024 * 1024, 0x85);
+pdf.write('%PDF-1.7\n');
+const checksum = createHash('sha256').update(pdf).digest('hex');
 
-  let tokenStatus = 200;
-  let tokenError = 'invalid_grant';
-  let folderStatus = 200;
-  const provider = t.mock.method(globalThis, 'fetch', async url => {
-    if (url === 'https://oauth2.googleapis.com/token') {
-      return Response.json(tokenStatus === 200 ? {refresh_token: 'test-refresh', access_token: 'test-access'} : {error: tokenError},
-        {status: tokenStatus});
+test('a vendor can submit and read the complete PDF during a Drive outage and archive it safely after recovery', async t => {
+  let tokenState = 'ok';
+  let remoteFile;
+  let uploads = 0;
+  let loseFirstResponse = true;
+  let corruptChecksum = false;
+  const folder = {id:'folder', name:'Procurement', mimeType:'application/vnd.google-apps.folder',
+    capabilities:{canAddChildren:true}};
+  async function google(request) {
+    const url = new URL(request.url);
+    if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
+      return tokenState === 'ok'
+        ? Response.json({refresh_token:'local-fixture',access_token:'local-access'})
+        : Response.json({error:tokenState}, {status:400});
     }
-    assert.equal(new URL(url).pathname, '/drive/v3/files/test-folder');
-    return Response.json({id: 'test-folder', name: 'Docs', mimeType: 'application/vnd.google-apps.folder',
-      capabilities: {canAddChildren: true}}, {status: folderStatus});
-  });
-  async function submitFailed() {
-    const form = new FormData();
-    form.set('amount', '100');
-    form.set('rfqVersion', '1');
-    form.set('requestId', 'retry-bid-001');
-    form.set('document', new File(['%PDF-1.4\n%%EOF'], 'quote.pdf', {type: 'application/pdf'}));
-    const response = await worker.fetch(new Request(origin + '/api/auctions/a/bid', {method: 'POST',
-      headers: {origin, cookie: 'vdp_session=vendor'}, body: form}), env);
-    const result = await response.json();
-    assert.equal(response.status, 503, JSON.stringify(result));
-    assert.equal(sql.prepare('SELECT count(*) AS n FROM auction_bids').get().n, 0);
-    assert.equal(sql.prepare('SELECT count(*) AS n FROM auction_bid_documents').get().n, 0);
-    return result.error;
+    assert.equal(url.hostname, 'www.googleapis.com');
+    if (url.pathname === '/drive/v3/files/folder') return Response.json(folder);
+    if (url.pathname === '/drive/v3/files/generateIds') return Response.json({ids:['reserved-id']});
+    if (url.pathname === '/upload/drive/v3/files') {
+      uploads++;
+      if (remoteFile) return new Response(null, {status:409});
+      const bytes = Buffer.from(await request.arrayBuffer());
+      assert.ok(bytes.subarray(0,500).includes('"id":"reserved-id"'));
+      const offset = bytes.indexOf('%PDF-');
+      assert.ok(offset > 0);
+      remoteFile = Buffer.from(bytes.subarray(offset, offset + pdf.length));
+      assert.equal(createHash('sha256').update(remoteFile).digest('hex'), checksum);
+      if (loseFirstResponse) return new Response(null,{status:503});
+    }
+    if (url.pathname === '/drive/v3/files/reserved-id' && url.searchParams.get('alt') === 'media') {
+      return new Response(remoteFile);
+    }
+    assert.ok(remoteFile);
+    return Response.json({id:'reserved-id',size:String(remoteFile.length),parents:['folder'],mimeType:'application/pdf',
+      sha256Checksum:corruptChecksum ? 'invalid' : undefined});
   }
-  const reconnect = 'Penawaran belum terkirim. Hubungi Super Admin untuk menghubungkan ulang Google Drive.';
-  assert.equal(await submitFailed(), reconnect);
-  assert.equal(provider.mock.callCount(), 0);
+  // The test-only clock endpoint invokes the same handler as a Cloudflare Cron Trigger.
+  const wrapper = `import app from './index.js'; export {ChatRoom} from './index.js';
+    export default {async fetch(req,env) {
+      if (new URL(req.url).pathname === '/test/cron') {
+        await app.scheduled({},env); return new Response('ok');
+      }
+      const pending=[]; const result=await app.fetch(req,env,{waitUntil:p=>pending.push(p)});
+      await Promise.all(pending); return result;
+    }}`;
+  const dir = path.join(root,'worker');
+  const modules = [{type:'ESModule',path:path.join(dir,'drive-test.mjs'),contents:wrapper},
+    ...readdirSync(dir).filter(name => name === 'index.js' || name.endsWith('.mjs')).map(name => ({
+      type:'ESModule',path:path.join(dir,name),contents:readFileSync(path.join(dir,name),'utf8')
+    }))];
+  const mf = new Miniflare(convertV4MiniflareOptions({modules, modulesRoot:dir, cf:false,
+    compatibilityDate:'2026-11-12', d1Databases:['DB'], durableObjects:{CHAT_ROOMS:{className:'ChatRoom',useSQLite:true}},
+    bindings:{GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',GOOGLE_DRIVE_FOLDER_ID:'folder'},
+    outboundService:google}));
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database('DB');
+  const app = await mf.getWorker();
+  const schema = readFileSync(path.join(root,'docs/production-schema.sql'),'utf8');
+  await db.batch(unstable_splitSqlQuery(schema).map(sql=>db.prepare(sql)));
+  const statements = [];
+  const add = (sql,...args)=>statements.push(db.prepare(sql).bind(...args));
+  for (const [id,role] of [['admin','admin'],['vendor','vendor'],['outsider','vendor']]) {
+    add("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES (?,?,?,'h','s',?,1)",id,id,id,role);
+    add('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,1,253402300799000)',createHash('sha256').update(id).digest('base64'),id);
+  }
+  add("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES ('r','001','RFQ','Supply','admin',1)");
+  add("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES ('a','r','live','IDR',253402300799000,'admin',1)");
+  add("INSERT INTO auction_assignments VALUES ('a','vendor',1)");
+  await db.batch(statements);
+  const headers = id => ({origin,cookie:'vdp_session='+id});
+  async function submit(key, bytes, amount=100) {
+    const form=new FormData();
+    form.set('amount',String(amount)); form.set('rfqVersion','1'); form.set('requestId',key);
+    form.set('document',new Blob([bytes],{type:'application/pdf'}),'offer.pdf');
+    const request=new Request(origin+'/api/auctions/a/bid',{method:'POST',body:form,headers:headers('vendor')});
+    return app.fetch(request.url,{method:'POST',headers:Object.fromEntries(request.headers),body:await request.arrayBuffer()});
+  }
+  async function check(response,status) {
+    const result=await response.json();
+    assert.equal(response.status,status,JSON.stringify(result));
+    return result;
+  }
+  const authorize = await app.fetch(origin+'/api/auctions/drive/callback?code=test&state=test',{
+    headers:{cookie:'vdp_session=admin; vdp_google_drive_state=test'}});
+  assert.match(await authorize.text(),/Google Drive terhubung/);
+  tokenState='invalid_grant';
+  const requestId='fixture-bid-001';
+  const {id} = await check(await submit(requestId,pdf),201);
+  const document=origin+'/api/auctions/a/document?bid='+encodeURIComponent(id);
+  await check(await submit(requestId,pdf),200);
+  const status = async ()=>(await app.fetch(origin+'/api/auctions/drive/status',{headers:headers('admin')})).json();
+  const before=await status();
+  assert.equal(before.pendingDocuments,1);
+  assert.equal(before.folderReady,false);
+  assert.equal(uploads,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_bids').first()).n,1);
+  async function download(role) {
+    const res=await app.fetch(document,{headers:headers(role)});
+    assert.equal(res.status,200);
+    assert.equal(createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex'),checksum);
+  }
+  await download('vendor'); await download('admin');
+  assert.ok([403,404].includes((await app.fetch(document,{headers:headers('outsider')})).status));
+  await check(await submit('invalid-file-01',Buffer.from('other content'),95),400);
+  await check(await submit('higher-bid-001',pdf,150),409);
+  assert.equal((await status()).pendingDocuments,1);
+  const tick=async()=>assert.equal((await app.fetch(origin+'/test/cron')).status,200);
+  tokenState='ok';
+  await tick();
+  assert.equal((await status()).pendingDocuments,1);
+  await download('vendor');
+  loseFirstResponse=false; corruptChecksum=true;
+  await tick();
+  assert.equal((await status()).pendingDocuments,1);
+  corruptChecksum=false;
+  await tick();
+  const after=await status();
+  assert.equal(after.pendingDocuments,0);
+  assert.equal(after.folderReady,true);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_document_chunks').first()).n,0);
+  const saved=await db.prepare('SELECT drive_id,local_pdf FROM auction_bid_documents').first();
+  assert.deepEqual(saved,{drive_id:'reserved-id',local_pdf:null});
+  await tick(); assert.equal(uploads,3);
+  await download('vendor');
 
-  // Authorize a local fixture through the normal callback before simulating Google failures.
-  const callback = await worker.fetch(new Request(origin + '/api/auctions/drive/callback?code=test&state=test-state',
-    {headers: {cookie: 'vdp_session=admin; vdp_google_drive_state=test-state'}}), env);
-  assert.match(await callback.text(), /Google Drive terhubung/);
-  tokenStatus = 400;
-  assert.equal(await submitFailed(), reconnect);
-  for (tokenError of ['invalid_client', 'unauthorized_client']) {
-    assert.match(await submitFailed(), /konfigurasi koneksi Google Drive/);
-  }
-  tokenStatus = 503;
-  assert.match(await submitFailed(), /coba lagi/i);
-  tokenStatus = 200;
-  folderStatus = 404;
-  assert.match(await submitFailed(), /folder/i);
+  // Smaller PDFs use the inline storage path, including when credentials are invalid.
+  tokenState='invalid_client';
+  const small=Buffer.from('%PDF-1.7\nExample\n%%EOF');
+  const inline = await check(await submit('inline-quote-02',small,90),201);
+  const response=await app.fetch(origin+'/api/auctions/a/document?bid='+encodeURIComponent(inline.id),{headers:headers('admin')});
+  assert.equal(response.status,200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),small);
+  assert.match((await status()).folderMessage,/konfigurasi/i);
+  // An unavailable local store must never acknowledge a bid without its document.
+  await db.prepare("CREATE TRIGGER block_test_pdf BEFORE INSERT ON auction_bid_documents BEGIN SELECT RAISE(ABORT,'storage unavailable'); END").run();
+  await check(await submit('no-storage-003',small,80),500);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_bids').first()).n,2);
+  assert.equal((await status()).pendingDocuments,1);
 });

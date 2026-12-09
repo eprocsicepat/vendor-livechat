@@ -2,6 +2,7 @@ import { serveReoDashboard } from "./reo-dashboard.mjs";
 import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
+import { appendBidDocument, readLocalBidPdf, pendingPdfCount, pendingBidPdfs, archiveBidPdf } from "./bid-document-storage.mjs";
 var __freeze = Object.freeze;
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -79,6 +80,7 @@ async function googleDriveConnectionStatus(env, requestUrl) {
     folderMessage: null,
     canPrepareFolder: false
   };
+  if (storageReady) status.pendingDocuments = await pendingPdfCount(env.DB);
   if (status.configured && authorized) {
     try {
       const folder = await resolveDestination(env, await driveClient(env), false);
@@ -158,23 +160,6 @@ var DriveError = class extends Error {
     this.code = code;
   }
 };
-function vendorDriveErrorMessage(error2) {
-  switch (error2?.code) {
-    case "token":
-      return "Penawaran belum terkirim. Hubungi Super Admin untuk menghubungkan ulang Google Drive.";
-    case "oauth_config":
-      return "Penawaran belum terkirim. Hubungi Super Admin untuk memeriksa konfigurasi koneksi Google Drive.";
-    case "permission":
-    case "configuration":
-    case "prepare":
-      return "Penyimpanan dokumen belum siap. Hubungi Procurement untuk memeriksa folder Google Drive.";
-    case "quota":
-      return "Penyimpanan Google Drive penuh. Hubungi Procurement.";
-    default:
-      return "Dokumen belum dapat diunggah ke Google Drive. Mohon coba lagi.";
-  }
-}
-__name(vendorDriveErrorMessage, "vendorDriveErrorMessage");
 async function googleAccessToken(env) {
   const refreshToken = await readGoogleRefreshToken(env);
   if (!refreshToken) throw new DriveError("token", "Hubungkan akun Google Drive dari Konsol Procurement.");
@@ -224,11 +209,15 @@ async function managedFolderId(db) {
   return row?.value;
 }
 __name(managedFolderId, "managedFolderId");
-async function reserveFolderId(db, request) {
+async function generateDriveId(request) {
   const response = await request("/drive/v3/files/generateIds?count=1&space=drive&type=files");
   const data = await response.json();
   if (!response.ok || !data.ids?.[0]) throw driveFailure(response, data);
-  await db.prepare("INSERT INTO vdp_integrations(name,value,iv,updated_at) VALUES(?,?, '',?) ON CONFLICT(name) DO NOTHING").bind(folderKey, data.ids[0], Date.now()).run();
+  return data.ids[0];
+}
+async function reserveFolderId(db, request) {
+  const generated = await generateDriveId(request);
+  await db.prepare("INSERT INTO vdp_integrations(name,value,iv,updated_at) VALUES(?,?, '',?) ON CONFLICT(name) DO NOTHING").bind(folderKey, generated, Date.now()).run();
   const id = await managedFolderId(db);
   if (!id) throw new DriveError("unavailable", "ID folder belum tersimpan. Coba lagi.");
   return id;
@@ -275,28 +264,65 @@ async function ensureGoogleDriveDestination(env) {
   return resolveDestination(env, await driveClient(env), true);
 }
 __name(ensureGoogleDriveDestination, "ensureGoogleDriveDestination");
-async function uploadGoogleDriveFile(env, file, cleanName) {
-  const request = await driveClient(env);
-  const folder = await resolveDestination(env, request, true);
+const drivePdfFields = "id,size,mimeType,sha256Checksum,parents,trashed";
+async function createDrivePdf(request, folder, file, cleanName, id) {
   const boundary = `vdp_${base64Url(crypto.getRandomValues(new Uint8Array(18)))}`;
-  const metadata = JSON.stringify({ name: cleanName, parents: [folder.id] });
-  const media = new Uint8Array(await file.arrayBuffer());
+  const metadata = JSON.stringify({ id, name: cleanName, parents: [folder.id], mimeType: "application/pdf" });
   const prefix = new TextEncoder().encode(`--${boundary}\r
 Content-Type: application/json; charset=UTF-8\r
 \r
 ${metadata}\r
 --${boundary}\r
-Content-Type: ${file.type || "application/octet-stream"}\r
+Content-Type: application/pdf\r
 \r
 `);
   const suffix = new TextEncoder().encode(`\r
 --${boundary}--`);
-  const response = await request("/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&ignoreDefaultVisibility=true&fields=id,name,mimeType,size", { method: "POST", headers: { "content-type": `multipart/related; boundary=${boundary}` }, body: new Blob([prefix, media, suffix]) });
+  let response = await request("/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&ignoreDefaultVisibility=true&fields=" + drivePdfFields, { method: "POST", headers: { "content-type": `multipart/related; boundary=${boundary}` }, body: new Blob([prefix, file, suffix]) });
+  if (response.status === 409) {
+    response = await request("/drive/v3/files/" + encodeURIComponent(id) + "?supportsAllDrives=true&fields=" + drivePdfFields);
+  }
   const result = await response.json().catch(() => ({}));
   if (!response.ok || typeof result.id !== "string") throw driveFailure(response, result);
-  return result.id;
+  return result;
 }
-__name(uploadGoogleDriveFile, "uploadGoogleDriveFile");
+async function bidDriveArchive(env) {
+  const request = await driveClient(env);
+  const folder = await resolveDestination(env, request, true);
+  return {
+    request,
+    generateId: () => generateDriveId(request),
+    async uploadVerified(pdf, name, id) {
+      const file = await createDrivePdf(request, folder, pdf, name, id);
+      if (file.id !== id || file.trashed || file.mimeType !== "application/pdf" || Number(file.size) !== pdf.size ||
+          !file.parents?.includes(folder.id)) {
+        throw new Error("Salinan PDF di Google Drive belum lolos verifikasi.");
+      }
+      const expected = new Uint8Array(await crypto.subtle.digest("SHA-256", await pdf.arrayBuffer())).toHex();
+      let checksum = file.sha256Checksum?.toLowerCase();
+      if (!checksum) {
+        const media = await request("/drive/v3/files/" + encodeURIComponent(id) + "?alt=media&supportsAllDrives=true");
+        if (!media.ok) throw new Error("Salinan PDF di Drive belum dapat diperiksa.");
+        checksum = new Uint8Array(await crypto.subtle.digest("SHA-256", await media.arrayBuffer())).toHex();
+      }
+      if (checksum !== expected) throw new Error("Isi dokumen di Drive berbeda dari PDF yang diterima portal.");
+    }
+  };
+}
+async function syncBidDocuments(env, bidId, suppliedFile) {
+  const rows = await pendingBidPdfs(env.DB, bidId);
+  if (!rows.length) return;
+  const drive = await bidDriveArchive(env);
+  for (const row of rows) {
+    try {
+      await archiveBidPdf(env.DB, row, drive, suppliedFile);
+    } catch (cause) {
+      // Give other documents a turn if Google rejects a specific upload.
+      await env.DB.prepare("UPDATE vdp_integrations SET updated_at=? WHERE name=?").bind(Date.now(), row.name).run();
+      console.error("auction_pdf_archive_deferred", cause?.code || "file");
+    }
+  }
+}
 
 // ../vendor-livechat/src/auction.js
 var reply = /* @__PURE__ */ __name((data, status = 200) => Response.json(data, { status, headers: { "cache-control": "private, no-store" } }), "reply");
@@ -545,7 +571,7 @@ async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Submit Penawaran sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
 }
 __name(acknowledge, "acknowledge");
-async function submitBid(db, auction, user, body, timestamp, env, file, audit2) {
+async function submitBid(db, auction, user, body, timestamp, env, file, audit2, ctx) {
   const auctionId = auction.id;
   const marker = "\n%%RA-DATA%%";
   const at = auction.specification.indexOf(marker);
@@ -604,15 +630,8 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
     return saved ? saved.amount === body.amount && saved.taxMode === taxMode ? reply({ id }) : invalid("ID penawaran sudah digunakan.", 409) : null;
   }, "storedBid");
   if (staleSpecification) return await storedBid() ?? invalid("Spesifikasi barang berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
-  let driveId;
-  const discardUnreferencedUpload = /* @__PURE__ */ __name(async () => {
-    if (!driveId) return;
-    const linked = await db.prepare("SELECT 1 FROM auction_bid_documents WHERE bid_id=? AND drive_id=?").bind(id, driveId).first();
-    if (!linked) await googleDriveRequest(env, "/drive/v3/files/" + encodeURIComponent(driveId) + "?supportsAllDrives=true", { method: "DELETE" }).catch(() => {
-    });
-  }, "discardUnreferencedUpload");
   try {
-    // A master edit can land during the Drive upload without changing the formal RFQ version.
+    // A master edit can change the specification without changing the formal RFQ version.
     const matchingRfq = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND a.rfq_version=? AND r.specification=?";
     const insert = db.prepare(`INSERT INTO auction_bids(id,auction_id,vendor_id,amount,created_at)
       SELECT ?,a.id,?,?,? ${matchingRfq}`).bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion, auction.specification);
@@ -623,23 +642,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
       const previous = await storedBid();
       if (previous) return previous;
       const name = file.name.replace(/[\x00-\x1f/\\]/g, "_").slice(0, 150);
-      if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET || env.GOOGLE_DRIVE_FOLDER_ID) {
-        try {
-          driveId = await uploadGoogleDriveFile(env, new Blob([file], { type: "application/pdf" }), name);
-        } catch (error2) {
-          console.error("auction_drive_upload_failed", String(error2?.message || error2).slice(0, 240));
-          return invalid(vendorDriveErrorMessage(error2), 503);
-        }
-      } else if (env.LOCAL_AUCTION_EMBED !== "true") return invalid("Google Drive belum dikonfigurasi.", 503);
-      const chunkSize = 512 * 1024;
-      const split = !driveId && file.size > chunkSize;
-      const payload = driveId ? null : split ? new Uint8Array([0]).buffer : await file.arrayBuffer();
-      statements.push(db.prepare("INSERT INTO auction_bid_documents SELECT ?,?,?,? WHERE changes()>0").bind(id, name, driveId || null, payload));
-      if (split) {
-        for (let offset = 0; offset < file.size; offset += chunkSize) {
-          statements.push(db.prepare("INSERT INTO auction_document_chunks SELECT ?,?,? WHERE changes()>0").bind(id, offset / chunkSize, await file.slice(offset, offset + chunkSize).arrayBuffer()));
-        }
-      }
+      await appendBidDocument(statements, db, id, name, file);
     }
     if (taxMode === "non_ppn") statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.taxMode',?) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 ${matchingRfq})`).bind(taxMode, id, auctionId, body.rfqVersion, auction.specification));
     if (bidItems) {
@@ -647,12 +650,10 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
     }
     const [result] = await db.batch(statements);
     if (!result.meta.changes) {
-      await discardUnreferencedUpload();
       return await storedBid() ?? invalid("Data RFQ berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
     }
 
   } catch (error2) {
-    await discardUnreferencedUpload();
     const existing = await storedBid();
     if (existing) return existing;
     const message = String(error2);
@@ -660,10 +661,13 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2) 
     if (message.includes("Auction tidak aktif")) return invalid("Penawaran ditolak. Periksa status Submit Penawaran, batas waktu, dan konfirmasi RFQ Anda.", 409);
     throw error2;
   }
+  if (ctx && file && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+    ctx.waitUntil(syncBidDocuments(env, id, file).catch(cause => console.error("auction_pdf_archive_deferred", cause?.code || "unavailable")));
+  }
   return reply({ id }, 201);
 }
 __name(submitBid, "submitBid");
-async function auctionApi(request, env, user) {
+async function auctionApi(request, env, user, ctx) {
   if (!user) return invalid("Silakan masuk.", 401);
   const staff = ["admin", "procurement"].includes(user.role);
   if (!staff && user.role !== "vendor") return deny();
@@ -797,19 +801,12 @@ async function auctionApi(request, env, user) {
       WHERE b.auction_id=? AND b.id=? AND (?=1 OR (b.vendor_id=? AND EXISTS
       (SELECT 1 FROM auction_current_assignments av WHERE av.auction_id=b.auction_id AND av.vendor_id=b.vendor_id)))`).bind(id, new URL(request.url).searchParams.get("bid"), Number(staff), user.id).first();
     if (!doc) return missing();
-    let bytes = doc.local_pdf && new Uint8Array(doc.local_pdf);
-    if (bytes?.length === 1 && bytes[0] === 0) {
-      const parts = await db.prepare("SELECT part FROM auction_document_chunks WHERE bid_id=? ORDER BY part").bind(doc.bid_id).all();
-      if (!parts.results.length) return invalid("Dokumen belum dapat diunduh.", 502);
-      const chunks = [];
-      for (const { part } of parts.results) {
-        const content = await db.prepare("SELECT content FROM auction_document_chunks WHERE bid_id=? AND part=?").bind(doc.bid_id, part).first("content");
-        chunks.push(new Uint8Array(content));
-      }
-      bytes = new Blob(chunks);
-    }
-    if (doc.drive_id) {
-      const remote = await googleDriveRequest(env, "/drive/v3/files/" + encodeURIComponent(doc.drive_id) + "?alt=media&supportsAllDrives=true");
+    let bytes = await readLocalBidPdf(db, doc);
+    if (!bytes) {
+      // The archive can promote the document between the access check and the chunk read.
+      const driveId = doc.drive_id || (await db.prepare("SELECT drive_id FROM auction_bid_documents WHERE bid_id=?").bind(doc.bid_id).first())?.drive_id;
+      if (!driveId) return invalid("Dokumen belum dapat diunduh.", 502);
+      const remote = await googleDriveRequest(env, "/drive/v3/files/" + encodeURIComponent(driveId) + "?alt=media&supportsAllDrives=true");
       if (!remote.ok) return invalid("Dokumen belum dapat diunduh.", 502);
       bytes = remote.body;
     }
@@ -821,7 +818,7 @@ async function auctionApi(request, env, user) {
     const form = await request.formData().catch(() => null);
     if (!form?.get("document")) return invalid("Dokumen tidak terbaca.");
     const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), taxMode: form.get("taxMode"), items: form.get("items") };
-    return submitBid(db, auction, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields));
+    return submitBid(db, auction, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields), ctx);
   }
   if (method === "POST" && action === "status") return staff ? changeStatus(db, auction, user, body?.status, timestamp) : deny();
   return invalid("Operasi tidak tersedia.", 405);
@@ -1030,19 +1027,21 @@ ${xref}
 __name(blankPdf, "blankPdf");
 async function checkAuctionUpload(env) {
   const pdf = blankPdf();
-  const fileId = await uploadGoogleDriveFile(env, new Blob([pdf], { type: "application/pdf" }), "Uji unggah portal " + crypto.randomUUID() + ".pdf");
+  const drive = await bidDriveArchive(env);
+  const fileId = await drive.generateId();
   const path = "/drive/v3/files/" + encodeURIComponent(fileId);
   let matched = false;
   try {
-    const result = await googleDriveRequest(env, path + "?alt=media&supportsAllDrives=true");
+    await drive.uploadVerified(new Blob([pdf], { type: "application/pdf" }), "Uji unggah portal " + crypto.randomUUID() + ".pdf", fileId);
+    const result = await drive.request(path + "?alt=media&supportsAllDrives=true");
     matched = result.ok && await result.text() === pdf;
   } finally {
-    const cleanup = await googleDriveRequest(env, path + "?supportsAllDrives=true", {
+    const cleanup = await drive.request(path + "?supportsAllDrives=true", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ trashed: true })
     });
-    if (!cleanup.ok) throw new Error("File uji belum dapat dipindah ke Sampah Drive.");
+    if (!cleanup.ok && cleanup.status !== 404) throw new Error("File uji belum dapat dipindah ke Sampah Drive.");
   }
   if (!matched) throw new Error("Isi PDF uji belum berhasil dibaca kembali dari Drive.");
 }
@@ -4038,7 +4037,7 @@ async function routeApi(request, env, executionContext) {
     const user = (await getSession(request, env))?.user;
     const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|edit|questions|answer|discussion)$/.exec(path);
     if (operation) return auctionOperations(request, env.DB, user, operation[1], operation[2]);
-    return auctionApi(request, env, user);
+    return auctionApi(request, env, user, executionContext);
   }
   if (path === "/api/team" && method === "GET") {
     if (!await requireUser(request, env)) return error("Masuk untuk melihat Our Team.", 401);
@@ -5977,6 +5976,9 @@ async function servePortalMusic(request, assets) {
 }
 __name(servePortalMusic, "servePortalMusic");
 var index_default = {
+  async scheduled(_event, env) {
+    await syncBidDocuments(env);
+  },
   async fetch(request, env, executionContext) {
     const url = new URL(request.url);
     const legacyPaths = {auction:"reverse-auction",operasional:"projects","custom-2-rain":"custom-2","timeline-shell":"timeline"};

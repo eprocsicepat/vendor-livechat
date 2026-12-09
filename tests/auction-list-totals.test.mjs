@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { rankedBidLines } from '../worker/auction-attachment-pdf.mjs';
 import { rankedAuctionBids } from '../worker/dashboard-query.mjs';
+import { readLocalBidPdf } from '../worker/bid-document-storage.mjs';
 
 test('staff auction totals follow bids and invitations, including historical data', () => {
   const db = new DatabaseSync(':memory:');
@@ -85,13 +86,13 @@ test('an invited vendor sees staff card totals but only their own bids, invitati
 
   const worker = readFileSync('worker/index.js','utf8');
   const functionSource = name => worker.match(new RegExp('^async function ' + name + '\\([^]*?^}', 'm'))[0];
-  const handler = Function('__name', 'rankedBidLines', 'rankedAuctionBids',
+  const handler = Function('__name', 'rankedBidLines', 'rankedAuctionBids', 'readLocalBidPdf',
     worker.slice(worker.indexOf('var reply ='), worker.indexOf('function captureAudit')) +
     functionSource('bidItemSpecifications') + '\n' +
     functionSource('roomDetails') + '\n' + functionSource('roomRevision') + '\n' +
     worker.match(/^function bytesToB64\([^]*?^}/m)[0] + '\n' + functionSource('sha256') + '\n' +
     functionSource('auctionListVersion') + '\nreturn ' + functionSource('auctionApi')
-  )(fn => fn, rankedBidLines, rankedAuctionBids);
+  )(fn => fn, rankedBidLines, rankedAuctionBids, readLocalBidPdf);
   const db = {
     prepare: query => ({ first: () => sql.prepare(query).get(), bind(...values) {
       const statement = sql.prepare(query);

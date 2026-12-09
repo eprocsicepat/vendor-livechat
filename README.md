@@ -25,7 +25,7 @@ staging 8803 (dashboard master-detail, Topik, Submit Penawaran/Reverse Auction, 
 | Cloudflare Workers (`worker/index.js`) | API, autentikasi, otorisasi, validasi |
 | Cloudflare D1 (`vdp-livechat-db`) | User, session, project, topic, message, auction, katalog, audit |
 | Cloudflare Durable Objects (`ChatRoom`) | WebSocket realtime per topik & live chat |
-| Google Drive (opsional) | Lampiran PDF auction; bila tidak dikonfigurasi, PDF disimpan di D1 |
+| Dokumen penawaran | Portal menyimpan PDF bersama penawaran di D1. Worker menyalin PDF ke Google Drive sesudah transaksi, mencoba kembali setiap lima menit, dan melepas salinan sementara setelah memverifikasi ukuran dan SHA-256 file Drive. |
 
 ## Struktur folder
 

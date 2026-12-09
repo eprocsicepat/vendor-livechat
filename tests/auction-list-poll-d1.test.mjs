@@ -59,7 +59,10 @@ function runtimeOptions(ref) {
       return response;
     }}`;
   const module = (name, contents) => ({type:'ESModule', path:path.join(root,'worker',name), contents});
-  const files = readdirSync(path.join(root,'worker')).filter(file => file.endsWith('.mjs'));
+  const listed = ref
+    ? execFileSync('git', ['ls-tree','--name-only',ref + ':worker'], {cwd:root,encoding:'utf8'}).trim().split(/\r?\n/)
+    : readdirSync(path.join(root,'worker'));
+  const files = listed.filter(file => file.endsWith('.mjs'));
   return {cf:false, host:'127.0.0.1', port:0, modulesRoot:root, compatibilityDate:'2026-11-12',
     modules:[module('test-wrapper.mjs',wrapper), module('index.js',read('worker/index.js',ref)),
       ...files.map(file => module(file,read('worker/'+file)))],
