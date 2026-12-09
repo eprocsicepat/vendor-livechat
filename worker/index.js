@@ -4235,6 +4235,17 @@ async function routeApi(request, env, executionContext) {
     if (!stored?.matches) return error("Kartu telah diubah pengguna lain. Muat ulang daftar untuk melihat perubahan terbaru.", 409);
     return json({ updates: await hydrateTimelineTopicLinks(env, updates), revision: stored.updated_at, saved: !!saved.meta.changes });
   }
+  if (path === "/api/vendor/profile" && method === "GET") {
+    const user = await requireUser(request, env);
+    if (user?.role !== "vendor") return error("Akses khusus vendor.", 403);
+    const profile = await env.DB.prepare(
+      `SELECT u.name, u.username, u.status, u.created_at, u.last_login,
+              r.phone, m.supplier_code, (length(r.pin_hash) > 0) AS has_pin
+       FROM users u LEFT JOIN vendor_recovery r ON r.user_id = u.id
+       LEFT JOIN vendor_supplier_map m ON m.user_id = u.id WHERE u.id = ?`
+    ).bind(user.id).first();
+    return json(profile, 200, {"Cache-Control":"private, no-store"});
+  }
   if (path === "/api/session" && method === "GET") {
     const session = await getSession(request, env, true);
     const headers = await renewLoginCookie(request, env, session);

@@ -68,6 +68,32 @@ function UnreadBadge({ count, active, collapsed }: { count: number; active: bool
   );
 }
 
+function VendorProfile() {
+  type Profile = {name:string; username:string; phone:string|null; supplier_code:string|null; status:string; created_at:number; last_login:number|null; has_pin:number|null};
+  const [profile,setProfile] = useState<Profile|null>(null);
+  const [failed,setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/vendor/profile', {signal:controller.signal}).then(response => {
+      if (!response.ok) throw Error();
+      return response.json();
+    }).then(setProfile).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+  if (!profile) return <p role="status">{failed ? 'Profil gagal dimuat. Buka kembali Profil untuk mencoba lagi.' : 'Memuat profil…'}</p>;
+  const date = new Intl.DateTimeFormat('id-ID', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'});
+  const fields = [
+    ['Nama pengguna',profile.name], ['Username','@'+profile.username],
+    ['Nomor telepon',profile.phone || 'Belum diisi'], ['Kode supplier SAP',profile.supplier_code || 'Belum diisi'],
+    ['Role','Vendor'], ['Status akun',profile.status === 'active' ? 'Aktif' : profile.status],
+    ['Terdaftar',date.format(profile.created_at)+' WIB'], ['Login terakhir',profile.last_login ? date.format(profile.last_login)+' WIB' : 'Belum pernah'],
+    ['PIN pemulihan',profile.has_pin ? 'Sudah diatur' : 'Belum diatur'],
+  ];
+  return <dl className="border-t border-white/10 pt-3 space-y-2">
+    {fields.map(([label,value]) => <div key={label}><dt className="text-xs text-[#c2c7d0]">{label}</dt><dd className="m-0 text-white break-words">{value}</dd></div>)}
+  </dl>;
+}
+
 export default function AppSidebar({
   portalRole,
   activePage,
@@ -483,7 +509,7 @@ export default function AppSidebar({
                       initials
                     )}
                   </div>
-                  <div className="border-t border-white/10 pt-3 space-y-2">
+                  {simulationRole === 'vendor' ? <VendorProfile/> : <div className="border-t border-white/10 pt-3 space-y-2">
                     <div>
                       <span className="block text-[0.72rem] text-[#8b929a]">Nama Aktif</span>
                       <span className="text-white font-semibold">{userName}</span>
@@ -498,7 +524,7 @@ export default function AppSidebar({
                       <span className="block text-[0.72rem] text-[#8b929a]">Jabatan / Perusahaan</span>
                       <span className="text-white">{userRoleLabel}</span>
                     </div>
-                  </div>
+                  </div>}
                 </div>
               )}
 
