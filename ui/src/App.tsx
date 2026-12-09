@@ -126,7 +126,15 @@ export default function App() {
   const badgeScope=!location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
   useNativeNotifications(badgeScope&&!restricted?person?.id:undefined,Boolean(person && person.role!=='vendor'));
   useEffect(()=>{
-    const update=()=>setPage(readRoute());
+    const update=()=>{
+      const retired=/^#\/(faq|team|custom-[1-4])(?:[/?]|$)/.exec(location.hash);
+      if(retired){
+        const destination=retired[1]==='custom-1'?'reverse-auction':retired[1]==='team'?'timeline':'';
+        history.replaceState(null,'',location.pathname+'#/'+destination);
+      }
+      setPage(readRoute());
+    };
+    update();
     window.addEventListener('hashchange',update);
     return ()=>window.removeEventListener('hashchange',update);
   },[]);
@@ -155,11 +163,11 @@ export default function App() {
   if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired/></CaptchaContext.Provider></>;
   if(page==='home')return <>{notice}<PublicHomePage signedIn={Boolean(person)}/></>;
   if(!person){
-    if(['faq','register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page}/></div>;
+    if(['register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page}/></div>;
     return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired={false}/></CaptchaContext.Provider></>;
   }
   if(new URLSearchParams(location.search).get('view')==='conversation' || /^#\/(?:livechat|live-chat)\/.+/.test(location.hash))return <FeatureView page={page}/>;
-  const roleRestricted=(person.role!=='admin' && ['users','categories','custom-1','custom-2','custom-3','custom-4'].includes(page)) || (person.role==='vendor' && ['announcement','vendor','barang','alamat'].includes(page));
+  const roleRestricted=(person.role!=='admin' && ['users','categories'].includes(page)) || (person.role==='vendor' && ['announcement','vendor','barang','alamat'].includes(page));
   const common={userName:person.name,userRoleLabel:person.role==='admin'?'Super Admin':person.role,portalRole:person.role,simulationRole:person.role==='admin'?'procurement' as const:person.role,
     activeVendorId:person.role==='vendor'?person.id:(vendors[0]?.id||''), activeProcurementId:person.role==='procurement'?person.id:(procurementMembers[0]?.id||''),
     vendors,procurementMembers,purchaseOrders:[],auctions:[],onNavigate:navigate,onSignOut:logout};

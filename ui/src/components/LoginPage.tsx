@@ -12,7 +12,6 @@ export default function LoginPage({passwordChangeRequired}: {passwordChangeRequi
         <header className="partner-header">
           <a href="#/" aria-label="Kembali ke halaman utama SiCepat Ekspres"><img src="/assets/aistudio/FA_2022_SiCepat_Ekspres_taglines_RGB_-_2024-03_3cccaf5e.png" alt="SiCepat Ekspres"/></a>
           <span className="partner-name">Business Partner</span>
-          <a className="stage-trigger" href="#/faq">FAQ portal</a>
         </header>
         <div className="login-center">
           <section className="partner-form" aria-labelledby="partner-title">

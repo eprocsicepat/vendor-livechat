@@ -559,11 +559,8 @@ function header(){
     ...(user && (user.role==="vendor"||isProc()) ? [["auction","auction","Submit Penawaran","workspace"]] : []),
     ...(user ? [["timeline","timeline","Update"],topics] : []),
     ...(user && (user.role==="vendor"||isProc()) ? [["livechat","livechat","Live Chat"]] : []),
-    ...(user && user.role !== "vendor"?[["team","team","Our Team"]]:[]),
     ...(user?[["home","projects","Project"]]:[]),
-    ...(user?.role !== "vendor" ? [["faq","faq","FAQ"]] : []),
-    ...(user?.role==="admin"?[["users","users","Pengguna"],["categories","categories","Pengaturan"],
-      ...[1,2,3,4].map(n=>[`custom-${n}`,`custom-${n}`,`Custom ${n}`,"workspace"])]:[]),
+    ...(user?.role==="admin"?[["users","users","Pengguna"],["categories","categories","Pengaturan"]]:[]),
     ...(isProc()?[["edit-announcement",null,"Pengumuman"]]:[]),
   ];
   const role=user?.role==="admin"?"Super Admin":user?.role==="procurement"?"Procurement":"Vendor";
@@ -3434,11 +3431,8 @@ document.addEventListener("click",async event=>{
       if(action==="conversation-window")openConversationWindow(control.dataset.destination);
       if(action==="close-window")window.close();
       if(action==="homepage")go("home","#/");
-      if(action==="faq")go("faq","#/faq");
-      if(state.user?.role==="admin" && /^custom-[1-4]$/.test(action))location.hash="/"+action;
       if(action==="auction" && state.user)location.hash="/auction";
       if(action==="timeline")go("timeline","#/timeline");
-      if(action==="team"&&state.user)go("team","#/team");
       if(action==="theme")toggleTheme();
       if(action==="notification-sound")await portalNotifications.toggleSound();
       if(action==="notification-push"){
@@ -3941,23 +3935,17 @@ async function route(){
       if(!state.user){state.loginReturn="#/profile";go("login","#/login");return}
       const session=await api("/api/session");state.vendorProfile=session.vendorProfile;go("profile");return;
     }
-    if(parts[0]==="faq"){go("faq");return}
+    if(/^(faq|team|custom-[1-4])$/.test(parts[0])){
+      const destination=parts[0]==="custom-1"?"reverse-auction":parts[0]==="team"?"timeline":"";
+      window.top.location.replace("/#/"+destination);return;
+    }
     if(parts.length===1 && parts[0]==="auction"){
       if(!state.user){state.loginReturn="#/auction";go("login","#/login");return}
       if(state.user.role==="vendor" || isProc()){go("auction");return}
     }
-    if(parts.length===1 && /^custom-[1-4]$/.test(parts[0])){
-      if(state.user?.role==="admin"){go(parts[0]);return}
-      if(!state.user){state.loginReturn=requestedHash;go("login","#/login");return}
-      history.replaceState(null,"","#/projects");await route();return;
-    }
     if(parts[0]==="timeline"){
       if(!state.user){state.loginReturn="#/timeline";go("login","#/login");return}
       go("timeline");return
-    }
-    if(parts[0]==="team"){
-      if(!state.user){state.loginReturn="#/team";go("login","#/login");return}
-      go("team");return;
     }
     if(parts[0]==="users"&&state.user?.role==="admin"){await loadUsers();if(location.hash===requestedHash)go("users");return}
     if(parts[0]==="projects"){await loadProjects();if(location.hash===requestedHash)go("projects");return}

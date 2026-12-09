@@ -13,19 +13,13 @@ export type PageRoute =
   | 'purchase-order'
   | 'project'
   | 'projects'
-  | 'faq'
   | 'register'
   | 'timeline'
-  | 'team'
   | 'profile'
   | 'notifications'
   | 'announcement'
   | 'users'
-  | 'categories'
-  | 'custom-1'
-  | 'custom-2'
-  | 'custom-3'
-  | 'custom-4';
+  | 'categories';
 
 export type VendorEntity = 'SiCepat Ekspres' | 'SiCepat Logistik';
 
