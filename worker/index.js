@@ -2731,11 +2731,15 @@ async function createSession(userId, env) {
   return token;
 }
 __name(createSession, "createSession");
-function recoveryProfile(body) {
-  const email = String(body?.email || "").trim().toLowerCase();
-  let phone = String(body?.phone || "").trim().replace(/[ ()-]/g, "");
+function normalizePhone(value) {
+  let phone = String(value || "").trim().replace(/[ ()-]/g, "");
   if (phone.startsWith("0")) phone = "+62" + phone.slice(1);
   else if (phone.startsWith("62")) phone = "+" + phone;
+  return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : "";
+}
+function recoveryProfile(body) {
+  const email = String(body?.email || "").trim().toLowerCase();
+  const phone = normalizePhone(body?.phone);
   const pin = String(body?.pin || "");
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 && /^\+[1-9]\d{7,14}$/.test(phone) && /^\d{6}$/.test(pin) ? { email, phone, pin } : null;
 }
@@ -4240,7 +4244,7 @@ async function routeApi(request, env, executionContext) {
     if (user?.role !== "vendor") return error("Akses khusus vendor.", 403);
     const profile = await env.DB.prepare(
       `SELECT u.name, u.username, u.status, u.created_at, u.last_login,
-              r.phone, m.supplier_code, (length(r.pin_hash) > 0) AS has_pin
+              r.phone, r.email, m.supplier_code, (length(r.pin_hash) > 0) AS has_pin
        FROM users u LEFT JOIN vendor_recovery r ON r.user_id = u.id
        LEFT JOIN vendor_supplier_map m ON m.user_id = u.id WHERE u.id = ?`
     ).bind(user.id).first();
@@ -4249,13 +4253,13 @@ async function routeApi(request, env, executionContext) {
   if (path === "/api/session" && method === "GET") {
     const session = await getSession(request, env, true);
     const headers = await renewLoginCookie(request, env, session);
-    const recoveryProfile2 = session?.user?.role === "vendor" ? await env.DB.prepare("SELECT email, phone FROM vendor_recovery WHERE user_id = ?").bind(session.user.id).first() : null;
+    const recoveryProfile2 = session?.user?.role === "vendor" ? await env.DB.prepare("SELECT email, phone, length(pin_hash)>0 AS has_pin FROM vendor_recovery WHERE user_id = ?").bind(session.user.id).first() : null;
     return json({
       user: session && !session.passwordChangeRequired ? session.user : null,
       vendorProfile: session?.user?.role === "vendor" ? {
         email: recoveryProfile2?.email || "",
         phone: recoveryProfile2?.phone || "",
-        recoveryProfileComplete: !!recoveryProfile2
+        recoveryProfileComplete: !!(recoveryProfile2?.email && recoveryProfile2.phone && recoveryProfile2.has_pin)
       } : null,
       sessionExpiresAt: session?.sessionExpiresAt || null,
       needsSetup: await needsSetup(env),
@@ -5416,6 +5420,31 @@ async function routeApi(request, env, executionContext) {
     await audit(env, user.id, "procurement_user_create", id);
     await notifyDirectory(env, { adminChange: true });
     return json({ user: { id, username, name, role: "procurement", status: "active" } }, 201);
+  }
+  if (path === "/api/vendor/profile" && method === "PATCH") {
+    const user = await requireUser(request, env);
+    if (user?.role !== "vendor") return error("Akses khusus vendor.", 403);
+    if (!await authRateLimit(request, env, "enroll", 8, 36e5)) return error("Coba kembali nanti.", 429);
+    const body = await request.json().catch(() => null);
+    const phone = normalizePhone(body?.phone);
+    if (!phone) return error("Masukkan nomor telepon yang valid.");
+    const pin = body?.pin;
+    const email = String(body?.email || "").trim().toLowerCase();
+    if (pin !== undefined && !recoveryProfile({email,phone,pin})) return error("Periksa email pemulihan dan PIN 6 digit.");
+    const row = await env.DB.prepare("SELECT password_hash,password_salt FROM users WHERE id=?").bind(user.id).first();
+    if (!row || !constantTimeEqual(await passwordHash(String(body.password || ""), row.password_salt), row.password_hash)) return error("Password salah.", 403);
+    const salt = pin ? bytesToB64(crypto.getRandomValues(new Uint8Array(16))) : "";
+    const hash = pin ? await passwordHash(pin, salt) : "";
+    const pinUpdate = pin ? ", email=excluded.email, pin_hash=excluded.pin_hash, pin_salt=excluded.pin_salt" : "";
+    try {
+      const saved = await env.DB.prepare(`INSERT INTO vendor_recovery(user_id,email,phone,pin_hash,pin_salt)
+        SELECT id,?,?,?,? FROM users WHERE id=? AND password_hash=?
+        ON CONFLICT(user_id) DO UPDATE SET phone=excluded.phone${pinUpdate}`).bind(pin ? email : "",phone,hash,salt,user.id,row.password_hash).run();
+      return saved.meta.changes ? json({phone}) : error("Silakan masuk kembali.",409);
+    } catch (err) {
+      if (String(err.message).includes("UNIQUE constraint")) return error("Kombinasi kontak sudah digunakan.",409);
+      throw err;
+    }
   }
   if (path === "/api/vendor/recovery-profile" && method === "POST") {
     const user = await requireUser(request, env);

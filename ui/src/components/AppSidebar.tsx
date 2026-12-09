@@ -69,9 +69,13 @@ function UnreadBadge({ count, active, collapsed }: { count: number; active: bool
 }
 
 function VendorProfile() {
-  type Profile = {name:string; username:string; phone:string|null; supplier_code:string|null; status:string; created_at:number; last_login:number|null; has_pin:number|null};
+  type Profile = {name:string; username:string; phone:string|null; email:string|null; supplier_code:string|null; status:string; created_at:number; last_login:number|null; has_pin:number|null};
   const [profile,setProfile] = useState<Profile|null>(null);
   const [failed,setFailed] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const [changePin,setChangePin] = useState(false);
+  const [saving,setSaving] = useState(false);
+  const [message,setMessage] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/vendor/profile', {signal:controller.signal}).then(response => {
@@ -89,9 +93,39 @@ function VendorProfile() {
     ['Terdaftar',date.format(profile.created_at)+' WIB'], ['Login terakhir',profile.last_login ? date.format(profile.last_login)+' WIB' : 'Belum pernah'],
     ['PIN pemulihan',profile.has_pin ? 'Sudah diatur' : 'Belum diatur'],
   ];
-  return <dl className="border-t border-white/10 pt-3 space-y-2">
+  const fieldStyle = "block w-full mt-1 rounded bg-white text-black px-2 py-2";
+  if (editing) return <form className="space-y-3" onSubmit={async event => {
+    event.preventDefault();
+    if (saving) return;
+    const data = new FormData(event.currentTarget);
+    if (changePin && data.get('pin') !== data.get('confirm')) {setMessage('Konfirmasi PIN berbeda.'); return;}
+    setSaving(true); setMessage('');
+    try {
+      const response = await fetch('/api/vendor/profile',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        phone:data.get('phone'),password:data.get('password'),...(changePin ? {pin:data.get('pin'),email:data.get('email')} : {})
+      })});
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || 'Profil gagal disimpan.');
+      setProfile({...profile,phone:result.phone,...(changePin ? {has_pin:1,email:String(data.get('email')).trim().toLowerCase()} : {})});
+      setEditing(false); setMessage('Profil berhasil disimpan.');
+    } catch (err) {setMessage(err instanceof Error ? err.message : 'Profil gagal disimpan.');}
+    finally {setSaving(false);}
+  }}>
+    <label className="block">Nomor telepon<input className={fieldStyle} name="phone" type="tel" autoComplete="tel" defaultValue={profile.phone || ''} required/></label>
+    <label className="block"><input type="checkbox" checked={changePin} onChange={e=>setChangePin(e.target.checked)}/> {profile.has_pin ? 'Ganti PIN pemulihan' : 'Atur PIN pemulihan'}</label>
+    {changePin && <>
+      <label className="block">Email pemulihan<input className={fieldStyle} name="email" type="email" defaultValue={profile.email || ''} required/></label>
+      <label className="block">PIN baru (6 digit)<input className={fieldStyle} name="pin" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required/></label>
+      <label className="block">Konfirmasi PIN baru<input className={fieldStyle} name="confirm" type="password" autoComplete="new-password" inputMode="numeric" maxLength={6} required/></label>
+    </>}
+    <label className="block">Password akun saat ini<input className={fieldStyle} name="password" autoComplete="current-password" type="password" required/></label>
+    <button className="rounded bg-[#b02a37] text-white px-3 py-2" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan'}</button>
+    <button className="ml-3" type="button" disabled={saving} onClick={()=>{setEditing(false);setMessage('');}}>Batal</button>
+    <p role="status">{message}</p>
+  </form>;
+  return <><dl className="border-t border-white/10 pt-3 space-y-2">
     {fields.map(([label,value]) => <div key={label}><dt className="text-xs text-[#c2c7d0]">{label}</dt><dd className="m-0 text-white break-words">{value}</dd></div>)}
-  </dl>;
+  </dl><button className="rounded bg-[#b02a37] text-white px-3 py-2" onClick={()=>{setEditing(true);setChangePin(false);setMessage('');}}>Edit profil</button><p role="status">{message}</p></>;
 }
 
 export default function AppSidebar({
