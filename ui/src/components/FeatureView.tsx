@@ -25,7 +25,7 @@ export default function FeatureView({page,onOpenLiveChat}:{page:string;onOpenLiv
     function message(event:MessageEvent){
       if(event.origin!==location.origin||event.source!==frame.current?.contentWindow)return;
       if(event.data?.portalUnread){const {topic}=event.data.portalUnread;updateUnread(topic,window.portalUnread?.chat||0);return;}
-      if(event.data?.signedIn){history.replaceState(null,'','#/dashboard');location.reload();return;}
+      if(event.data?.signedIn){history.replaceState(null,'','#/login');location.reload();return;}
       if(event.data?.login){
         const childHash=frame.current?.contentWindow?.location.hash || '';
         const target=/^#\/login\/(?:support|topic\/[\w-]{1,100}\/[\w-]{1,100})$/.test(childHash) ? childHash : '#/login';

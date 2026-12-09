@@ -141,7 +141,8 @@ export default function App() {
   useEffect(()=>{
     if(!person || restricted || page!=='login') return;
     const topic=/^#\/(?:login|change-password)\/topic\/([\w-]{1,100})\/([\w-]{1,100})$/.exec(location.hash);
-    const destination=topic ? '#/workspace/'+topic[2] : location.hash==='#/login/support' ? '#/live-chat' : '#/dashboard';
+    const defaultPage = person.role === 'vendor' ? '#/reverse-auction' : '#/dashboard';
+    const destination=topic ? '#/workspace/'+topic[2] : location.hash==='#/login/support' ? '#/live-chat' : defaultPage;
     location.replace(destination);
   },[person,restricted,page]);
   const rows=people.map(p=>({...p,initials:p.name.split(' ').map(w=>w[0]).slice(0,2).join(''),avatarUrl:'',email:'',phone:'',colorClass:'bg-[#cff4fc] text-[#087990]' as const,online:Boolean(p.online),muted:false,fav:false}));
