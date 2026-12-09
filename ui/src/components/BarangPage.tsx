@@ -61,7 +61,8 @@ export default function BarangPage({
   onSignOut,
 }: BarangPageProps) {
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
-  const [nameSortDir, setNameSortDir] = useState<'none' | 'asc' | 'desc'>('none');
+  const [sortKey, setSortKey] = useState<'itemName' | 'itemCode'>('itemName');
+  const [sortDir, setSortDir] = useState<'none' | 'asc' | 'desc'>('none');
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
@@ -104,14 +105,12 @@ export default function BarangPage({
       return true;
     });
 
-    if (nameSortDir === 'asc') {
-      return [...list].sort((a, b) => a.itemName.localeCompare(b.itemName));
-    }
-    if (nameSortDir === 'desc') {
-      return [...list].sort((a, b) => b.itemName.localeCompare(a.itemName));
+    if (sortDir !== 'none') {
+      const collator = new Intl.Collator('id', {numeric:sortKey === 'itemCode', sensitivity:'base'});
+      list.sort((a,b) => collator.compare(a[sortKey],b[sortKey]) * (sortDir === 'asc' ? 1 : -1));
     }
     return list;
-  }, [items, filters, nameSortDir]);
+  }, [items, filters, sortKey, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -123,7 +122,7 @@ export default function BarangPage({
 
   const handleResetFilter = () => {
     setFilters(EMPTY_FILTERS);
-    setNameSortDir('none');
+    setSortDir('none');
     setCurrentPage(1);
   };
 
@@ -191,7 +190,7 @@ export default function BarangPage({
     const payload: MasterItem = {
       id: editingId ?? `itm-${Date.now()}`,
       itemCode: formCode.trim().toUpperCase(),
-      itemName: formName.trim(),
+      itemName: formName.trim().toUpperCase(),
       specification: formSpec.trim() || formName.trim(),
       status: formStatus,
       uom: formUom,
@@ -205,10 +204,10 @@ export default function BarangPage({
     );
   };
 
-  const toggleSortName = () => {
-    setNameSortDir((prev) =>
-      prev === 'none' ? 'asc' : prev === 'asc' ? 'desc' : 'none'
-    );
+  const toggleSort = (key: typeof sortKey) => {
+    setSortKey(key);
+    setSortDir(key !== sortKey || sortDir === 'none' ? 'asc' : sortDir === 'asc' ? 'desc' : 'none');
+    setCurrentPage(1);
   };
 
   return (
@@ -378,17 +377,16 @@ export default function BarangPage({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
                     <th className="py-2.5 px-3 w-12 text-center whitespace-nowrap">No.</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Item Code</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">
+                    {(['itemCode','itemName'] as const).map(key => <th key={key} className="py-2.5 px-3 whitespace-nowrap" aria-sort={key !== sortKey || sortDir === 'none' ? undefined : sortDir === 'asc' ? 'ascending' : 'descending'}>
                       <button
                         type="button"
-                        onClick={toggleSortName}
+                        onClick={() => toggleSort(key)}
                         className="inline-flex items-center gap-1.5 bg-transparent border-0 p-0 text-xs font-semibold text-[#d01f3c] cursor-pointer"
                       >
-                        <span>Item Name</span>
-                        <i className="bi bi-arrow-down-up text-[11px]" />
+                        <span>{key === 'itemCode' ? 'Item Code' : 'Item Name'}</span>
+                        <i className={`bi bi-arrow-${key !== sortKey || sortDir === 'none' ? 'down-up' : sortDir === 'asc' ? 'up' : 'down'} text-[11px]`} />
                       </button>
-                    </th>
+                    </th>)}
                     <th className="py-2.5 px-3 whitespace-nowrap">Item Specification</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">UoM</th>

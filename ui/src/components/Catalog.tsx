@@ -83,7 +83,7 @@ export default function Catalog({ kind, common }: {
       if (!response.ok || data?.ok !== true) {
         throw new Error(data?.error || 'Impor gagal dikonfirmasi. Muat ulang daftar sebelum mencoba kembali.');
       }
-      setRecords(previous => [...previous, ...items]);
+      setRecords(previous => [...previous, ...items.map(item => ({...item, itemName:item.itemName.toUpperCase()}))]);
     } catch (e) {
       if (e instanceof TypeError) throw new Error('Koneksi terputus. Muat ulang daftar untuk memeriksa hasil impor.');
       throw e;

@@ -3826,7 +3826,7 @@ async function importBarang(db, records) {
     ids.add(item.id);
     codes.add(code);
     const record = JSON.stringify({
-      id: item.id, itemCode: code, itemName: item.itemName.trim(),
+      id: item.id, itemCode: code, itemName: item.itemName.trim().toUpperCase(),
       specification: item.specification.trim() || item.itemName.trim(), status: item.status,
       uom: item.uom.trim(), materialGroup: item.materialGroup.trim(), price: item.price
     });
@@ -3880,6 +3880,7 @@ async function portalCatalog(request, env, kind, bulkImport = false) {
     return error("Data katalog tidak valid.", 400);
   }
   const required = { barang: ["itemCode","itemName"], alamat: ["addressCode","addressName"], vendor: ["companyName","vendorCode"] };
+  if (kind === "barang" && typeof record.itemName === "string") record.itemName = record.itemName.toUpperCase();
   const encoded = JSON.stringify(record);
   if (encoded.length > 32000 || required[kind].some(key => typeof record[key] !== "string" || !record[key].trim())) {
     return error("Periksa kembali kolom wajib dan panjang data katalog.", 400);
