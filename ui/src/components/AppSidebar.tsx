@@ -452,7 +452,7 @@ export default function AppSidebar({
 
           {simulationRole === 'procurement' && (
             <nav aria-label="Data Procurement" className="mx-2 mb-4">
-              {([['vendor','Vendor','people'],['barang','Barang','box-seam'],['alamat','Alamat','geo-alt']] as const).map(([key,label,icon])=>(
+              {([['barang','Barang','box-seam'],['alamat','Alamat','geo-alt']] as const).map(([key,label,icon])=>(
                 <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} aria-current={activePage===key?'page':undefined}
                   className={menuButtonClass(key)}>
                   <i className={'bi bi-'+icon}/>{!collapsed&&label}
