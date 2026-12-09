@@ -79,9 +79,13 @@ test('a vendor can submit and read the complete PDF during a Drive outage and ar
   }
   add("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES ('r','001','RFQ','Supply','admin',1)");
   add("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES ('a','r','live','IDR',253402300799000,'admin',1)");
-  add("INSERT INTO auction_assignments VALUES ('a','vendor',1)");
+
   await db.batch(statements);
   const headers = id => ({origin,cookie:'vdp_session='+id});
+  const listed = await app.fetch(origin+'/api/auctions?selected=a',{headers:headers('vendor')});
+  assert.equal((await listed.json()).selectedDetail.assignment.vendor_id,'vendor');
+  const ack = await app.fetch(origin+'/api/auctions/a/ack',{method:'POST',headers:{...headers('vendor'),'content-type':'application/json'},body:JSON.stringify({rfqVersion:1})});
+  assert.equal(ack.status,200);
   async function submit(key, bytes, amount=100) {
     const form=new FormData();
     form.set('amount',String(amount)); form.set('rfqVersion','1'); form.set('requestId',key);

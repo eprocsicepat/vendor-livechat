@@ -499,7 +499,7 @@ __name(roomDetails, "roomDetails");
 async function auctionListVersion(db, user, staff, previous) {
   // Read the version before the list so a concurrent change is checked again next poll.
   const { epoch, revision } = await db.prepare("SELECT epoch,revision FROM auction_list_revision WHERE id=1").first();
-  const scope = JSON.stringify([epoch, user.id, user.role]);
+  const scope = JSON.stringify([epoch, user.id, user.role, "live-vendors"]);
   if (staff) {
     const token = await sha256(scope + revision);
     return { token, unchanged: previous === token };
@@ -512,6 +512,12 @@ async function auctionListVersion(db, user, staff, previous) {
   if (lastVisible && lastCheck === await check(lastVisible)) {
     return { token: previous, unchanged: true };
   }
+  // Enroll only on a fresh list or a changed revision. Idle polls stay read-only.
+  await db.prepare(`INSERT OR IGNORE INTO auction_assignments(auction_id,vendor_id)
+    SELECT a.id,?1 FROM visible_auctions a WHERE a.status='live' AND a.deadline>?2
+    AND NOT EXISTS(SELECT 1 FROM auction_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?1)
+    AND NOT EXISTS(SELECT 1 FROM auction_revoked_assignments rv WHERE rv.auction_id=a.id AND rv.vendor_id=?1)`)
+    .bind(user.id,Date.now()).run();
   const stamp = (rooms, latest) => sha256(JSON.stringify([scope, rooms, latest]));
   const tokenFor = async visible => visible + "." + await check(visible);
   if (lastVisible) {
@@ -519,7 +525,7 @@ async function auctionListVersion(db, user, staff, previous) {
     const membership = await db.prepare(`SELECT COUNT(*) AS rooms, COALESCE(MAX(r.revision),0) AS latest
       FROM auction_current_assignments v JOIN visible_auctions a ON a.id=v.auction_id
       LEFT JOIN auction_list_room_revision r ON r.auction_id=a.id
-      WHERE v.vendor_id=? AND a.status<>'draft'`).bind(user.id).first();
+      WHERE v.vendor_id=? AND a.status='live'`).bind(user.id).first();
     if (lastVisible === await stamp(membership.rooms, membership.latest)) {
       return { token: await tokenFor(lastVisible), unchanged: true };
     }
@@ -711,7 +717,7 @@ async function auctionApi(request, env, user, ctx) {
         ${auctionSource} JOIN auction_current_assignments v ON v.auction_id=a.id
         JOIN auction_list_totals totals ON totals.auction_id=a.id
         LEFT JOIN auction_list_room_revision rev ON rev.auction_id=a.id
-        WHERE v.vendor_id=? AND a.status <> 'draft'`;
+        WHERE v.vendor_id=? AND a.status = 'live'`;
     const params = new URL(request.url).searchParams;
     const version = await auctionListVersion(db, user, staff, params.get("listRevision"));
     const badgeState = params.has("badge") ? await badge() : undefined;
@@ -725,7 +731,7 @@ async function auctionApi(request, env, user, ctx) {
       selected = auctions.find(item => item.id === selectedId);
     } else if (selectedId) {
       // Never rely on the browser's cached invitation to authorize detail access.
-      selected = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status <> 'draft'"}`)
+      selected = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`)
         .bind(...staff ? [selectedId] : [selectedId, user.id]).first();
     }
     let selectedDetail = null;
@@ -738,7 +744,7 @@ async function auctionApi(request, env, user, ctx) {
   }
   if (!id && method === "POST") return staff ? createAuction(db, user, body, timestamp) : deny();
   if (!id) return invalid("Operasi tidak tersedia.", 405);
-  let auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status <> 'draft'"}`).bind(...staff ? [id] : [id, user.id]).first();
+  let auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`).bind(...staff ? [id] : [id, user.id]).first();
   if (!auction) return missing();
   if (method === "POST" && action === "delete") {
     if (user.role !== "admin") return deny();
@@ -749,7 +755,7 @@ async function auctionApi(request, env, user, ctx) {
   }
   if (auction.status === "live" && auction.deadline <= timestamp) {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE id=? AND status='live' AND deadline<=?").bind(id, timestamp).run();
-    auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status <> 'draft'"}`).bind(...staff ? [id] : [id, user.id]).first();
+    auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`).bind(...staff ? [id] : [id, user.id]).first();
     if (!auction) return missing();
   }
   if (method === "POST" && action === "vendors") return staff ? editInvitations(db, id, user, body, timestamp) : deny();
@@ -893,10 +899,11 @@ async function auctionOperations(request, db, user, id, action) {
   const staff = user.role === "procurement" || user.role === "admin";
   if (!staff && user.role !== "vendor") return problem("Akses ditolak.", 403);
   const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
-    (?=1 OR EXISTS (SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?))`).bind(id, Number(staff), id, user.id);
+    (?=1 OR (a.status='live' AND a.deadline>? AND EXISTS (SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?)))`).bind(id, Number(staff), Date.now(), id, user.id);
   if (request.method === "GET" && action === "operations") {
-    const [allowed, revisions, questions, discussionEvents] = await db.batch([
-      accessibleAuction,
+    const access = await accessibleAuction.first();
+    if (!access) return problem("Auction tidak ditemukan.", 404);
+    const [revisions, questions, discussionEvents] = await db.batch([
       db.prepare("SELECT version,specification,reason,created_at FROM auction_revisions WHERE auction_id=? ORDER BY version DESC").bind(id),
       db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
         FROM auction_questions q JOIN users u ON u.id=q.vendor_id
@@ -905,8 +912,6 @@ async function auctionOperations(request, db, user, id, action) {
         FROM auction_events e LEFT JOIN users u ON u.id=e.actor_id
         WHERE e.auction_id=? AND e.type='discussion' ORDER BY e.created_at ASC,e.id`).bind(id)
     ]);
-    const access = allowed.results[0];
-    if (!access) return problem("Auction tidak ditemukan.", 404);
     const canAsk = !staff && (access.status === "paused" || ["draft", "live"].includes(access.status) && access.deadline > Date.now());
     const discussion = questions.results.map(row => {
       const alias = getVendorAliasForAuction(access.reference, row.vendor_id);

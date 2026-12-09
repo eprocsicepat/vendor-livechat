@@ -13,7 +13,7 @@ test('RFQ discussion shares historical questions only with current invitees and 
     sql.prepare("INSERT INTO users(id,username,name,role,password_hash,password_salt,created_at) VALUES (?,?,?,?,'h','s',1)").run(id,id,id+' company',role);
   }
   sql.exec("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES ('r','01','T','S','p',1); INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES ('a','r','live','IDR',253402300799000,'p',1); INSERT INTO auction_assignments VALUES ('a','author',1); INSERT INTO auction_questions(id,auction_id,vendor_id,question,created_at,answer,answered_at) VALUES ('q','a','author','Question?',1,'Answer',2); INSERT INTO auction_assignments VALUES ('a','reader',3)");
-  const db={prepare:s=>({bind:(...v)=>()=>({results:sql.prepare(s).all(...v)})}),batch:qs=>qs.map(q=>q())};
+  const db={prepare:s=>({bind:(...v)=>Object.assign(()=>({results:sql.prepare(s).all(...v)}),{first:()=>sql.prepare(s).get(...v)})}),batch:qs=>qs.map(q=>q())};
   const get=(id,role='vendor')=>handler({method:'GET'},db,{id,role},'a','operations');
   const row=(await get('reader')).questions[0];
   assert.equal(row.answer,'Answer');

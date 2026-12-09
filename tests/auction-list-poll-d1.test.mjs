@@ -173,7 +173,7 @@ async function exercise(ref, t) {
       assert.ok(otherUser.data.auctions.every(row => !('room_revision' in row)));
       await db.prepare("UPDATE auctions SET deadline=1 WHERE id='a2'").run();
       const expired = (await poll('vendor')).data;
-      assert.equal(expired.auctions.find(row => row.id==='a2').status,'closed');
+      assert.equal(expired.auctions.some(row => row.id==='a2'),false);
       await db.prepare("INSERT INTO auction_deletions VALUES ('a3','procurement',1)").run();
       assert.equal((await poll('vendor')).data.auctions.some(row => row.id==='a3'),false);
       assert.equal((await poll('vendor')).data.listUnchanged,true);

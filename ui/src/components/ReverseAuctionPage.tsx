@@ -680,14 +680,8 @@ export default function ReverseAuctionPage({
     if (simulationRole !== 'vendor') {
       return auctions;
     }
-    return auctions.filter((a) => {
-      if (a.status === 'Draf') return false;
-      if (a.status === 'Ditutup' || a.status === 'Dibatalkan') {
-        return isAuctionFollowedByActiveVendor(a);
-      }
-      return true;
-    });
-  }, [auctions, simulationRole, activeVendorObj, selectedAuctionDetails, selectedId]);
+    return auctions.filter((a) => a.status === 'Live');
+  }, [auctions, simulationRole]);
 
   const filterCounts = useMemo(
     () => ({
@@ -1535,7 +1529,7 @@ export default function ReverseAuctionPage({
             <div className="flex flex-wrap gap-1.5 text-[10.5px] sm:text-[11px] font-semibold text-center">
               {(
                 (simulationRole === 'vendor'
-                  ? ['Semua', 'Live', 'Ditutup', 'Di Ikuti']
+                  ? ['Semua', 'Live', 'Di Ikuti']
                   : ['Semua', 'Live', 'Draf', 'Ditutup']) as AuctionFilter[]
               ).map((key) => {
                 const active = currentFilter === key;
