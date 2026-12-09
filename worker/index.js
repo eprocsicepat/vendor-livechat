@@ -5371,9 +5371,11 @@ async function routeApi(request, env, executionContext) {
     const user = await requireUser(request, env);
     if (!user || user.role !== "admin") return error("Hanya Super Admin yang dapat mengelola pengguna.", 403);
     const result = await env.DB.prepare(
-      `SELECT id, username, name, role, status, created_at, last_login,
-         (SELECT supplier_code FROM vendor_supplier_map m WHERE m.user_id=users.id) AS supplier_code
-       FROM users WHERE role <> 'admin' AND removal_batch IS NULL ORDER BY created_at DESC`
+      `SELECT u.id, u.username, u.name, u.role, u.status, u.created_at, u.last_login, r.phone, m.supplier_code
+       FROM users u
+       LEFT JOIN vendor_recovery r ON r.user_id = u.id
+       LEFT JOIN vendor_supplier_map m ON m.user_id = u.id
+       WHERE u.role <> 'admin' AND u.removal_batch IS NULL ORDER BY u.created_at DESC`
     ).all();
     const users = result.results || [];
     const vendorTotal = users.reduce((count, account) => account.role === "vendor" ? count + 1 : count, 0);

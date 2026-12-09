@@ -28,6 +28,7 @@ test('admin list counts all returned vendors in one query and excludes pending d
     ['inactive','vendor','inactive',null],['removed','vendor','blocked','batch'],
   ].entries()) insert.run({1:row[0],2:row[1],3:row[2],4:row[3],5:n+1});
   db.exec("INSERT INTO vendor_supplier_map(user_id,supplier_code) VALUES('active','0012')");
+  db.exec("INSERT INTO vendor_recovery(user_id,email,phone,pin_hash,pin_salt) VALUES('active','vendor@example.test','+6280000000001','x','x')");
   for (const removed of [true,false]) {
     if (!removed) db.exec("UPDATE users SET removal_batch=NULL WHERE id='removed'");
     const start=queries;
@@ -35,6 +36,8 @@ test('admin list counts all returned vendors in one query and excludes pending d
     const old=db.prepare("SELECT COUNT(*) AS count FROM users WHERE role='vendor' AND removal_batch IS NULL").get();
     assert.equal(result.vendorTotal,old.count);
     assert.equal(result.users.find(user=>user.id==='active').supplier_code,'0012');
+    assert.equal(result.users.find(user=>user.id==='active').phone,'+6280000000001');
+    assert.equal(result.users.find(user=>user.id==='inactive').phone,null);
     assert.equal(result.users.length,result.vendorTotal+1);
     assert.deepEqual(result.users.map(user=>user.id),[...(removed?[]:['removed']),'inactive','blocked','active','buyer']);
     assert.equal(queries-start,1);
