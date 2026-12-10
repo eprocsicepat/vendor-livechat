@@ -333,7 +333,10 @@ var transitions = { draft: ["live", "cancelled"], live: ["paused", "closed", "ca
 var activeVendors = "role='vendor' AND status='active' AND removal_batch IS NULL";
 var participantScope = "EXISTS(SELECT 1 FROM auction_current_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?)";
 var auctionSource = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id";
-var auctionFields = "SELECT a.*,r.reference,r.title,r.specification " + auctionSource;
+var completionField = `CASE WHEN a.status='closed' THEN CASE WHEN a.status_actor_id IS NULL THEN a.deadline ELSE
+  (SELECT e.created_at FROM auction_events e WHERE e.auction_id=a.id AND e.type='lifecycle'
+   AND json_extract(e.detail,'$.to')='closed' ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1) END END AS completed_at`;
+var auctionFields = `SELECT a.*,r.reference,r.title,r.specification,${completionField} ` + auctionSource;
 function captureAudit(request, body) {
   const raw = typeof body?.clientInfo === "string" && body.clientInfo.length <= 4e3 ? body.clientInfo : null;
   let info = null;
@@ -708,7 +711,7 @@ async function auctionApi(request, env, user, ctx) {
   if (!id && method === "GET") {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const listSql = staff
-      ? `SELECT a.*,r.reference,r.title,r.specification,totals.bid_count,totals.vendor_count
+      ? `SELECT a.*,r.reference,r.title,r.specification,${completionField},totals.bid_count,totals.vendor_count
         ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
       : `SELECT a.*,r.reference,r.title,r.specification,
           (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,

@@ -37,6 +37,7 @@ type AuctionRow = {
   status: 'draft' | 'live' | 'paused' | 'closed' | 'cancelled';
   currency: string;
   deadline: number;
+  completed_at?: number | null;
   paused_remaining_ms: number | null;
   rfq_version: number;
   close_method: 'hard' | 'auto';
@@ -145,7 +146,13 @@ function splitVendorName(full: string): { company: string; name: string } {
 }
 
 function deadlineLabel(row: AuctionRow): string {
-  if (row.status === 'closed') return 'Selesai · Batas waktu tercapai';
+  if (row.status === 'closed') {
+    if (!row.completed_at) return 'Selesai · Waktu penutupan tidak tercatat';
+    const date = new Date(row.completed_at);
+    const day = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' });
+    const { hh, mm } = wibParts(row.completed_at);
+    return `Selesai pada ${day}, ${hh}:${mm} WIB`;
+  }
   if (row.status === 'cancelled') return 'Dibatalkan · Oleh Procurement';
   return `Batas: ${formatDateTimeWIB(row.deadline)}`;
 }
