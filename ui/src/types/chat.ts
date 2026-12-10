@@ -73,6 +73,7 @@ export type InvitedVendorStatus =
 
 export interface AuctionVendorItem {
   id?: string;
+  active?: boolean;
   name: string;
   status: InvitedVendorStatus;
   confirmedAt?: string;
@@ -105,6 +106,7 @@ export interface ReverseAuction {
   rfq: string;
   title: string;
   status: AuctionStatus;
+  extension?: { deadline: number; vendorIds?: string[] } | null;
   secondsLeft: number;
   deadline: string;
   rule: string;

@@ -22,12 +22,13 @@ export function dashboardActivityQuery(staff, filtered) {
   const period = filtered ? 'period' : 'b';
   // Rank all competing bids in the RFQs the vendor can see and has bid on.
   // Check lifetime participation here so period filters retain the historical result.
+  const state = staff ? 'a.status' : "CASE WHEN x.auction_id IS NOT NULL AND invited.vendor_id NOT IN (SELECT value FROM json_each(x.vendor_ids)) THEN 'closed' ELSE a.status END";
   const rooms = staff ? 'FROM visible_auctions a' : `FROM auction_current_assignments invited
-    JOIN visible_auctions a ON a.id=invited.auction_id
+    JOIN visible_auctions a ON a.id=invited.auction_id LEFT JOIN auction_extensions x ON x.auction_id=a.id
     WHERE invited.vendor_id=?4 AND a.status<>'draft' AND EXISTS (
       SELECT 1 FROM auction_bids own WHERE own.auction_id=a.id AND own.vendor_id=?4)`;
   return `WITH accessible AS (
-    SELECT a.id,a.status,a.currency,a.deadline,a.rfq_version,a.created_by,a.rfq_id,a.created_at
+    SELECT a.id,${state} AS status,a.currency,a.deadline,a.rfq_version,a.created_by,a.rfq_id,a.created_at
     ${rooms}
   ), ${bidRanking('all_bids','ranked',false,staff)}
   ${filtered ? ', ' + bidRanking('period_bids','period_ranked',true,staff) : ''}
@@ -41,8 +42,8 @@ export function dashboardActivityQuery(staff, filtered) {
   FROM ranked b JOIN accessible a ON a.id=b.auction_id JOIN auction_rfqs r ON r.id=a.rfq_id
   JOIN users p ON p.id=a.created_by JOIN users v ON v.id=b.vendor_id
   ${filtered ? 'LEFT JOIN period_ranked period ON period.auction_id=b.auction_id AND period.vendor_id=b.vendor_id' : ''}
-  LEFT JOIN auction_reports rep ON rep.auction_id=a.id
-  LEFT JOIN auction_report_results result ON result.auction_id=a.id AND result.vendor_id=b.vendor_id
+  LEFT JOIN auction_reports rep ON rep.auction_id=a.id AND a.status=\'closed\'
+  LEFT JOIN auction_report_results result ON result.auction_id=rep.auction_id AND result.vendor_id=b.vendor_id
   ${staff ? '' : 'WHERE b.vendor_id=?4'}
   ORDER BY a.created_at DESC,a.id,rank`;
 }

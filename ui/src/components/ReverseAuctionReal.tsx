@@ -37,6 +37,7 @@ type AuctionRow = {
   status: 'draft' | 'live' | 'paused' | 'closed' | 'cancelled';
   currency: string;
   deadline: number;
+  extension?: ReverseAuction['extension'];
   completed_at?: number | null;
   paused_remaining_ms: number | null;
   rfq_version: number;
@@ -53,7 +54,7 @@ type AuctionRow = {
 };
 
 type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
-type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null };
+type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null; active?: boolean };
 type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { alias?: string; id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
 type DiscussionRow = { alias?: string; id: string; actor_id: string; actor_name: string | null; actor_role: string | null; created_at: number; detail: string };
@@ -164,6 +165,7 @@ function secondsLeft(row: AuctionRow, serverTime: number): number {
 }
 
 function ruleLabel(row: AuctionRow): string {
+  if (row.extension) return 'Perpanjangan untuk vendor terpilih hingga ' + formatDateTimeWIB(row.deadline);
   if (row.close_method === 'auto') {
     return `Perpanjangan otomatis ${row.extension_seconds} detik bila penawaran masuk ${row.extension_window} detik terakhir (maks. ${row.extension_limit}x)`;
   }
@@ -182,7 +184,7 @@ function rowCreateOptions(row: AuctionRow) {
   };
 }
 
-function describeEvent(e: EventRow, currency: string): string {
+function describeEvent(e: EventRow, currency: string, vendorNames: ReadonlyMap<string, string>): string {
   let detail: Record<string, unknown> = {};
   try {
     detail = JSON.parse(e.detail || '{}');
@@ -192,6 +194,10 @@ function describeEvent(e: EventRow, currency: string): string {
   switch (e.type) {
     case 'created':
       return 'Sesi Submit Penawaran dibuat';
+    case 'restricted_extension': {
+      const names = Array.isArray(detail.vendorIds) ? detail.vendorIds.map(id => vendorNames.get(id) ?? id) : [];
+      return 'RFQ diperpanjang hingga ' + formatDateTimeWIB(Number(detail.deadline)) + (names.length ? ' · ' + names.join(', ') : '');
+    }
     case 'lifecycle': {
       const from = STATUS_LABEL[String(detail.from)] ?? String(detail.from ?? '');
       const to = STATUS_LABEL[String(detail.to)] ?? String(detail.to ?? '');
@@ -379,6 +385,7 @@ export default function ReverseAuctionReal({
         rfq: `RFQ v${row.rfq_version}`,
         title: row.title,
         status: STATUS_TO_UI[row.status],
+        extension: row.extension,
         secondsLeft: secondsLeft(row, serverTime),
         deadline: deadlineLabel(row),
         rule: ruleLabel(row),
@@ -437,7 +444,7 @@ export default function ReverseAuctionReal({
       };
     });
     const vendors: AuctionVendorItem[] = detail.assignments.map((a) => ({
-      id: a.vendor_id, name: a.vendor_name,
+      id: a.vendor_id, name: a.vendor_name, active: a.active,
       status: bidVendorIds.has(a.vendor_id)
         ? 'Sudah Bid'
         : a.acknowledged_at
@@ -445,13 +452,14 @@ export default function ReverseAuctionReal({
           : 'Menunggu konfirmasi',
       confirmedAt: a.acknowledged_at ? formatDateTimeWIB(a.acknowledged_at) : undefined,
     }));
+    const vendorNames = new Map(detail.assignments.map(a => [a.vendor_id, a.vendor_name]));
     const history: AuctionHistoryItem[] = detail.events
       .filter((e) => e.type !== 'discussion')
       .slice()
       .reverse()
       .map((e) => ({
         time: formatDateTimeWIB(e.created_at),
-        text: describeEvent(e, detail.auction.currency),
+        text: describeEvent(e, detail.auction.currency, vendorNames),
         actor: e.actor_name ?? 'Sistem',
         highlight: e.type === 'bid',
         ...(e.type === 'bid' && e.filename ? {
@@ -756,6 +764,13 @@ export default function ReverseAuctionReal({
         onChangeAuctionStatus={handleChangeAuctionStatus}
         onSubmitAuctionBid={handleSubmitAuctionBid}
         onSendAuctionDiscussion={handleSendAuctionDiscussion}
+        onExtendAuction={person.role === 'admin' ? async (auction, vendorIds, deadline) => {
+          const uuid = requireUuid(auction);
+          await apiJson('/api/auctions/' + encodeURIComponent(uuid) + '/extend', { vendorIds, deadline });
+          listRevisionRef.current = null;
+          revisionRef.current = null;
+          await refreshRef.current();
+        } : undefined}
         onDeleteAuction={person.role === 'admin' ? async auction => {
           const uuid = requireUuid(auction);
           await apiJson('/api/auctions/' + uuid + '/delete', {reference: auction.id});

@@ -5,11 +5,12 @@ type Vendor = {id:string; name:string; username?:string};
 type Props = {
   invited: AuctionVendorItem[];
   staff: boolean;
+  extendedVendorIds?: string[];
   ready: boolean;
   change: (ids:string[], invite:boolean)=>Promise<void>;
 };
 
-export default function AuctionInvitations({invited,staff,ready,change}:Props) {
+export default function AuctionInvitations({invited,staff,extendedVendorIds,ready,change}:Props) {
   const [available,setAvailable]=useState<Vendor[]|null>(null);
   const [tab,setTab]=useState<'invited'|'available'>('invited');
   const [search,setSearch]=useState('');
@@ -21,7 +22,7 @@ export default function AuctionInvitations({invited,staff,ready,change}:Props) {
   const [catalogError,setCatalogError]=useState(false);
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
-    if(!staff)return;
+    if(!staff || extendedVendorIds)return;
     const controller=new AbortController();
     setCatalogError(false);
     fetch('/api/auctions/vendors',{signal:controller.signal}).then(async response=>{
@@ -30,7 +31,7 @@ export default function AuctionInvitations({invited,staff,ready,change}:Props) {
       if(!controller.signal.aborted)setAvailable(data.vendors);
     }).catch(()=>{if(!controller.signal.aborted)setCatalogError(true)});
     return ()=>controller.abort();
-  },[staff,retry]);
+  },[staff,retry,extendedVendorIds]);
   const ids=new Set(invited.map(v=>v.id));
   const candidates=available?.filter(v=>!ids.has(v.id));
   const query=search.trim().toLowerCase();
@@ -62,7 +63,7 @@ export default function AuctionInvitations({invited,staff,ready,change}:Props) {
   }
   const loading=!ready || (tab==='available' && !available && !catalogError);
   return <section aria-label="Undangan vendor" className="w-full min-w-0 text-sm">
-    {staff && <div className="flex flex-wrap gap-4 border-b border-slate-200 mb-4">
+    {staff && !extendedVendorIds && <div className="flex flex-wrap gap-4 border-b border-slate-200 mb-4">
       {(['invited','available'] as const).map(key=><button type="button" key={key} aria-pressed={tab===key}
         disabled={busy} onClick={()=>{setTab(key);clearSelection();setNotice('');setSearch('')}}
         className={'pb-2 font-semibold border-b-2 '+(tab===key?'text-[#ba1634] border-[#d01f3c]':'text-slate-600 border-transparent')}>
@@ -106,6 +107,7 @@ export default function AuctionInvitations({invited,staff,ready,change}:Props) {
                 }} />}
               {v.name}
             </label>
+            {v.id && extendedVendorIds?.includes(v.id) && <span className="text-xs font-semibold text-emerald-700">Perpanjangan aktif</span>}
             {'status' in v && <span className="text-xs text-slate-600">{v.status==='Sudah Bid'?'Sudah menawar':v.status}</span>}
           </li>
         )}</ul>

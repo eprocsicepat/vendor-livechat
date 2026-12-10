@@ -331,12 +331,21 @@ var missing = /* @__PURE__ */ __name(() => reply({ error: "Submit Penawaran tida
 var invalid = /* @__PURE__ */ __name((error2, status = 400) => reply({ error: error2 }, status), "invalid");
 var transitions = { draft: ["live", "cancelled"], live: ["paused", "closed", "cancelled"], paused: ["live", "closed", "cancelled"] };
 var activeVendors = "role='vendor' AND status='active' AND removal_batch IS NULL";
-var participantScope = "EXISTS(SELECT 1 FROM auction_current_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?)";
-var auctionSource = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id";
+var participantScope = "EXISTS(SELECT 1 FROM auction_bidding_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?)";
 var completionField = `CASE WHEN a.status='closed' THEN CASE WHEN a.status_actor_id IS NULL THEN a.deadline ELSE
   (SELECT e.created_at FROM auction_events e WHERE e.auction_id=a.id AND e.type='lifecycle'
    AND json_extract(e.detail,'$.to')='closed' ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1) END END AS completed_at`;
-var auctionFields = `SELECT a.*,r.reference,r.title,r.specification,${completionField} ` + auctionSource;
+var auctionSource = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id LEFT JOIN auction_extensions x ON x.auction_id=a.id";
+var auctionColumns = completionField + ",a.*,r.reference,r.title,r.specification,x.vendor_ids AS extension_vendors";
+var auctionFields = "SELECT " + auctionColumns + " " + auctionSource;
+function auctionForViewer(row, staff) {
+  if (!row) return row;
+  const { extension_vendors, ...auction } = row;
+  if (!extension_vendors) return auction;
+  const vendorIds = JSON.parse(extension_vendors);
+  auction.extension = staff ? { deadline: row.deadline, vendorIds } : { deadline: row.deadline };
+  return auction;
+}
 function captureAudit(request, body) {
   const raw = typeof body?.clientInfo === "string" && body.clientInfo.length <= 4e3 ? body.clientInfo : null;
   let info = null;
@@ -420,12 +429,14 @@ async function editInvitations(db, auctionId, user, body, timestamp) {
       db.prepare(`INSERT INTO auction_events(id,auction_id,actor_id,type,created_at,detail)
         SELECT lower(hex(randomblob(16))),?1,?2,'vendor_added',?3,json_object('vendorId',j.value,'vendorName',u.name)
         FROM json_each(?4) j LEFT JOIN users u ON u.id=j.value
-        WHERE u.id IS NULL OR u.role<>'vendor' OR u.status<>'active' OR u.removal_batch IS NOT NULL
-          OR NOT EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=?1 AND vendor_id=j.value)`).bind(auctionId, user.id, timestamp, JSON.stringify(add)),
+        WHERE NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=?1) AND (
+          u.id IS NULL OR u.role<>'vendor' OR u.status<>'active' OR u.removal_batch IS NOT NULL
+          OR NOT EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=?1 AND vendor_id=j.value))`).bind(auctionId, user.id, timestamp, JSON.stringify(add)),
       db.prepare(`INSERT INTO auction_events(id,auction_id,actor_id,type,created_at,detail)
         SELECT lower(hex(randomblob(16))),?1,?2,'vendor_removed',?3,json_object('vendorId',av.vendor_id,'vendorName',u.name)
         FROM auction_current_assignments av JOIN users u ON u.id=av.vendor_id
-        WHERE av.auction_id=?1 AND av.vendor_id IN (SELECT value FROM json_each(?4))`).bind(auctionId, user.id, timestamp, JSON.stringify(remove))
+        WHERE av.auction_id=?1 AND av.vendor_id IN (SELECT value FROM json_each(?4))
+          AND (?5=1 OR NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=?1))`).bind(auctionId, user.id, timestamp, JSON.stringify(remove), Number(user.role === "admin"))
     ]);
   } catch (error2) {
     if (String(error2).includes("Auction invite requires an active vendor")) return invalid("Salah satu vendor sudah tidak aktif atau tidak ditemukan.");
@@ -458,7 +469,8 @@ async function roomDetails(db, auction, user, staff) {
     SELECT b.bid_id,b.vendor_id,u.name AS vendor_name,b.amount,b.created_at,b.bid_count,b.position AS rank
     FROM ranked b JOIN users u ON u.id=b.vendor_id ${staff ? "" : "WHERE b.vendor_id=?"}
     ORDER BY b.position`).bind(...visible);
-  const assignments = db.prepare(`SELECT av.vendor_id,u.name AS vendor_name,av.acknowledged_at
+  const assignments = db.prepare(`SELECT av.vendor_id,u.name AS vendor_name,av.acknowledged_at,
+    (u.status='active' AND u.removal_batch IS NULL) AS active
     FROM auction_current_assignments av JOIN users u ON u.id=av.vendor_id
     WHERE av.auction_id=? ${staff ? "" : "AND av.vendor_id=?"} ORDER BY u.name,av.vendor_id`).bind(...visible);
   const events = db.prepare(`SELECT e.*,u.name AS actor_name,d.filename FROM auction_events e LEFT JOIN users u ON e.actor_id=u.id
@@ -490,7 +502,7 @@ async function roomDetails(db, auction, user, staff) {
     auction,
     bids: result[0].results,
     bidItemSpecifications: await bidItemSpecifications(db, result[0].results, result[2].results, rfqItems),
-    assignments: result[1].results,
+    assignments: result[1].results.map(vendor => ({...vendor, active: Boolean(vendor.active)})),
     assignment: staff ? null : result[1].results[0],
     events: result[2].results,
     audit: audit2,
@@ -518,6 +530,7 @@ async function auctionListVersion(db, user, staff, previous) {
   // Enroll only on a fresh list or a changed revision. Idle polls stay read-only.
   await db.prepare(`INSERT OR IGNORE INTO auction_assignments(auction_id,vendor_id)
     SELECT a.id,?1 FROM visible_auctions a WHERE a.status='live' AND a.deadline>?2
+    AND NOT EXISTS(SELECT 1 FROM auction_extensions x WHERE x.auction_id=a.id)
     AND NOT EXISTS(SELECT 1 FROM auction_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?1)
     AND NOT EXISTS(SELECT 1 FROM auction_revoked_assignments rv WHERE rv.auction_id=a.id AND rv.vendor_id=?1)`)
     .bind(user.id,Date.now()).run();
@@ -526,7 +539,7 @@ async function auctionListVersion(db, user, staff, previous) {
   if (lastVisible) {
     // Additions and edits advance latest. Removing an older room changes the count.
     const membership = await db.prepare(`SELECT COUNT(*) AS rooms, COALESCE(MAX(r.revision),0) AS latest
-      FROM auction_current_assignments v JOIN visible_auctions a ON a.id=v.auction_id
+      FROM auction_bidding_assignments v JOIN visible_auctions a ON a.id=v.auction_id
       LEFT JOIN auction_list_room_revision r ON r.auction_id=a.id
       WHERE v.vendor_id=? AND a.status='live'`).bind(user.id).first();
     if (lastVisible === await stamp(membership.rooms, membership.latest)) {
@@ -556,20 +569,49 @@ async function roomRevision(db, auction, staff) {
 }
 __name(roomRevision, "roomRevision");
 async function changeStatus(db, auction, user, next, timestamp) {
+  if (auction.extension && (user.role !== "admin" || next !== "closed")) return deny();
   if (!transitions[auction.status]?.includes(next)) return invalid("Perubahan status tidak tersedia.", 409);
   const result = await db.prepare(`UPDATE auctions SET status=?1,status_actor_id=?2,
     paused_remaining_ms=CASE WHEN ?1='paused' THEN MAX(0,deadline-?3) ELSE NULL END,
     deadline=CASE WHEN status='paused' AND ?1='live' THEN ?3+paused_remaining_ms ELSE deadline END
     WHERE id=?4 AND status=?5 AND (?1 IN ('cancelled','closed')
-      OR (status='paused' AND paused_remaining_ms>0) OR (status<>'paused' AND deadline>?3))`).bind(next, user.id, timestamp, auction.id, auction.status).run();
+      OR (status='paused' AND paused_remaining_ms>0) OR (status<>'paused' AND deadline>?3))
+    AND (NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=?4)
+      OR (?1='closed' AND ?6='admin' AND deadline=?7))`).bind(next, user.id, timestamp, auction.id, auction.status, user.role, auction.deadline).run();
   return result.meta.changes ? reply({ ok: true }) : invalid("Status sudah berubah atau batas waktu terlewati.", 409);
 }
 __name(changeStatus, "changeStatus");
+async function extendClosedAuction(db, auction, user, body, timestamp) {
+  if (user.role !== "admin") return deny();
+  if (auction.status !== "closed") return invalid("Hanya RFQ yang sudah ditutup yang dapat diperpanjang.", 409);
+  const { vendorIds, deadline } = body || {};
+  if (!Number.isSafeInteger(deadline) || deadline <= timestamp || deadline > 253402300799999) {
+    return invalid("Tentukan tanggal dan jam berakhir setelah waktu sekarang.");
+  }
+  if (!Array.isArray(vendorIds) || !vendorIds.length || new Set(vendorIds).size !== vendorIds.length ||
+      vendorIds.some(id => typeof id !== "string" || !id.trim())) {
+    return invalid("Pilih minimal satu vendor yang masih diundang.");
+  }
+  // Validate the whole selection in the write itself. A concurrent close, removal
+  // or second submission must never reopen the RFQ for a partial selection.
+  const result = await db.prepare(`INSERT INTO auction_extensions
+    (auction_id,event_id,actor_id,started_at,deadline,previous_closed_at,previous_close_method,vendor_ids)
+    SELECT a.id,?1,?2,?3,?4,COALESCE(r.closed_at,a.deadline),a.close_method,?5
+    FROM visible_auctions a LEFT JOIN auction_reports r ON r.auction_id=a.id
+    WHERE a.id=?6 AND a.status='closed' AND ?4>CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)
+      AND EXISTS(SELECT 1 FROM users WHERE id=?2 AND role='admin' AND status='active' AND removal_batch IS NULL)
+      AND (SELECT COUNT(*) FROM json_each(?5) j
+        JOIN auction_current_assignments av ON av.auction_id=a.id AND av.vendor_id=j.value
+        JOIN users u ON u.id=av.vendor_id WHERE u.role='vendor' AND u.status='active' AND u.removal_batch IS NULL)
+        =json_array_length(?5)`).bind(crypto.randomUUID(),user.id,timestamp,deadline,JSON.stringify(vendorIds),auction.id).run();
+  return result.meta.changes ? reply({ok:true}) : invalid("Periksa kembali status RFQ, batas waktu, dan vendor aktif yang masih diundang.",409);
+}
 async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   if (!Number.isSafeInteger(rfqVersion) || rfqVersion < 1) return invalid("Pilih dan baca versi RFQ yang berlaku.");
   const statements = [
     db.prepare(`UPDATE auction_assignments SET acknowledged_at=?1 WHERE auction_id=?2 AND vendor_id=?3
       AND acknowledged_at IS NULL AND NOT EXISTS(SELECT 1 FROM auction_revoked_assignments WHERE auction_id=?2 AND vendor_id=?3)
+      AND NOT EXISTS(SELECT 1 FROM auction_extensions x WHERE x.auction_id=?2 AND ?3 NOT IN (SELECT value FROM json_each(x.vendor_ids)))
       AND EXISTS(SELECT 1 FROM visible_auctions WHERE id=?2 AND rfq_version=?4
       AND status IN ('draft','live','paused') AND (status='paused' OR deadline>?1))`).bind(timestamp, auctionId, user.id, rfqVersion)
   ];
@@ -639,6 +681,7 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2, 
     return saved ? saved.amount === body.amount && saved.taxMode === taxMode ? reply({ id }) : invalid("ID penawaran sudah digunakan.", 409) : null;
   }, "storedBid");
   if (staleSpecification) return await storedBid() ?? invalid("Spesifikasi barang berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
+  if (auction.status === "closed") return await storedBid() ?? invalid("Waktu penawaran Anda sudah berakhir.", 409);
   try {
     // A master edit can change the specification without changing the formal RFQ version.
     const matchingRfq = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND a.rfq_version=? AND r.specification=?";
@@ -682,7 +725,7 @@ async function auctionApi(request, env, user, ctx) {
   if (!staff && user.role !== "vendor") return deny();
   const [, , id, action, extra] = new URL(request.url).pathname.split("/").filter(Boolean);
   const db = env.DB, timestamp = Date.now(), method = request.method;
-  if (action === "summary-pdf" && !staff) return deny();
+  if (action === "summary-pdf" && !staff || action === "extend" && user.role !== "admin") return deny();
   if (extra) return missing();
   const audience = staff ? "staff" : "vendor:" + user.id;
   const badge = () => db.prepare(`SELECT COUNT(*) AS unread, COALESCE(MAX(seq),0) AS cursor
@@ -711,13 +754,13 @@ async function auctionApi(request, env, user, ctx) {
   if (!id && method === "GET") {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const listSql = staff
-      ? `SELECT a.*,r.reference,r.title,r.specification,${completionField},totals.bid_count,totals.vendor_count
+      ? `SELECT ${auctionColumns},totals.bid_count,totals.vendor_count
         ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
-      : `SELECT a.*,r.reference,r.title,r.specification,
+      : `SELECT ${auctionColumns},
           (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,
           1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at,
           totals.bid_count AS list_bid_count, totals.vendor_count AS list_vendor_count, rev.revision AS room_revision
-        ${auctionSource} JOIN auction_current_assignments v ON v.auction_id=a.id
+        ${auctionSource} JOIN auction_bidding_assignments v ON v.auction_id=a.id
         JOIN auction_list_totals totals ON totals.auction_id=a.id
         LEFT JOIN auction_list_room_revision rev ON rev.auction_id=a.id
         WHERE v.vendor_id=? AND a.status = 'live'`;
@@ -729,13 +772,14 @@ async function auctionApi(request, env, user, ctx) {
     let selected;
     if (!version.unchanged) {
       const list = await db.prepare(listSql + " ORDER BY a.created_at DESC,a.id").bind(...staff ? [] : [user.id, user.id]).all();
-      auctions = list.results;
+      auctions = list.results.map(row => auctionForViewer(row, staff));
       if (version.forRows) version.token = await version.forRows(auctions);
       selected = auctions.find(item => item.id === selectedId);
     } else if (selectedId) {
       // Never rely on the browser's cached invitation to authorize detail access.
       selected = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`)
         .bind(...staff ? [selectedId] : [selectedId, user.id]).first();
+      selected = auctionForViewer(selected, staff);
     }
     let selectedDetail = null;
     if (selected) {
@@ -761,7 +805,12 @@ async function auctionApi(request, env, user, ctx) {
     auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`).bind(...staff ? [id] : [id, user.id]).first();
     if (!auction) return missing();
   }
-  if (method === "POST" && action === "vendors") return staff ? editInvitations(db, id, user, body, timestamp) : deny();
+  auction = auctionForViewer(auction, staff);
+  if (method === "POST" && action === "extend") return extendClosedAuction(db, auction, user, body, timestamp);
+  if (method === "POST" && action === "vendors") {
+    if (!staff || (auction.extension && (user.role !== "admin" || body?.add?.length))) return deny();
+    return editInvitations(db, id, user, body, timestamp);
+  }
   if (method === "GET" && action === "summary-pdf") {
     const at = Number(new URL(request.url).searchParams.get("at"));
     const generatedAt = Number.isSafeInteger(at) && Math.abs(timestamp - at) < 300_000 ? at : timestamp;
@@ -782,6 +831,7 @@ async function auctionApi(request, env, user, ctx) {
     }});
   }
   if (method === "GET" && action === "report") {
+    if (auction.extension) return invalid("Laporan akhir tersedia setelah perpanjangan ditutup.", 409);
     const statements = [
       db.prepare("SELECT * FROM auction_reports WHERE auction_id=?").bind(id),
       db.prepare(`WITH accessible AS (SELECT ?1 AS id), ${rankedAuctionBids}
@@ -902,7 +952,7 @@ async function auctionOperations(request, db, user, id, action) {
   const staff = user.role === "procurement" || user.role === "admin";
   if (!staff && user.role !== "vendor") return problem("Akses ditolak.", 403);
   const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
-    (?=1 OR (a.status='live' AND a.deadline>? AND EXISTS (SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?)))`).bind(id, Number(staff), Date.now(), id, user.id);
+    (?=1 OR (a.status='live' AND a.deadline>? AND EXISTS (SELECT 1 FROM auction_bidding_assignments WHERE auction_id=? AND vendor_id=?)))`).bind(id, Number(staff), Date.now(), id, user.id);
   if (request.method === "GET" && action === "operations") {
     const access = await accessibleAuction.first();
     if (!access) return problem("Auction tidak ditemukan.", 404);
@@ -940,6 +990,7 @@ async function auctionOperations(request, db, user, id, action) {
       SELECT a.id,a.rfq_version+1,?,?,?,? FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
       WHERE a.id=? AND a.rfq_version=? AND r.specification<>? AND
       (a.status='paused' OR (a.status IN ('draft','live') AND a.deadline>?))
+      AND NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=a.id)
       AND NOT EXISTS(SELECT 1 FROM auction_bids WHERE auction_id=a.id)`).bind(spec, reason, user.id, now2, id, body.rfqVersion, spec, now2).run();
     if (!result.meta.changes) return problem("Revisi hanya tersedia sebelum bid pertama. Periksa status, versi, dan perubahan spesifikasi.", 409);
     return respond({ ok: true });
@@ -965,10 +1016,10 @@ async function auctionOperations(request, db, user, id, action) {
     if (!withinRfqEditLimit(spec, current.specification)) return problem("Spesifikasi melebihi batas 4000 karakter di luar deskripsi barang yang sudah tersimpan.", 400);
     if (deadline !== current.deadline && deadline <= now2) return problem("Batas penawaran baru harus di masa depan.", 400);
     const results = await db.batch([
-      db.prepare(`UPDATE auction_rfqs SET title=?1 WHERE id=(SELECT rfq_id FROM visible_auctions WHERE id=?2 AND rfq_version=?3 AND status IN ('draft','live','paused'))`).bind(title, id, body.rfqVersion),
-      db.prepare(`UPDATE auctions SET currency=?1,deadline=?2,close_method=?3,extension_window=?4,extension_seconds=?5,extension_limit=?6 WHERE id=?7 AND rfq_version=?8 AND status IN ('draft','live','paused')`).bind(currency, deadline, closeMethod, extensionWindow, extensionSeconds, extensionLimit, id, body.rfqVersion),
+      db.prepare(`UPDATE auction_rfqs SET title=?1 WHERE id=(SELECT rfq_id FROM visible_auctions WHERE id=?2 AND rfq_version=?3 AND status IN ('draft','live','paused') AND NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=?2))`).bind(title, id, body.rfqVersion),
+      db.prepare(`UPDATE auctions SET currency=?1,deadline=?2,close_method=?3,extension_window=?4,extension_seconds=?5,extension_limit=?6 WHERE id=?7 AND rfq_version=?8 AND status IN ('draft','live','paused') AND NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=?7)`).bind(currency, deadline, closeMethod, extensionWindow, extensionSeconds, extensionLimit, id, body.rfqVersion),
       db.prepare(`INSERT INTO auction_revisions(auction_id,version,specification,reason,actor_id,created_at)
-        SELECT a.id,a.rfq_version+1,?1,?2,?3,?4 FROM visible_auctions a WHERE a.id=?5 AND a.rfq_version=?6 AND a.status IN ('draft','live','paused')`).bind(spec, reason, user.id, now2, id, body.rfqVersion)
+        SELECT a.id,a.rfq_version+1,?1,?2,?3,?4 FROM visible_auctions a WHERE a.id=?5 AND a.rfq_version=?6 AND a.status IN ('draft','live','paused') AND NOT EXISTS(SELECT 1 FROM auction_extensions WHERE auction_id=a.id)`).bind(spec, reason, user.id, now2, id, body.rfqVersion)
     ]);
     if (!results[2].meta.changes) return problem("Edit gagal: versi RFQ berubah atau status lelang tidak mengizinkan. Muat ulang halaman.", 409);
     return respond({ ok: true });
@@ -979,7 +1030,7 @@ async function auctionOperations(request, db, user, id, action) {
     const result = await db.prepare(`INSERT INTO auction_questions(id,auction_id,vendor_id,question,created_at)
       SELECT ?,id,?,?,? FROM visible_auctions WHERE id=? AND
       (status='paused' OR (status IN ('draft','live') AND deadline>?))
-      AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=visible_auctions.id AND vendor_id=?)`).bind(crypto.randomUUID(), user.id, question, now2, id, now2, user.id).run();
+      AND EXISTS(SELECT 1 FROM auction_bidding_assignments WHERE auction_id=visible_auctions.id AND vendor_id=?)`).bind(crypto.randomUUID(), user.id, question, now2, id, now2, user.id).run();
     if (!result.meta.changes) return problem("Sesi tanya jawab sudah ditutup.", 409);
     return respond({ ok: true }, 201);
   }
@@ -997,7 +1048,7 @@ async function auctionOperations(request, db, user, id, action) {
       SELECT ?1,id,?2,'discussion',?3,json_object('text',?4,'name',?5,'role',?6)
       FROM visible_auctions WHERE id=?7 AND
       (?8=1 OR ((status='paused' OR (status IN ('draft','live') AND deadline>?3))
-        AND EXISTS(SELECT 1 FROM auction_current_assignments WHERE auction_id=visible_auctions.id AND vendor_id=?9)))`)
+        AND EXISTS(SELECT 1 FROM auction_bidding_assignments WHERE auction_id=visible_auctions.id AND vendor_id=?9)))`)
       .bind(crypto.randomUUID(), user.id, now2, text, user.name, user.role, id, Number(staff), user.id).run();
     if (!result.meta.changes) return problem("Diskusi tidak tersedia untuk lelang ini.", 409);
     return respond({ ok: true }, 201);
@@ -4670,7 +4721,7 @@ async function routeApi(request, env, executionContext) {
     const timestamp = Date.now();
     await env.DB.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const { results } = await env.DB.prepare(
-      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? ORDER BY a.deadline ASC,a.id LIMIT 100"
+      "SELECT a.id,a.status,a.deadline,r.reference,r.title FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.status='live' AND a.deadline>? AND NOT EXISTS(SELECT 1 FROM auction_extensions x WHERE x.auction_id=a.id) ORDER BY a.deadline ASC,a.id LIMIT 100"
     ).bind(timestamp).all();
     return json({ auctions: results, serverTime: timestamp }, 200, { "cache-control": "no-store" });
   }

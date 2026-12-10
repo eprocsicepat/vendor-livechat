@@ -1,4 +1,5 @@
 import AuctionInvitations from './AuctionInvitations';
+import AuctionExtension from './AuctionExtension';
 import { bidTotals, formatAuctionMoney, lowestBidTotal, parseBidPrice } from '../auctionMoney';
 import { formatAuctionCountdown } from '../auctionTime';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
@@ -62,6 +63,7 @@ interface ReverseAuctionPageProps {
     msg: AuctionDiscussionMessage
   ) => Promise<void>;
   onDeleteAuction?: (auction: ReverseAuction) => Promise<void>;
+  onExtendAuction?: (auction: ReverseAuction, vendorIds: string[], deadline: number) => Promise<void>;
   onChangeInvitation?: (auction: ReverseAuction, ids: string[], invite: boolean) => Promise<void>;
   onLogAttachmentsSent?: (
     auction: ReverseAuction,
@@ -364,6 +366,7 @@ export default function ReverseAuctionPage({
   onSubmitAuctionBid,
   onSendAuctionDiscussion,
   onDeleteAuction,
+  onExtendAuction,
   onChangeInvitation,
   onLogAttachmentsSent, summaryPdfUrl, onDownloadDraft,
   initialAuctionIdToOpen,
@@ -480,6 +483,7 @@ export default function ReverseAuctionPage({
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [extending, setExtending] = useState(false);
   const discussionEndRef = useRef<HTMLDivElement | null>(null);
   const discussionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const auctionButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -761,6 +765,12 @@ export default function ReverseAuctionPage({
   }, [baseSelectedAuction, selectedAuctionDetails]);
 
   const lowestIncl = useMemo(() => lowestBidTotal(selectedAuction?.bids ?? []), [selectedAuction?.bids]);
+  const biddingOpen = selectedAuction?.status === 'Live' && getRemainingSeconds(selectedAuction) > 0;
+
+  useEffect(() => {
+    if (selectedAuction?.status !== 'Ditutup') setExtending(false);
+    if (selectedAuction?.status !== 'Live') setBidMode(false);
+  }, [selectedAuction?.status]);
 
   const summaryHtml = useMemo(
     () => (printModalOpen && selectedAuction ? buildSummaryHtml(selectedAuction, userName) : ''),
@@ -1165,7 +1175,7 @@ export default function ReverseAuctionPage({
 
   const handleSubmitBid = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedAuction || selectedAuction.status !== 'Live' || simulationRole !== 'vendor') return;
+    if (!selectedAuction || !biddingOpen || simulationRole !== 'vendor') return;
     const numeric = bidTotalExcl;
     if (!pricesValid) {
       showToast('Periksa nominal penawaran. Masukkan bilangan bulat, misalnya 1.250.000.');
@@ -2131,9 +2141,10 @@ export default function ReverseAuctionPage({
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer"
+                      disabled={!biddingOpen}
+                      className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer disabled:opacity-50"
                     >
-                      Kirim Penawaran
+                      {biddingOpen ? 'Kirim Penawaran' : 'Waktu penawaran habis'}
                     </button>
                   </div>
                 </div>
@@ -2159,6 +2170,11 @@ export default function ReverseAuctionPage({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{selectedAuction.deadline}</span>
+                      {selectedAuction.extension && (
+                        <span className="font-semibold text-emerald-700">
+                          Perpanjangan terbatas{selectedAuction.extension.vendorIds && ` · ${selectedAuction.extension.vendorIds.length} vendor`}
+                        </span>
+                      )}
                     </div>
                     <h2 className="text-base sm:text-xl font-bold text-slate-900 leading-snug m-0 break-words">
                       {selectedAuction.title}
@@ -2183,7 +2199,8 @@ export default function ReverseAuctionPage({
                             <button
                               type="button"
                               onClick={openBidForm}
-                              className="px-3.5 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer whitespace-nowrap"
+                              disabled={!biddingOpen}
+                              className="px-3.5 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer whitespace-nowrap disabled:opacity-50"
                             >
                               + Ajukan Penawaran
                             </button>
@@ -2194,6 +2211,11 @@ export default function ReverseAuctionPage({
                                 : 'Status Draf'}
                             </span>
                           )
+                        ) : selectedAuction.extension ? (
+                          onExtendAuction && <button type="button" onClick={() => changeAuctionState('Ditutup')}
+                            className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
+                            Tutup perpanjangan
+                          </button>
                         ) : (
                           <>
                             <button
@@ -2231,6 +2253,23 @@ export default function ReverseAuctionPage({
                           </>
                         )}
                       </div>
+                    )}
+                    {onExtendAuction && selectedAuction.status === 'Ditutup' && (
+                      <>
+                        <button type="button" disabled={!selectedAuctionDetails} onClick={() => setExtending(true)}
+                          className="no-print rounded-lg bg-[#d01f3c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#bb1a35] disabled:opacity-50">
+                          <i className="bi bi-clock-history mr-1" aria-hidden="true" />Perpanjang RFQ
+                        </button>
+                        {extending && selectedAuctionDetails && (
+                          <AuctionExtension key={selectedAuction.id} auction={selectedAuction} onClose={() => setExtending(false)}
+                            extend={async (ids, deadline) => {
+                              await onExtendAuction(selectedAuction, ids, deadline);
+                              setExtending(false);
+                              setCurrentFilter('Live');
+                              showToast(`RFQ diperpanjang untuk ${ids.length} vendor.`);
+                            }} />
+                        )}
+                      </>
                     )}
                     {onDeleteAuction && (
                       <div className="no-print">
@@ -2729,8 +2768,9 @@ export default function ReverseAuctionPage({
                 )}
 
                 {currentTab === 'vendor' && (
-                  <AuctionInvitations key={selectedAuction.id} invited={selectedAuction.vendors}
-                    ready={!!selectedAuctionDetails} staff={simulationRole==='procurement' && !!onChangeInvitation}
+                  <AuctionInvitations key={selectedAuction.id + ':' + (selectedAuction.extension?.deadline ?? '')} invited={selectedAuction.vendors}
+                    extendedVendorIds={selectedAuction.extension?.vendorIds}
+                    ready={!!selectedAuctionDetails} staff={simulationRole==='procurement' && !!onChangeInvitation && (!selectedAuction.extension || !!onExtendAuction)}
                     change={(id,invite)=>onChangeInvitation!(selectedAuction,id,invite)} />
                 )}
 

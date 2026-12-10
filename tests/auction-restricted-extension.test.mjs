@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync,readdirSync} from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
+import {unstable_splitSqlQuery} from 'wrangler';
+
+const root = path.resolve(import.meta.dirname, '..');
+
+async function setup(t) {
+  // Advance the HTTP clock deterministically to exercise the exact deadline.
+  const clock = `
+      import app from './worker/index.js';
+      export { ChatRoom } from './worker/index.js';
+      export default {async fetch(request, env, ctx) {
+        const realNow = Date.now;
+        const at = request.headers.get('x-test-time');
+        if (at) Date.now = () => Number(at);
+        try { return await app.fetch(request, env, ctx); }
+        finally { Date.now = realNow; }
+      }};
+    `;
+  const files = readdirSync(path.join(root,'worker')).filter(file=>file==='index.js' || file.endsWith('.mjs'));
+  const modules = files.map(file=>({type:'ESModule',path:path.join(root,'worker',file)}));
+  const runtime = new Miniflare(convertV4MiniflareOptions({
+    modulesRoot:root,
+    modules:[{type:'ESModule',path:path.join(root,'rfq-clock.mjs'),contents:clock},...modules],
+    compatibilityDate: '2026-11-12', cf: false, host: '127.0.0.1', port: 0,
+    d1Databases: ['DB'], durableObjects: {CHAT_ROOMS:{className:'ChatRoom', useSQLite:true}},
+    bindings: {LOCAL_AUCTION_EMBED:'true'},
+    outboundService: () => new Response(null, {status:503}),
+  }));
+  t.after(() => runtime.dispose());
+  const db = await runtime.getD1Database('DB');
+  const worker = await runtime.getWorker();
+  const schema = readFileSync(path.join(root, 'docs/production-schema.sql'), 'utf8');
+  await db.batch(unstable_splitSqlQuery(schema).map(sql => db.prepare(sql)));
+  const seed = [];
+  for (const id of ['admin','procurement','chosen','other','second','revoked','outsider']) {
+    const role = ['admin','procurement'].includes(id) ? id : 'vendor';
+    const token = createHash('sha256').update('local-'+id).digest('base64');
+    seed.push(
+      db.prepare("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES(?,?,?,'x','x',?,1)").bind(id,id,id,role),
+      db.prepare('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,1,253402300799000)').bind(token,id),
+    );
+  }
+  seed.push(
+    db.prepare("INSERT INTO auction_rfqs VALUES('r','RFQ-1','Test','Spec','procurement',1)"),
+    db.prepare(`INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at,close_method)
+      VALUES('a','r','live','IDR',253402300799000,'procurement',1,'auto')`),
+    db.prepare("INSERT INTO auction_assignments VALUES ('a','chosen',1),('a','other',1),('a','second',NULL),('a','revoked',1)"),
+    db.prepare("INSERT INTO auction_revoked_assignments VALUES ('a','revoked')"),
+  );
+  await db.batch(seed);
+  async function request(id, route, body, expected = 200, at) {
+    const headers = {origin:'http://localhost', cookie:'vdp_session=local-'+id};
+    if (at) headers['x-test-time'] = String(at);
+    const form = body instanceof FormData;
+    const payload = form ? new Response(body) : null;
+    headers['content-type'] = form ? payload.headers.get('content-type') : 'application/json';
+    const response = await worker.fetch('http://localhost/api/'+route, {
+      headers, method:body ? 'POST' : 'GET', body:form ? await payload.arrayBuffer() : JSON.stringify(body),
+    });
+    const data = await response.json();
+    assert.ok([expected].flat().includes(response.status),
+      `${id} ${route} returned ${response.status}, expected ${expected}: ${JSON.stringify(data)}`);
+    return data;
+  }
+  const bid = (id, amount, expected = 201, at) =>
+    request(id,'auctions/a/bid',{amount,rfqVersion:1},expected,at);
+  const poll = (id, previous) => {
+    const params = new URLSearchParams({selected:'a'});
+    if (previous) {
+      params.set('listRevision',previous.listRevision);
+      params.set('revision',previous.selectedDetail?.revision ?? '');
+    }
+    return request(id,'auctions?'+params);
+  };
+  return {db,request,bid,poll};
+}
+
+test('only Superadmin can reopen a closed RFQ for current invitees and control the restricted window', async t => {
+  const {db,request,bid,poll} = await setup(t);
+  const deadline = Date.now() + 3_600_000;
+  const extension = {vendorIds:['chosen','second'], deadline};
+  const extend = (id, body = extension, expected = 200) => request(id,'auctions/a/extend',body,expected);
+  await extend('admin',extension,409);
+  // The original winner changes during the extension. The previous report
+  // must still rank the original bids after tax for an unselected vendor.
+  await bid('chosen',149);
+  await request('other','auctions/a/bid',{amount:150,rfqVersion:1,taxMode:'non_ppn'},201);
+  await request('procurement','auctions/a/status',{status:'closed'});
+  const before = await poll('chosen');
+  const original = await request('admin','auctions/a/report');
+  assert.equal(original.results[0].rank,1);
+  for (const id of ['chosen','other']) {
+    const {cursor} = await request(id,'auctions/badge');
+    await request(id,'auctions/badge',{cursor});
+  }
+  await extend('admin', {...extension,deadline:1},[400,409]);
+  await extend('admin', {...extension,deadline:'tomorrow'},[400,409]);
+  for (const vendorIds of [[],['chosen','revoked'],['chosen','chosen'],['outsider'],['procurement']]) {
+    await extend('admin',{...extension,vendorIds},[400,409]);
+  }
+  await extend('procurement',extension,403);
+  await extend('chosen',extension,403);
+  assert.deepEqual((await poll('chosen')).auctions,[]);
+  await extend('admin');
+  await extend('admin',{...extension,vendorIds:['other']},409);
+  assert.equal((await request('chosen','auctions/badge')).unread,1);
+  assert.equal((await request('other','auctions/badge')).unread,0);
+  const updated = await poll('chosen',before);
+  assert.notEqual(updated.listRevision,before.listRevision);
+  assert.equal(updated.auctions[0].status,'live');
+  assert.equal(updated.selectedDetail.auction.deadline,deadline);
+  assert.equal(updated.selectedDetail.auction.extension?.vendorIds,undefined);
+  assert.equal((await poll('chosen',updated)).selectedDetail.unchanged,true);
+  const admin = await request('admin','auctions/a');
+  assert.deepEqual([...admin.auction.extension.vendorIds].sort(),extension.vendorIds);
+  assert.equal((await poll('procurement')).auctions[0].status,'live');
+  assert.deepEqual((await poll('other')).auctions,[]);
+  assert.deepEqual((await poll('outsider')).auctions,[]);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM auction_assignments WHERE auction_id='a' AND vendor_id='outsider'").first('n'),0);
+  await request('other','auctions/a',undefined,404);
+  await request('chosen','auctions/a/report',undefined,409);
+  await request('admin','auctions/a/report',undefined,409);
+  assert.equal((await request('anonymous','public/auctions')).auctions.length,0);
+  await bid('other',100,404);
+  await request('other','auctions/a/discussion',{text:'outside'},[403,404,409]);
+  await request('other','auctions/a/questions',{question:'outside'},[403,404,409]);
+  await assert.rejects(db.prepare("INSERT INTO auction_bids VALUES('late','a','other',100,?)").bind(Date.now()).run(),/Auction tidak aktif/);
+  await request('procurement','auctions/a/status',{status:'closed'},[403,409]);
+  await request('procurement','auctions/a/vendors',{add:[],remove:['chosen']},[403,409]);
+  await request('admin','auctions/a/vendors',{add:['outsider'],remove:[]},[403,409]);
+  await request('second','auctions/a/ack',{rfqVersion:1});
+  await request('admin','auctions/a/vendors',{add:[],remove:['second']});
+  await bid('second',95,404);
+  await bid('chosen',201,409);
+  const form = new FormData();
+  form.set('rfqVersion','1');
+  form.set('amount','120');
+  form.set('requestId','selected-vendor-test');
+  form.set('taxMode','non_ppn');
+  form.set('document',new File(['%PDF-1.4\n%%EOF'],'bid.pdf',{type:'application/pdf'}));
+  const receipt = await request('chosen','auctions/a/bid',form,201);
+  await request('other','auctions/a/document?bid='+encodeURIComponent(receipt.id),undefined,404);
+  await request('other','auctions/a/report',undefined,404);
+  assert.equal((await request('other','dashboard')).activity[0].status,'closed');
+  assert.equal((await request('chosen','dashboard')).activity[0].status,'live');
+  await request('admin','auctions/a/status',{status:'closed'});
+  const final = await request('procurement','auctions/a/report');
+  assert.deepEqual(final.results.filter(row=>row.bid_count).map(row=>[row.vendor_id,row.rank,row.amount,row.bid_count]),
+    [['chosen',1,120,2],['other',2,150,1]]);
+  await bid('chosen',90,404);
+  await extend('admin',{vendorIds:['other'],deadline:deadline+60_000});
+  assert.deepEqual((await poll('chosen')).auctions,[]);
+  await bid('chosen',90,404);
+  await bid('other',100);
+});
+
+test('timeout permits a restricted extension, fixes its deadline and regenerates the final report at expiry', async t => {
+  const {db,request,bid,poll} = await setup(t);
+  await bid('other',200);
+  await db.prepare("UPDATE auctions SET deadline=1 WHERE id='a'").run();
+  const deadline = Date.now() + 90_000;
+  await request('admin','auctions/a/extend',{vendorIds:['chosen'],deadline});
+  await bid('chosen',100);
+  const active = await poll('chosen');
+  assert.equal(active.auctions[0].deadline,deadline,'normal automatic extensions cannot move the Superadmin deadline');
+  await bid('chosen',99,404,deadline);
+  const end = await poll('chosen',active);
+  assert.deepEqual(end.auctions,[]);
+  assert.equal(end.selectedDetail,null);
+  const final = await request('admin','auctions/a/report');
+  assert.equal(final.report.closed_at,deadline);
+  assert.equal(final.results[0].vendor_id,'chosen');
+  assert.equal(final.results[0].amount,100);
+  assert.equal((await request('admin','dashboard')).activity.find(row=>row.vendor_id==='chosen').closed_at,deadline);
+});

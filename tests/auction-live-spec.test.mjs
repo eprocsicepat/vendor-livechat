@@ -61,7 +61,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   },expected);
   const room = await selected();
   assert.deepEqual(lines(room), [{...item,spec:currentSpec}, missingItem]);
-  assert.equal((await get('archive')).auction.specification, original);
+  assert.equal((await request('staff','auctions/archive')).auction.specification, original);
   assert.equal((await get('free')).auction.specification, 'Freeform instructions');
   assert.equal((await selected(room.revision)).unchanged, true);
   await submit(oldSpec,100,409);
@@ -95,8 +95,9 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   assert.equal(lines(await get('a'))[0].spec ?? '', '');
   await request('staff','auctions/a/status',{status:'closed'});
   await update('Next procurement specification');
-  assert.equal(lines(await get('a'))[0].spec ?? '', '');
-  assert.equal((await get('archive')).auction.specification, original);
+  await request('vendor','auctions/a',undefined,404);
+  assert.equal(lines(await request('staff','auctions/a'))[0].spec ?? '', '');
+  assert.equal((await request('staff','auctions/archive')).auction.specification, original);
   // A catalog update may expand a previously editable structured RFQ past 4000 characters.
   sql.prepare("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES ('oversize','large','large',?,'staff',?)").run(original,now);
   sql.prepare("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES ('oversize','oversize','live','IDR',?,'staff',?)").run(now+3600000,now);
@@ -156,6 +157,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
     const latest = 'Current APAR specification for the web';
     await update(latest);
     sql.prepare("INSERT INTO auction_assignments VALUES ('a','waiting',?)").run(now);
+    await request('admin','auctions/a/extend',{vendorIds:['vendor','waiting'],deadline:now+3600000});
     for (const role of ['staff','admin','vendor']) {
       const detail = await request(role,'auctions/a');
       assert.deepEqual(detail.bidItemSpecifications, [{code:record.itemCode, spec:latest}]);
@@ -177,7 +179,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   });
 
   await t.test('ranks current offers by gross total before vendor filtering, including closed reports', async () => {
-    sql.prepare("INSERT INTO auction_assignments VALUES ('free','waiting',?)").run(now);
+    sql.prepare("INSERT INTO auction_assignments VALUES ('free','waiting',?) ON CONFLICT(auction_id,vendor_id) DO UPDATE SET acknowledged_at=excluded.acknowledged_at").run(now);
     const bid = (user,amount,taxMode) => request(user,'auctions/free/bid',{rfqVersion:1,amount,taxMode},201);
     const ranks = rows => rows.map(r => [r.vendor_id,r.rank]);
     const roomFor = async user => ranks((await request(user,'auctions/free')).bids);
@@ -192,6 +194,6 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
     await request('staff','auctions/free/status',{status:'closed'});
     assert.deepEqual(await roomFor('staff'), expected);
     assert.deepEqual(ranks((await request('staff','auctions/free/report')).results), expected);
-    assert.deepEqual(ranks((await request('vendor','auctions/free/report')).results), [['vendor',2]]);
+    await request('vendor','auctions/free/report',undefined,404);
   });
 });
