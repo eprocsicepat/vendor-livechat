@@ -63,7 +63,7 @@ interface ContactListItem {
 
 const PROCUREMENT_DESK_ID = 'procurement-desk';
 const QUICK_EMOJIS = ['👍', '🙏', '✅', '📄', '📦', '😊', '🤝', '🕒'];
-const CONTACT_ROW_HEIGHT = 72;
+
 const OVERSCAN_ROWS = 8;
 
 // Alamat email PIC Procurement — selaras dengan halaman Our Team (klik nama = buka email).
@@ -395,15 +395,16 @@ export default function LiveChatPage({
     setScrollTop(0);
   }, [searchQuery, filterMode, simulationRole, activeProcurementId, activeVendorId]);
 
-  const totalHeight = filteredItems.length * CONTACT_ROW_HEIGHT;
-  const startIndex = Math.max(0, Math.floor(scrollTop / CONTACT_ROW_HEIGHT) - OVERSCAN_ROWS);
+  const contactRowHeight = simulationRole === 'vendor' ? 72 : 56;
+  const totalHeight = filteredItems.length * contactRowHeight;
+  const startIndex = Math.max(0, Math.floor(scrollTop / contactRowHeight) - OVERSCAN_ROWS);
   const endIndex = Math.min(
     filteredItems.length,
-    Math.ceil((scrollTop + listViewportHeight) / CONTACT_ROW_HEIGHT) + OVERSCAN_ROWS
+    Math.ceil((scrollTop + listViewportHeight) / contactRowHeight) + OVERSCAN_ROWS
   );
   const visibleItems = filteredItems.slice(startIndex, endIndex);
-  const topSpacerHeight = startIndex * CONTACT_ROW_HEIGHT;
-  const bottomSpacerHeight = Math.max(0, (filteredItems.length - endIndex) * CONTACT_ROW_HEIGHT);
+  const topSpacerHeight = startIndex * contactRowHeight;
+  const bottomSpacerHeight = Math.max(0, (filteredItems.length - endIndex) * contactRowHeight);
 
   const adjustTextareaHeight = () => {
     const el = textareaRef.current;
@@ -724,14 +725,15 @@ export default function LiveChatPage({
                           key={item.id}
                           type="button"
                           onClick={() => handleSelectContact(item.id)}
-                          className={`w-full h-[72px] flex items-center gap-3 px-4 border-0 text-left cursor-pointer text-inherit transition-colors ${
+                          style={{ height: contactRowHeight }}
+                          className={`w-full flex items-center gap-3 px-4 border-0 text-left cursor-pointer text-inherit transition-colors ${
                             isActive
                               ? 'bg-[#e9ecef]'
                               : 'bg-transparent hover:bg-white'
                           }`}
                         >
                           <span
-                            className={`relative shrink-0 w-[49px] h-[49px] rounded-full flex items-center justify-center font-semibold text-[0.9rem] ${
+                            className={`relative shrink-0 ${item.isDeskChannel ? 'size-[49px]' : 'size-10'} rounded-full flex items-center justify-center font-semibold text-[0.9rem] ${
                               item.isDeskChannel ? 'bg-[#d01f3c] text-white' : item.colorClass
                             }`}
                           >
@@ -766,9 +768,9 @@ export default function LiveChatPage({
                                 {item.time}
                               </span>
                             </span>
-                            <span className="block text-[0.75rem] text-[#6c757d] truncate">
-                              {item.subtitle}
-                            </span>
+                            {item.isDeskChannel && (
+                              <span className="block text-[0.75rem] text-[#6c757d] truncate">{item.subtitle}</span>
+                            )}
                             <span className="flex justify-between items-baseline gap-2">
                               <span
                                 className={`text-[0.82rem] flex items-center gap-[0.3rem] min-w-0 ${
