@@ -734,7 +734,9 @@ async function auctionApi(request, env, user, ctx) {
     const params = new URL(request.url).searchParams;
     const limit = Number(params.get("limit") ?? 50), offset = Number(params.get("offset") ?? 0);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) return invalid("Halaman Saving tidak valid.");
-    const filters = {};
+    const rank1 = params.get("rank1") ?? "0";
+    if (rank1 !== "0" && rank1 !== "1") return invalid("Filter peringkat Saving tidak valid.");
+    const filters = { rank1: rank1 === "1" };
     for (const field of ["q", "creator", "rfq", "item", "vendor"]) {
       filters[field] = (params.get(field) ?? "").trim();
       if (filters[field].length > 200) return invalid("Filter Saving terlalu panjang.");

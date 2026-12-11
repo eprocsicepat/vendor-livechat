@@ -1,3 +1,5 @@
+import { rankedAuctionBids } from './dashboard-query.mjs';
+
 // Compare the first and last surviving submissions. A withdrawn bid can still
 // have an audit event, so the authoritative set of IDs comes from auction_bids.
 export async function readAuctionSaving(db, filters, limit, offset) {
@@ -12,13 +14,18 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   const rfqFilter = matches(filters.rfq, ['r.reference', 'r.title']);
   const itemFilter = matches(filters.item, ['p.itemCode', 'p.itemName']);
   const searchFilter = matches(filters.q, ['s.creator', 's.reference', 's.title', 's.vendor', 'p.itemCode', 'p.itemName']);
-  const sql = `WITH submissions AS (
-    SELECT a.id AS auctionId,b.vendor_id AS vendorId,a.created_at AS createdAt,
-      c.name AS creator,r.reference,r.title,v.name AS vendor
+  // Room-wide filters can narrow the ranking input. Vendor and item filters
+  // must only be applied after all competing vendors have been ranked.
+  const bidSource = filters.rank1 ? 'ranked b ON b.auction_id=a.id AND b.position=1' : 'auction_bids b ON b.auction_id=a.id';
+  const sql = `WITH accessible AS (
+    SELECT a.id,a.created_at AS createdAt,c.name AS creator,r.reference,r.title
     FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
-    JOIN users c ON c.id=r.created_by JOIN auction_bids b ON b.auction_id=a.id
-    JOIN users v ON v.id=b.vendor_id
-    WHERE a.currency='IDR' AND ${creatorFilter} AND ${rfqFilter} AND ${vendorFilter}
+    JOIN users c ON c.id=r.created_by
+    WHERE a.currency='IDR' AND ${creatorFilter} AND ${rfqFilter}
+  ), ${filters.rank1 ? rankedAuctionBids + ',' : ''} submissions AS (
+    SELECT a.id AS auctionId,b.vendor_id AS vendorId,a.createdAt,a.creator,a.reference,a.title,v.name AS vendor
+    FROM accessible a JOIN ${bidSource} JOIN users v ON v.id=b.vendor_id
+    WHERE ${vendorFilter}
     GROUP BY a.id,b.vendor_id
   ), endpoints AS (
     SELECT s.auctionId,s.vendorId,'first' AS side,(SELECT b.id FROM auction_bids b

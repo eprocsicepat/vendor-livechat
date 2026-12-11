@@ -3,14 +3,14 @@ import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {readAuctionSaving} from '../worker/auction-saving.mjs';
 
-test('saving compares surviving endpoints per vendor and item without allocating legacy totals', async t => {
+function savingFixture(t) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
   sqlite.exec(`
     CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT);
     CREATE TABLE auction_rfqs(id TEXT PRIMARY KEY,reference TEXT,title TEXT,created_by TEXT);
     CREATE TABLE visible_auctions(id TEXT PRIMARY KEY,rfq_id TEXT,currency TEXT,created_at INTEGER);
-    CREATE TABLE auction_bids(id TEXT PRIMARY KEY,auction_id TEXT,vendor_id TEXT,created_at INTEGER);
+    CREATE TABLE auction_bids(id TEXT PRIMARY KEY,auction_id TEXT,vendor_id TEXT,created_at INTEGER,amount INTEGER);
     CREATE TABLE auction_events(id TEXT PRIMARY KEY,type TEXT,detail TEXT);
     INSERT INTO users VALUES ('p','Procurement'),('v','Vendor A'),('w','Vendor B');
     INSERT INTO auction_rfqs VALUES ('r','RFQ123','Laptop','p');
@@ -27,11 +27,17 @@ test('saving compares surviving endpoints per vendor and item without allocating
       };
     }
   };
-  function bid(id, vendor, at, items) {
-    sqlite.prepare('INSERT INTO auction_bids VALUES (?,?,?,?)').run(id,'a',vendor,at);
-    sqlite.prepare("INSERT INTO auction_events VALUES (?,'bid',?)").run(id,JSON.stringify({items}));
+  function bid(id, vendor, at, items, taxMode='ppn', auction='a') {
+    const amount = items?.reduce((sum,line)=>sum+line.unitPrice*line.qty,0) ?? 1000;
+    sqlite.prepare('INSERT INTO auction_bids VALUES (?,?,?,?,?)').run(id,auction,vendor,at,amount);
+    sqlite.prepare("INSERT INTO auction_events VALUES (?,'bid',?)").run(id,JSON.stringify({items,taxMode}));
   }
-  const line = (code,unitPrice,uom='PC') => ({code,name:code,unitPrice,uom,qty:2});
+  return {sqlite,db,bid};
+}
+const line = (code,unitPrice,uom='PC') => ({code,name:code,unitPrice,uom,qty:2});
+
+test('saving compares surviving endpoints per vendor and item without allocating legacy totals', async t => {
+  const {sqlite,db,bid}=savingFixture(t);
   bid('1','v',1,[line('B1',120),line('B2',0),line('B3',40),line('B4',80)]);
   bid('2','v',2,[line('B1',100)]);
   bid('3','v',2,[line('B4',8,'SET'),line('B2',10),line('B1',90)]);
@@ -57,4 +63,24 @@ test('saving compares surviving endpoints per vendor and item without allocating
   sqlite.exec("DELETE FROM auction_bids WHERE id='legacy'");
   const single = (await readAuctionSaving(db,{vendor:'Vendor B'},10,0)).rows;
   assert.deepEqual(single.map(r=>[r.initialPrice,r.finalPrice,r.totalSaving]),[[100,100,0]]);
+});
+
+test('rank-one uses the RFQ ranking across competing vendors before applying vendor or item filters', async t => {
+  const {sqlite,db,bid}=savingFixture(t);
+  bid('a1','v',1,[line('FIRST-ONLY',100)]);
+  bid('a2','w',2,[line('WIN',120)],'non_ppn');
+  bid('a3','w',3,[line('WIN',110)],'non_ppn');
+  // Vendor B's 220 incl. tax beats A's 222 despite A's lower pre-tax offer.
+  const filtered=filters=>readAuctionSaving(db,{rank1:true,...filters},10,0);
+  let result=await filtered({});
+  assert.deepEqual(result.rows.map(r=>[r.vendor,r.initialPrice,r.finalPrice,r.totalSaving]),[['Vendor B',120,110,20]]);
+  for (const text of [{vendor:'Vendor A'},{item:'FIRST-ONLY'},{q:'Vendor A'}]) {
+    assert.equal((await filtered(text)).rows.length,0);
+  }
+  sqlite.exec("INSERT INTO auction_rfqs VALUES ('r2','RFQ456','Printer','p'); INSERT INTO visible_auctions VALUES ('b','r2','IDR',2)");
+  // Equal tax-inclusive prices and times use submission order.
+  bid('tie-first','v',5,[line('TIE',100)],'ppn','b');
+  bid('tie-second','w',5,[line('TIE',111)],'non_ppn','b');
+  result=await filtered({});
+  assert.deepEqual(result.rows.map(r=>[r.reference,r.vendor]),[['RFQ456','Vendor A'],['RFQ123','Vendor B']]);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 
 type SavingRow = {
   creator: string | null;
@@ -6,6 +6,7 @@ type SavingRow = {
   title: string;
   itemCode: string | null;
   itemName: string | null;
+  quantity: number | null;
   initialPrice: number | null;
   finalPrice: number | null;
   unitSaving: number | null;
@@ -17,15 +18,8 @@ type SavingRow = {
 type SavingResult = { rows: SavingRow[]; hasMore: boolean };
 type LoadState = { path: string; result?: SavingResult; error?: string };
 
-const emptyFilters = { creator: '', rfq: '', item: '', vendor: '' };
-const filterFields = [
-  { key: 'creator', label: 'Created by', placeholder: 'Nama pembuat RFQ' },
-  { key: 'rfq', label: 'RFQ', placeholder: 'Nomor RFQ atau nama pengadaan' },
-  { key: 'item', label: 'Barang', placeholder: 'Nomor item atau nama barang' },
-  { key: 'vendor', label: 'Vendor', placeholder: 'Nama vendor' },
-] as const;
 const headers = [
-  'No.', 'Created by', 'Nomor RFQ', 'Nama pengadaan', 'No. item barang', 'Nama barang',
+  'No.', 'Created by', 'Nomor RFQ', 'Nama pengadaan', 'No. item barang', 'Nama barang', 'Qty Order',
   'Harga awal', 'Harga akhir', 'Saving per unit', 'Saving (%)', 'Total saving', 'Nama vendor',
 ];
 const pageSize = 50;
@@ -33,22 +27,33 @@ const currency = new Intl.NumberFormat('id-ID', {
   style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+const quantityFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 10 });
 const money = (value: number | null) => value == null ? '—' : currency.format(value);
 const secondaryButton = 'rounded-md border border-[#ced4da] bg-white px-3 py-2 text-sm font-semibold hover:bg-[#f8f9fa] disabled:opacity-50';
 const cell = 'px-3 py-2.5 align-top';
 const numericCell = cell + ' text-right whitespace-nowrap tabular-nums';
 
 export default function SavingPage() {
-  const [draft, setDraft] = useState(emptyFilters);
-  const [filters, setFilters] = useState(emptyFilters);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [rankOne, setRankOne] = useState(false);
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<LoadState>({ path: '' });
 
+  const searchText = search.trim();
+  useEffect(() => {
+    if (searchText === query) return;
+    const timer = window.setTimeout(() => {
+      setQuery(searchText);
+      setOffset(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchText, query]);
+
   const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
-  for (const [key, value] of Object.entries(filters)) {
-    if (value.trim()) params.set(key, value.trim());
-  }
+  if (query) params.set('q', query);
+  if (rankOne) params.set('rank1', '1');
   const path = '/api/auctions/saving?' + params;
   useEffect(() => {
     const controller = new AbortController();
@@ -69,12 +74,7 @@ export default function SavingPage() {
     return () => controller.abort();
   }, [path, attempt]);
 
-  const { result, error } = load.path === path ? load : { result: undefined, error: undefined };
-  function applyFilters(event: FormEvent) {
-    event.preventDefault();
-    setFilters(draft);
-    setOffset(0);
-  }
+  const { result, error } = load.path === path && searchText === query ? load : {};
 
   return (
     <section className="min-w-0 space-y-4 p-4 sm:p-6" aria-labelledby="saving-title">
@@ -85,26 +85,30 @@ export default function SavingPage() {
           Nilai dalam rupiah sebelum PPN. Total saving adalah selisih harga satuan dikali jumlah barang.
         </p>
       </header>
-      <form onSubmit={applyFilters} className="rounded-lg border border-[#dee2e6] bg-white p-4">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {filterFields.map(field => (
-            <label key={field.key} className="grid gap-1 text-sm font-semibold">
-              {field.label}
-              <input type="search" value={draft[field.key]} placeholder={field.placeholder} maxLength={100}
-                onChange={event => setDraft({ ...draft, [field.key]: event.target.value })}
-                className="min-w-0 rounded-md border border-[#ced4da] bg-white px-3 py-2 font-normal" />
-            </label>
-          ))}
-        </div>
-        <div className="mt-3 flex gap-2">
-          <button type="submit" className="rounded-md border-0 bg-[#d01f3c] px-3 py-2 text-sm font-semibold text-white">Terapkan filter</button>
+      <div className="flex flex-wrap items-end gap-4 rounded-lg border border-[#dee2e6] bg-white p-4">
+        <label className="grid w-full gap-1 text-sm font-semibold sm:w-[28rem]">
+          Cari
+          <input type="search" value={search} placeholder="Pembuat, nomor RFQ, pengadaan, barang, atau vendor" maxLength={100}
+            onChange={event => setSearch(event.target.value)}
+            className="min-w-0 rounded-md border border-[#ced4da] bg-white px-3 py-2 font-normal" />
+        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={rankOne} className="accent-[#d01f3c]" onChange={event => {
+              setRankOne(event.target.checked);
+              setQuery(searchText);
+              setOffset(0);
+            }} />
+            Hanya rank 1
+          </label>
           <button type="button" className={secondaryButton} onClick={() => {
-            setDraft(emptyFilters);
-            setFilters(emptyFilters);
+            setSearch('');
+            setQuery('');
+            setRankOne(false);
             setOffset(0);
           }}>Reset filter</button>
         </div>
-      </form>
+      </div>
       {error ? (
         <div role="alert" className="flex items-center gap-3 text-sm text-[#842029]">
           {error}
@@ -118,7 +122,7 @@ export default function SavingPage() {
             <table className="w-full min-w-[78rem] border-collapse text-left text-sm text-[#212529]">
               <thead className="border-b border-[#dee2e6] bg-[#f8f9fa]">
                 <tr>{headers.map((label, index) => (
-                  <th key={label} scope="col" className={index >= 6 && index <= 10 ? numericCell : cell}>{label}</th>
+                  <th key={label} scope="col" className={index >= 6 && index <= 11 ? numericCell : cell}>{label}</th>
                 ))}</tr>
               </thead>
               <tbody>
@@ -130,6 +134,7 @@ export default function SavingPage() {
                     <td className={cell}>{row.title}</td>
                     <td className={cell}>{row.itemCode || '—'}</td>
                     <td className={cell}>{row.itemName || '—'}</td>
+                    <td className={numericCell}>{row.quantity == null ? '—' : quantityFormat.format(row.quantity)}</td>
                     <td className={numericCell}>{money(row.initialPrice)}</td>
                     <td className={numericCell}>{money(row.finalPrice)}</td>
                     <td className={numericCell}>{money(row.unitSaving)}</td>
