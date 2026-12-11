@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 
 type SavingRow = {
-  creator: string | null;
-  reference: string;
-  title: string;
   itemCode: string | null;
   itemName: string | null;
   quantity: number | null;
@@ -15,23 +12,85 @@ type SavingRow = {
   vendor: string;
 };
 
-type SavingResult = { rows: SavingRow[]; hasMore: boolean };
+type SavingGroup = {
+  creator: string | null;
+  reference: string;
+  title: string;
+  winnerVendor: string | null;
+  totalSaving: number | null;
+  percentSaving: number | null;
+  rows: SavingRow[];
+};
+type SavingResult = { groups: SavingGroup[]; hasMore: boolean };
 type LoadState = { path: string; result?: SavingResult; error?: string };
 
 const headers = [
-  'No.', 'Created by', 'Nomor RFQ', 'Nama pengadaan', 'No. item barang', 'Nama barang', 'Qty Order',
+  'No.', 'No. item barang', 'Nama barang', 'Qty Order',
   'Harga awal', 'Harga akhir', 'Saving per unit', 'Saving (%)', 'Total saving', 'Nama vendor',
 ];
-const pageSize = 50;
+const pageSize = 10;
 const currency = new Intl.NumberFormat('id-ID', {
   style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 const quantityFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 10 });
 const money = (value: number | null) => value == null ? '—' : currency.format(value);
+const percentage = (value: number | null) => value == null ? '—' : percent.format(value) + '%';
 const secondaryButton = 'rounded-md border border-[#ced4da] bg-white px-3 py-2 text-sm font-semibold hover:bg-[#f8f9fa] disabled:opacity-50';
-const cell = 'px-3 py-2.5 align-top';
-const numericCell = cell + ' text-right whitespace-nowrap tabular-nums';
+const itemCell = 'flex items-baseline justify-between gap-3 py-1 @min-[64rem]:table-cell @min-[64rem]:p-2';
+
+function SavingCard({ group }: { group: SavingGroup }) {
+  return (
+    <article className="min-w-0 rounded-md border border-slate-200 bg-white p-3 sm:p-4">
+      <header className="mb-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-600">RFQ {group.reference}</div>
+          <h2 className="my-1 text-lg font-bold leading-tight">{group.title}</h2>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
+            <span>Created by <strong className="text-slate-900">{group.creator || '—'}</strong></span>
+            <span>Vendor rank 1 <strong className="text-slate-900">{group.winnerVendor || '—'}</strong></span>
+          </div>
+        </div>
+        <div className="text-sm sm:text-right">
+          <div className="text-xs font-semibold text-slate-600">Total saving rank 1</div>
+          <strong className="tabular-nums">{money(group.totalSaving)}</strong>
+          <span className="ml-2 tabular-nums text-slate-600">({percentage(group.percentSaving)})</span>
+        </div>
+      </header>
+      <div className="@container">
+        <table aria-label={'Rincian saving RFQ ' + group.reference}
+          className="block w-full border-collapse text-left text-sm @min-[64rem]:table">
+          <thead className="hidden @min-[64rem]:table-header-group">
+            <tr className="bg-slate-50 text-slate-600">
+              {headers.map((label, index) => (
+                <th key={label} scope="col" className={'p-2 align-bottom ' + (index >= 3 && index <= 8 ? 'text-right' : '')}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="block @min-[64rem]:table-row-group">
+            {group.rows.map((row, index) => {
+              const values = [
+                index + 1, row.itemCode || '—', row.itemName || '—',
+                row.quantity == null ? '—' : quantityFormat.format(row.quantity), money(row.initialPrice),
+                money(row.finalPrice), money(row.unitSaving), percentage(row.percentSaving), money(row.totalSaving), row.vendor,
+              ];
+              return (
+                <tr key={index} className="block border-t border-slate-200 py-2 align-top @min-[64rem]:table-row">
+                  {values.map((value, i) => (
+                    <td key={headers[i]} className={itemCell + (i >= 3 && i <= 8 ? ' text-right tabular-nums' : '')}>
+                      <span className="shrink-0 text-slate-600 @min-[64rem]:hidden">{headers[i]}</span>
+                      <span className={i >= 3 && i <= 8 ? 'whitespace-nowrap' : '[overflow-wrap:anywhere]'}>{value}</span>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  );
+}
 
 export default function SavingPage() {
   const [search, setSearch] = useState('');
@@ -51,7 +110,7 @@ export default function SavingPage() {
     return () => window.clearTimeout(timer);
   }, [searchText, query]);
 
-  const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
+  const params = new URLSearchParams({ grouped: '1', limit: String(pageSize), offset: String(offset) });
   if (query) params.set('q', query);
   if (rankOne) params.set('rank1', '1');
   const path = '/api/auctions/saving?' + params;
@@ -117,38 +176,9 @@ export default function SavingPage() {
       ) : !result ? (
         <p role="status">Memuat data Saving…</p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-[#dee2e6] bg-white">
-          <div className="overflow-x-auto" role="region" aria-label="Tabel Saving" tabIndex={0}>
-            <table className="w-full min-w-[78rem] border-collapse text-left text-sm text-[#212529]">
-              <thead className="border-b border-[#dee2e6] bg-[#f8f9fa]">
-                <tr>{headers.map((label, index) => (
-                  <th key={label} scope="col" className={index >= 6 && index <= 11 ? numericCell : cell}>{label}</th>
-                ))}</tr>
-              </thead>
-              <tbody>
-                {result.rows.map((row, index) => (
-                  <tr key={offset + index} className="border-b border-[#e9ecef] last:border-0">
-                    <td className={cell}>{offset + index + 1}</td>
-                    <td className={cell}>{row.creator || '—'}</td>
-                    <td className={cell + ' whitespace-nowrap'}>{row.reference}</td>
-                    <td className={cell}>{row.title}</td>
-                    <td className={cell}>{row.itemCode || '—'}</td>
-                    <td className={cell}>{row.itemName || '—'}</td>
-                    <td className={numericCell}>{row.quantity == null ? '—' : quantityFormat.format(row.quantity)}</td>
-                    <td className={numericCell}>{money(row.initialPrice)}</td>
-                    <td className={numericCell}>{money(row.finalPrice)}</td>
-                    <td className={numericCell}>{money(row.unitSaving)}</td>
-                    <td className={numericCell}>{row.percentSaving == null ? '—' : percent.format(row.percentSaving) + '%'}</td>
-                    <td className={numericCell + ' font-semibold'}>{money(row.totalSaving)}</td>
-                    <td className={cell}>{row.vendor}</td>
-                  </tr>
-                ))}
-                {result.rows.length === 0 && (
-                  <tr><td colSpan={headers.length} className="p-6 text-center text-[#6c757d]">Tidak ada data Saving untuk filter ini.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+        <section aria-label="Daftar saving per RFQ" className="space-y-3">
+          {result.groups.map(group => <SavingCard key={group.reference} group={group} />)}
+          {result.groups.length === 0 && <p role="status" className="py-4 text-sm">Tidak ada data Saving untuk filter ini.</p>}
           {(offset > 0 || result.hasMore) && (
             <nav className="flex flex-wrap items-center justify-end gap-3 border-t border-[#dee2e6] p-3 text-sm" aria-label="Halaman Saving">
               <span>Halaman {Math.floor(offset / pageSize) + 1}</span>
@@ -156,7 +186,7 @@ export default function SavingPage() {
               <button className={secondaryButton} disabled={!result.hasMore} onClick={() => setOffset(offset + pageSize)}>Berikutnya</button>
             </nav>
           )}
-        </div>
+        </section>
       )}
     </section>
   );

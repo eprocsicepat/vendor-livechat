@@ -84,3 +84,37 @@ test('rank-one uses the RFQ ranking across competing vendors before applying ven
   result=await filtered({});
   assert.deepEqual(result.rows.map(r=>[r.reference,r.vendor]),[['RFQ456','Vendor A'],['RFQ123','Vendor B']]);
 });
+
+test('grouped saving pages whole RFQs; header uses all winning lines despite row filters', async t => {
+  const {sqlite,db,bid}=savingFixture(t);
+  const item=(code,unitPrice,qty)=>({...line(code,unitPrice),qty});
+  bid('v0','v',1,[item('A',100,2),item('B',1000,3)]);
+  bid('v1','v',2,[item('A',50,2),item('B',800,3)]);
+  bid('w0','w',1,[item('A',4000,1)]);
+  sqlite.exec("INSERT INTO auction_rfqs VALUES ('r2','RFQ456','Printer','p'); INSERT INTO visible_auctions VALUES ('b','r2','IDR',2)");
+  bid('legacy','v',1,undefined,'ppn','b');
+  const grouped=(filters={},offset=0)=>readAuctionSaving(db,{grouped:true,...filters},1,offset);
+  const page=await grouped();
+  assert.equal(page.hasMore,true);
+  assert.equal(page.groups[0].reference,'RFQ456');
+  assert.equal(page.groups[0].totalSaving,null);
+  assert.equal(page.groups[0].percentSaving,null);
+  const second=await grouped({},1);
+  assert.equal(second.hasMore,false);
+  assert.equal(second.groups[0].rows.length,3);
+  const filtered=await grouped({vendor:'Vendor B',item:'A'});
+  const group=filtered.groups[0];
+  assert.deepEqual(group.rows.map(r=>[r.vendor,r.itemCode]),[['Vendor B','A']]);
+  assert.equal(group.winnerVendor,'Vendor A');
+  assert.equal(group.totalSaving,700);
+  assert.equal(group.percentSaving,100*700/3200);
+  assert.equal(filtered.hasMore,false);
+  const winningItems=await grouped({rank1:true,item:'B'});
+  assert.equal(winningItems.groups[0].totalSaving,group.totalSaving);
+  assert.equal(winningItems.groups[0].rows.length,1);
+  bid('v2','v',3,[item('A',40,2)]);
+  const incomplete=await grouped({item:'A'});
+  assert.equal(incomplete.groups[0].totalSaving,null);
+  assert.equal(incomplete.groups[0].percentSaving,null);
+  assert.deepEqual(await grouped({q:'no match'}),{groups:[],hasMore:false});
+});
