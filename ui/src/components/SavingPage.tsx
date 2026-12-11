@@ -21,7 +21,9 @@ type SavingGroup = {
   percentSaving: number | null;
   rows: SavingRow[];
 };
-type SavingResult = { groups: SavingGroup[]; hasMore: boolean };
+type Creator = { id: string; name: string };
+type SummaryRow = { creatorId: string; creator: string; totalRfq: number; totalSaving: number | null };
+type SavingResult = { groups: SavingGroup[]; hasMore: boolean; creatorOptions: Creator[]; summary: SummaryRow[] };
 type LoadState = { path: string; result?: SavingResult; error?: string };
 
 const headers = [
@@ -38,6 +40,35 @@ const money = (value: number | null) => value == null ? '—' : currency.format(
 const percentage = (value: number | null) => value == null ? '—' : percent.format(value) + '%';
 const secondaryButton = 'rounded-md border border-[#ced4da] bg-white px-3 py-2 text-sm font-semibold hover:bg-[#f8f9fa] disabled:opacity-50';
 const itemCell = 'flex items-baseline justify-between gap-3 py-1 @min-[64rem]:table-cell @min-[64rem]:p-2';
+const filterInput = 'min-w-0 rounded-md border border-[#ced4da] bg-white px-3 py-2 font-normal';
+
+function SavingSummary({ rows }: { rows: SummaryRow[] }) {
+  return (
+    <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
+      <table aria-label="Ringkasan saving per pembuat RFQ" className="w-full border-collapse text-left text-sm">
+        <thead className="bg-slate-50 text-slate-600">
+          <tr>
+            <th scope="col" className="w-12 p-2">No.</th>
+            <th scope="col" className="p-2">Created By</th>
+            <th scope="col" className="p-2 text-right">Total RFQ</th>
+            <th scope="col" className="p-2 text-right" aria-sort="descending">Total Saving</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={row.creatorId} className="border-t border-slate-200">
+              <td className="p-2">{index + 1}</td>
+              <td className="p-2">{row.creator || '—'}</td>
+              <td className="p-2 text-right tabular-nums">{row.totalRfq}</td>
+              <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{money(row.totalSaving)}</td>
+            </tr>
+          ))}
+          {rows.length === 0 && <tr><td colSpan={4} className="p-4 text-center text-slate-600">Tidak ada RFQ yang sesuai dengan filter.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function SavingCard({ group }: { group: SavingGroup }) {
   return (
@@ -96,6 +127,10 @@ export default function SavingPage() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [rankOne, setRankOne] = useState(false);
+  const [creatorIds, setCreatorIds] = useState<string[]>([]);
+  const [creators, setCreators] = useState<Creator[]>([]);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<LoadState>({ path: '' });
@@ -113,8 +148,13 @@ export default function SavingPage() {
   const params = new URLSearchParams({ grouped: '1', limit: String(pageSize), offset: String(offset) });
   if (query) params.set('q', query);
   if (rankOne) params.set('rank1', '1');
+  for (const id of creatorIds) params.append('creatorId', id);
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  const invalidPeriod = Boolean(from && to && from > to);
   const path = '/api/auctions/saving?' + params;
   useEffect(() => {
+    if (invalidPeriod) return;
     const controller = new AbortController();
     setLoad({ path });
     async function fetchPage() {
@@ -124,33 +164,71 @@ export default function SavingPage() {
           throw new Error(response.status === 403 ? 'Anda tidak memiliki akses ke laporan Saving.' : 'Data Saving gagal dimuat.');
         }
         const result: SavingResult = await response.json();
-        if (!controller.signal.aborted) setLoad({ path, result });
+        if (!controller.signal.aborted) {
+          setCreators(result.creatorOptions);
+          setLoad({ path, result });
+        }
       } catch (error) {
         if (!controller.signal.aborted) setLoad({ path, error: error instanceof Error ? error.message : 'Data Saving gagal dimuat.' });
       }
     }
     void fetchPage();
     return () => controller.abort();
-  }, [path, attempt]);
+  }, [path, attempt, invalidPeriod]);
 
   const { result, error } = load.path === path && searchText === query ? load : {};
 
   return (
     <section className="min-w-0 space-y-4 p-4 sm:p-6" aria-labelledby="saving-title">
-      <header>
-        <h1 id="saving-title" className="m-0 text-2xl font-bold text-[#212529]">Saving</h1>
-        <p className="mb-0 mt-1 text-sm text-[#495057]">
-          Harga awal dan akhir berasal dari bid pertama dan terakhir vendor untuk barang pada RFQ yang sama.
-          Nilai dalam rupiah sebelum PPN. Total saving adalah selisih harga satuan dikali jumlah barang.
-        </p>
-      </header>
+      <h1 id="saving-title" className="sr-only">Saving</h1>
       <div className="flex flex-wrap items-end gap-4 rounded-lg border border-[#dee2e6] bg-white p-4">
-        <label className="grid w-full gap-1 text-sm font-semibold sm:w-[28rem]">
+        <label className="grid w-full gap-1 text-sm font-semibold sm:min-w-64 sm:flex-1">
           Cari
           <input type="search" value={search} placeholder="Pembuat, nomor RFQ, pengadaan, barang, atau vendor" maxLength={100}
             onChange={event => setSearch(event.target.value)}
-            className="min-w-0 rounded-md border border-[#ced4da] bg-white px-3 py-2 font-normal" />
+            className={filterInput} />
         </label>
+        <fieldset className="m-0 min-w-0 border-0 p-0 text-sm">
+          <legend className="mb-1 font-semibold">Created By</legend>
+          <details className="relative" onKeyDown={event => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }}>
+            <summary className={filterInput + ' min-w-40 cursor-pointer'} aria-label={'Created By: ' + (creatorIds.length ? creatorIds.length + ' dipilih' : 'Semua pembuat')}>
+              {creatorIds.length === 0 ? 'Semua pembuat' : creatorIds.length + ' dipilih'}
+            </summary>
+            <div className="absolute left-0 z-10 mt-1 max-h-60 w-max max-w-[min(19rem,80vw)] overflow-y-auto rounded-md border border-slate-200 bg-white p-2 shadow-md">
+              {creators.map(creator => (
+                <label key={creator.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-slate-50">
+                  <input type="checkbox" checked={creatorIds.includes(creator.id)} className="accent-[#d01f3c]"
+                    onChange={event => {
+                      const checked = event.target.checked;
+                      setCreatorIds(ids => checked ? [...ids, creator.id] : ids.filter(id => id !== creator.id));
+                      setQuery(searchText);
+                      setOffset(0);
+                    }} />
+                  {creator.name || '—'}
+                </label>
+              ))}
+              {!creators.length && <span className="px-2 text-slate-600">{load.result ? 'Tidak ada pembuat RFQ.' : 'Daftar pembuat belum tersedia.'}</span>}
+            </div>
+          </details>
+        </fieldset>
+        <fieldset className="m-0 flex min-w-0 flex-wrap gap-x-3 gap-y-1 border-0 p-0 text-sm">
+          <legend className="font-semibold">Periode pembuatan RFQ (WIB)</legend>
+          <label className="grid gap-1">Dari
+            <input type="date" value={from} max={to || undefined} aria-invalid={invalidPeriod} className={filterInput}
+              onChange={event => { setFrom(event.target.value); setQuery(searchText); setOffset(0); }} />
+          </label>
+          <label className="grid gap-1">Sampai
+            <input type="date" value={to} min={from || undefined} aria-invalid={invalidPeriod} className={filterInput}
+              onChange={event => { setTo(event.target.value); setQuery(searchText); setOffset(0); }} />
+          </label>
+        </fieldset>
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm font-semibold">
             <input type="checkbox" checked={rankOne} className="accent-[#d01f3c]" onChange={event => {
@@ -164,11 +242,14 @@ export default function SavingPage() {
             setSearch('');
             setQuery('');
             setRankOne(false);
+            setCreatorIds([]);
+            setFrom('');
+            setTo('');
             setOffset(0);
           }}>Reset filter</button>
         </div>
       </div>
-      {error ? (
+      {invalidPeriod ? <p role="alert" className="text-sm text-[#842029]">Tanggal akhir harus sama dengan atau setelah tanggal awal.</p> : error ? (
         <div role="alert" className="flex items-center gap-3 text-sm text-[#842029]">
           {error}
           <button className={secondaryButton} onClick={() => setAttempt(attempt + 1)}>Coba lagi</button>
@@ -177,8 +258,8 @@ export default function SavingPage() {
         <p role="status">Memuat data Saving…</p>
       ) : (
         <section aria-label="Daftar saving per RFQ" className="space-y-3">
+          <SavingSummary rows={result.summary} />
           {result.groups.map(group => <SavingCard key={group.reference} group={group} />)}
-          {result.groups.length === 0 && <p role="status" className="py-4 text-sm">Tidak ada data Saving untuk filter ini.</p>}
           {(offset > 0 || result.hasMore) && (
             <nav className="flex flex-wrap items-center justify-end gap-3 border-t border-[#dee2e6] p-3 text-sm" aria-label="Halaman Saving">
               <span>Halaman {Math.floor(offset / pageSize) + 1}</span>

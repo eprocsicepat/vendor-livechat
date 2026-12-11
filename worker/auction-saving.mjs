@@ -1,5 +1,20 @@
 import { rankedAuctionBids } from './dashboard-query.mjs';
 
+const dayMs = 86_400_000;
+function startOfWibDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+  const utc = Date.parse(value + 'T00:00:00Z');
+  if (!Number.isFinite(utc) || !new Date(utc).toISOString().startsWith(value + 'T')) return NaN;
+  return utc - 7 * 3_600_000;
+}
+
+export function savingPeriod(from, to) {
+  const start = from === null ? null : startOfWibDay(from);
+  const lastDay = to === null ? null : startOfWibDay(to);
+  if (Number.isNaN(start) || Number.isNaN(lastDay) || (start !== null && lastDay !== null && lastDay < start)) return null;
+  return {start, end: lastDay === null ? null : lastDay + dayMs};
+}
+
 // Compare the first and last surviving submissions. A withdrawn bid can still
 // have an audit event, so the authoritative set of IDs comes from auction_bids.
 export async function readAuctionSaving(db, filters, limit, offset) {
@@ -14,6 +29,13 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   const rfqFilter = matches(filters.rfq, ['r.reference', 'r.title']);
   const itemFilter = matches(filters.item, ['itemCode', 'itemName']);
   const searchFilter = matches(filters.q, ['creator', 'reference', 'title', 'vendor', 'itemCode', 'itemName']);
+  const roomFilters = [creatorFilter, rfqFilter];
+  if (filters.creatorIds?.length) {
+    const ids = '?' + bindings.push(JSON.stringify(filters.creatorIds));
+    roomFilters.push(`r.created_by IN (SELECT value FROM json_each(${ids}))`);
+  }
+  if (filters.start != null) roomFilters.push('r.created_at>=?' + bindings.push(filters.start));
+  if (filters.end != null) roomFilters.push('r.created_at<?' + bindings.push(filters.end));
   // Room-wide filters can narrow the ranking input. Vendor and item filters
   // must only be applied after all competing vendors have been ranked.
   const needsRanking = filters.rank1 || filters.grouped;
@@ -21,12 +43,12 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   const rowFields = 'm.creator,m.reference,m.title,m.vendor,m.itemCode,m.itemName,m.initialPrice,m.finalPrice,m.quantity,m.unitSaving,m.percentSaving,m.totalSaving';
   const order = 'm.createdAt DESC,m.auctionId,m.vendor,m.vendorId,m.itemCode,m.itemName';
   const sql = `WITH accessible AS (
-    SELECT a.id,a.created_at AS createdAt,c.name AS creator,r.reference,r.title
+    SELECT a.id,a.created_at AS createdAt,c.id AS creatorId,c.name AS creator,r.reference,r.title
     FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
     JOIN users c ON c.id=r.created_by
-    WHERE a.currency='IDR' AND ${creatorFilter} AND ${rfqFilter}
+    WHERE a.currency='IDR' AND ${roomFilters.join(' AND ')}
   ), ${needsRanking ? rankedAuctionBids + ',' : ''} submissions AS (
-    SELECT a.id AS auctionId,b.vendor_id AS vendorId,a.createdAt,a.creator,a.reference,a.title,v.name AS vendor,
+    SELECT a.id AS auctionId,b.vendor_id AS vendorId,a.createdAt,a.creatorId,a.creator,a.reference,a.title,v.name AS vendor,
       ${needsRanking ? 'b.position' : 'NULL'} AS position
     FROM accessible a JOIN ${needsRanking ? 'ranked' : 'auction_bids'} b ON b.auction_id=a.id
     JOIN users v ON v.id=b.vendor_id
@@ -74,30 +96,54 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   }
   // Page by RFQ before expanding its rows. Include one extra ID to detect a
   // next page, but never transfer that RFQ's lines with the current page.
-  const groupedQuery = `, candidates AS (
-    SELECT DISTINCT auctionId,createdAt FROM matched ORDER BY createdAt DESC,auctionId
+  const groupedQuery = `, matchingRooms AS (
+    SELECT DISTINCT auctionId,createdAt FROM matched
+  ), candidates AS (
+    SELECT auctionId,createdAt FROM matchingRooms ORDER BY createdAt DESC,auctionId
     LIMIT (${limitParam}+1) OFFSET ${offsetParam}
   ), page AS (
     SELECT auctionId FROM candidates ORDER BY createdAt DESC,auctionId LIMIT ${limitParam}
   ), summaries AS (
-    SELECT a.auctionId,a.vendor AS winnerVendor,
+    SELECT a.auctionId,a.creatorId,a.creator,a.vendor AS winnerVendor,
       CASE WHEN count(a.totalSaving)=count(*) THEN total(a.totalSaving) END AS winnerTotal,
       total(a.initialPrice*a.quantity) AS baseline
-    FROM page JOIN amounts a ON a.auctionId=page.auctionId AND a.position=1
+    FROM matchingRooms f JOIN amounts a ON a.auctionId=f.auctionId AND a.position=1
     GROUP BY a.auctionId,a.vendorId
+  ), creatorSummary AS (
+    SELECT creatorId,creator,count(*) AS totalRfq,
+      CASE WHEN count(winnerTotal)=count(*) THEN total(winnerTotal) END AS totalSaving
+    FROM summaries GROUP BY creatorId,creator
+  ), creatorOptions AS (
+    SELECT DISTINCT c.id,c.name FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
+    JOIN users c ON c.id=r.created_by
+    WHERE a.currency='IDR' AND EXISTS (SELECT 1 FROM auction_bids b WHERE b.auction_id=a.id)
+  ), pageRows AS (
+    SELECT ${rowFields},m.auctionId,s.winnerVendor,s.winnerTotal,
+      100.0*s.winnerTotal/nullif(s.baseline,0) AS winnerPercent
+    FROM page JOIN summaries s ON s.auctionId=page.auctionId
+    JOIN matched m ON m.auctionId=page.auctionId ORDER BY ${order}
   )
-  SELECT ${rowFields},m.auctionId,s.winnerVendor,s.winnerTotal,
-    100.0*s.winnerTotal/nullif(s.baseline,0) AS winnerPercent,
-    (SELECT count(*) FROM candidates)>${limitParam} AS hasMore
-  FROM summaries s JOIN matched m ON m.auctionId=s.auctionId ORDER BY ${order}`;
+  SELECT 'meta' AS kind,json_object('hasMore',(SELECT count(*) FROM candidates)>${limitParam},
+    'summary',json((SELECT json_group_array(json_object('creatorId',creatorId,'creator',creator,'totalRfq',totalRfq,'totalSaving',totalSaving)
+      ORDER BY totalSaving DESC,creator COLLATE NOCASE,creatorId) FROM creatorSummary)),
+    'creatorOptions',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY name COLLATE NOCASE,id) FROM creatorOptions))
+  ) AS payload
+  UNION ALL
+  SELECT 'row',json_object('creator',creator,'reference',reference,'title',title,'vendor',vendor,
+    'itemCode',itemCode,'itemName',itemName,'initialPrice',initialPrice,'finalPrice',finalPrice,
+    'quantity',quantity,'unitSaving',unitSaving,'percentSaving',percentSaving,'totalSaving',totalSaving,
+    'auctionId',auctionId,'winnerVendor',winnerVendor,'winnerTotal',winnerTotal,'winnerPercent',winnerPercent)
+  FROM pageRows`;
   const {results} = await db.prepare(sql + groupedQuery).bind(...bindings, limit, offset).all();
+  const meta = JSON.parse(results[0].payload);
   const groups = new Map();
-  for (const {auctionId,winnerVendor,winnerTotal,winnerPercent,hasMore,...row} of results) {
+  for (const entry of results.slice(1)) {
+    const {auctionId,winnerVendor,winnerTotal,winnerPercent,...row} = JSON.parse(entry.payload);
     if (!groups.has(auctionId)) {
       groups.set(auctionId, {creator:row.creator, reference:row.reference, title:row.title,
         winnerVendor, totalSaving:winnerTotal, percentSaving:winnerPercent, rows:[]});
     }
     groups.get(auctionId).rows.push(row);
   }
-  return {groups:[...groups.values()], hasMore:Boolean(results[0]?.hasMore)};
+  return {groups:[...groups.values()], hasMore:Boolean(meta.hasMore), summary:meta.summary, creatorOptions:meta.creatorOptions};
 }

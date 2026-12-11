@@ -1,6 +1,6 @@
 import { serveReoDashboard } from "./reo-dashboard.mjs";
 import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
-import { readAuctionSaving } from "./auction-saving.mjs";
+import { readAuctionSaving, savingPeriod } from "./auction-saving.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
 import { appendBidDocument, readLocalBidPdf, pendingPdfCount, pendingBidPdfs, archiveBidPdf } from "./bid-document-storage.mjs";
@@ -738,7 +738,11 @@ async function auctionApi(request, env, user, ctx) {
     if (rank1 !== "0" && rank1 !== "1") return invalid("Filter peringkat Saving tidak valid.");
     const grouped = params.get("grouped") ?? "0";
     if (grouped !== "0" && grouped !== "1") return invalid("Pengelompokan RFQ tidak valid.");
-    const filters = { rank1: rank1 === "1", grouped: grouped === "1" };
+    const period = savingPeriod(params.get("from"), params.get("to"));
+    if (!period) return invalid("Periode tanggal pembuatan RFQ tidak valid.");
+    const creatorIds = [...new Set(params.getAll("creatorId"))];
+    if (creatorIds.some(id => !id.trim() || id.length > 200)) return invalid("Pilihan pembuat RFQ tidak valid.");
+    const filters = { rank1: rank1 === "1", grouped: grouped === "1", creatorIds, ...period };
     for (const field of ["q", "creator", "rfq", "item", "vendor"]) {
       filters[field] = (params.get(field) ?? "").trim();
       if (filters[field].length > 200) return invalid("Filter Saving terlalu panjang.");
