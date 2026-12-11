@@ -104,16 +104,18 @@ export async function readAuctionSaving(db, filters, limit, offset) {
     const {results} = await db.prepare(sql + rowsQuery).bind(...bindings, limit + 1, offset).all();
     return {rows: results.slice(0, limit), hasMore: results.length > limit};
   }
-  // Page by RFQ before expanding its rows. Include one extra ID to detect a
-  // next page, but never transfer that RFQ's lines with the current page.
-  const groupedQuery = `, matchingRooms AS (
-    SELECT DISTINCT auctionId,createdAt FROM matched
-  ), candidates AS (
+  // The workbook reads every matching RFQ in the same snapshot as its summary.
+  // The screen pages by RFQ before expanding its item rows.
+  const paginated = limit !== null;
+  const pagination = paginated ? `, candidates AS (
     SELECT auctionId,createdAt FROM matchingRooms ORDER BY createdAt DESC,auctionId
     LIMIT (${limitParam}+1) OFFSET ${offsetParam}
   ), page AS (
     SELECT auctionId FROM candidates ORDER BY createdAt DESC,auctionId LIMIT ${limitParam}
-  ), summaries AS (
+  )` : '';
+  const groupedQuery = `, matchingRooms AS (
+    SELECT DISTINCT auctionId,createdAt FROM matched
+  )${pagination}, summaries AS (
     SELECT a.auctionId,a.creatorId,a.creator,a.vendor AS winnerVendor,
       CASE WHEN count(a.totalSaving)=count(*) THEN total(a.totalSaving) END AS winnerTotal,
       total(a.initialPrice*a.quantity) AS baseline
@@ -126,10 +128,10 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   ), pageRows AS (
     SELECT ${rowFields},m.auctionId,s.winnerVendor,s.winnerTotal,
       100.0*s.winnerTotal/nullif(s.baseline,0) AS winnerPercent
-    FROM page JOIN summaries s ON s.auctionId=page.auctionId
-    JOIN matched m ON m.auctionId=page.auctionId ORDER BY ${order}
+    FROM summaries s JOIN matched m ON m.auctionId=s.auctionId
+    ${paginated ? 'JOIN page ON page.auctionId=m.auctionId' : ''} ORDER BY ${order}
   )
-  SELECT 'meta' AS kind,json_object('hasMore',(SELECT count(*) FROM candidates)>${limitParam},
+  SELECT 'meta' AS kind,json_object('hasMore',${paginated ? `(SELECT count(*) FROM candidates)>${limitParam}` : '0'},
     'summary',json((SELECT json_group_array(json_object('creatorId',creatorId,'creator',creator,'totalRfq',totalRfq,'missingRfq',missingRfq,'totalSaving',totalSaving)
       ORDER BY totalSaving DESC,creator COLLATE NOCASE,creatorId) FROM creatorSummary)),
     'creatorOptions',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY name COLLATE NOCASE,id) FROM creatorOptions))
@@ -140,7 +142,8 @@ export async function readAuctionSaving(db, filters, limit, offset) {
     'quantity',quantity,'unitSaving',unitSaving,'percentSaving',percentSaving,'totalSaving',totalSaving,
     'auctionId',auctionId,'winnerVendor',winnerVendor,'winnerTotal',winnerTotal,'winnerPercent',winnerPercent)
   FROM pageRows`;
-  const {results} = await db.prepare(sql + groupedQuery).bind(...bindings, limit, offset).all();
+  if (paginated) bindings.push(limit, offset);
+  const {results} = await db.prepare(sql + groupedQuery).bind(...bindings).all();
   const meta = JSON.parse(results[0].payload);
   const groups = new Map();
   for (const entry of results.slice(1)) {

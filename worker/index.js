@@ -1,6 +1,7 @@
 import { serveReoDashboard } from "./reo-dashboard.mjs";
 import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
 import { readAuctionSaving, savingPeriod } from "./auction-saving.mjs";
+import { savingWorkbook } from "./saving-workbook.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
 import { appendBidDocument, readLocalBidPdf, pendingPdfCount, pendingBidPdfs, archiveBidPdf } from "./bid-document-storage.mjs";
@@ -728,12 +729,10 @@ async function auctionApi(request, env, user, ctx) {
   const db = env.DB, timestamp = Date.now(), method = request.method;
   if (action === "summary-pdf" && !staff || action === "extend" && user.role !== "admin") return deny();
   if (extra) return missing();
-  if (id === "saving" && !action) {
+  if (id === "saving" && (!action || action === "export")) {
     if (!staff) return deny();
     if (method !== "GET") return invalid("Metode tidak tersedia.", 405);
     const params = new URL(request.url).searchParams;
-    const limit = Number(params.get("limit") ?? 50), offset = Number(params.get("offset") ?? 0);
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) return invalid("Halaman Saving tidak valid.");
     const rank1 = params.get("rank1") ?? "0";
     if (rank1 !== "0" && rank1 !== "1") return invalid("Filter peringkat Saving tidak valid.");
     const grouped = params.get("grouped") ?? "0";
@@ -742,11 +741,22 @@ async function auctionApi(request, env, user, ctx) {
     if (!period) return invalid("Periode tanggal pembuatan RFQ tidak valid.");
     const creatorIds = [...new Set(params.getAll("creatorId"))];
     if (creatorIds.some(id => !id.trim() || id.length > 200)) return invalid("Pilihan pembuat RFQ tidak valid.");
-    const filters = { rank1: rank1 === "1", grouped: grouped === "1", creatorIds, ...period };
+    const filters = { rank1: rank1 === "1", grouped: action === "export" || grouped === "1", creatorIds, ...period };
     for (const field of ["q", "creator", "rfq", "item", "vendor"]) {
       filters[field] = (params.get(field) ?? "").trim();
       if (filters[field].length > 200) return invalid("Filter Saving terlalu panjang.");
     }
+    if (action === "export") {
+      const report = await readAuctionSaving(db, filters, null, 0);
+      const stamp = new Date(timestamp + 7 * 36e5).toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "_");
+      return new Response(savingWorkbook(report, zip), { headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="Saving_${stamp}.xlsx"`,
+        "Cache-Control": "no-store"
+      } });
+    }
+    const limit = Number(params.get("limit") ?? 50), offset = Number(params.get("offset") ?? 0);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) return invalid("Halaman Saving tidak valid.");
     return reply(await readAuctionSaving(db, filters, limit, offset));
   }
   const audience = staff ? "staff" : "vendor:" + user.id;

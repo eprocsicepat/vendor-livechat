@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type SavingRow = {
   itemCode: string | null;
@@ -41,6 +41,7 @@ const percentage = (value: number | null) => value == null ? '—' : percent.for
 const secondaryButton = 'rounded-md border border-[#ced4da] bg-white px-3 py-2 text-sm font-semibold hover:bg-[#f8f9fa] disabled:opacity-50';
 const itemCell = 'flex items-baseline justify-between gap-3 py-1 @min-[64rem]:table-cell @min-[64rem]:p-2';
 const filterInput = 'min-w-0 rounded-md border border-[#ced4da] bg-white px-3 py-2 font-normal';
+const excelType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 function SavingSummary({ rows }: { rows: SummaryRow[] }) {
   return (
@@ -143,6 +144,10 @@ export default function SavingPage() {
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<LoadState>({ path: '' });
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => exportRequest.current?.abort(), []);
 
   const searchText = search.trim();
   useEffect(() => {
@@ -154,12 +159,16 @@ export default function SavingPage() {
     return () => window.clearTimeout(timer);
   }, [searchText, query]);
 
-  const params = new URLSearchParams({ grouped: '1', limit: String(pageSize), offset: String(offset) });
+  const filters = new URLSearchParams();
+  if (rankOne) filters.set('rank1', '1');
+  for (const id of creatorIds) filters.append('creatorId', id);
+  if (from) filters.set('from', from);
+  if (to) filters.set('to', to);
+  const params = new URLSearchParams(filters);
+  params.set('grouped', '1');
+  params.set('limit', String(pageSize));
+  params.set('offset', String(offset));
   if (query) params.set('q', query);
-  if (rankOne) params.set('rank1', '1');
-  for (const id of creatorIds) params.append('creatorId', id);
-  if (from) params.set('from', from);
-  if (to) params.set('to', to);
   const invalidPeriod = Boolean(from && to && from > to);
   const path = '/api/auctions/saving?' + params;
   useEffect(() => {
@@ -186,6 +195,42 @@ export default function SavingPage() {
   }, [path, attempt, invalidPeriod]);
 
   const { result, error } = load.path === path && searchText === query ? load : {};
+
+  async function exportExcel() {
+    if (exportRequest.current || invalidPeriod) return;
+    const controller = new AbortController();
+    exportRequest.current = controller;
+    setExporting(true);
+    setExportError('');
+    try {
+      const exportParams = new URLSearchParams(filters);
+      if (searchText) exportParams.set('q', searchText);
+      const response = await fetch('/api/auctions/saving/export?' + exportParams, {
+        signal: controller.signal, cache: 'no-store',
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        if (!controller.signal.aborted) setExportError(body?.error || 'File Excel gagal diunduh. Coba lagi.');
+        return;
+      }
+      if (response.headers.get('Content-Type')?.split(';')[0] !== excelType) {
+        throw new Error('Unexpected file type');
+      }
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+\.xlsx)"?/i)?.[1];
+      link.download = filename || 'Saving.xlsx';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      if (!controller.signal.aborted) setExportError('File Excel gagal diunduh. Coba lagi.');
+    } finally {
+      exportRequest.current = null;
+      if (!controller.signal.aborted) setExporting(false);
+    }
+  }
 
   return (
     <section className="min-w-0 space-y-4 p-4 sm:p-6" aria-labelledby="saving-title">
@@ -256,8 +301,13 @@ export default function SavingPage() {
             setTo('');
             setOffset(0);
           }}>Reset filter</button>
+          <button type="button" className={secondaryButton} disabled={exporting || invalidPeriod || result?.summary.length === 0}
+            aria-busy={exporting} onClick={exportExcel}>
+            {exporting ? 'Menyiapkan Excel…' : 'Export Excel'}
+          </button>
         </div>
       </div>
+      {exportError && <p role="alert" className="text-sm text-[#842029]">{exportError}</p>}
       {invalidPeriod ? <p role="alert" className="text-sm text-[#842029]">Tanggal akhir harus sama dengan atau setelah tanggal awal.</p> : error ? (
         <div role="alert" className="flex items-center gap-3 text-sm text-[#842029]">
           {error}
