@@ -3,6 +3,7 @@ import Catalog from './components/Catalog';
 import TimelineView from './components/TimelineView';
 import FeatureView from './components/FeatureView';
 import ReverseAuctionReal from './components/ReverseAuctionReal';
+import SavingPage from './components/SavingPage';
 import TopikReal from './components/TopikReal';
 import { useEffect, useState } from 'react';
 import DashboardPage from './components/DashboardPage';
@@ -168,7 +169,7 @@ export default function App() {
     return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired={false}/></CaptchaContext.Provider></>;
   }
   if(new URLSearchParams(location.search).get('view')==='conversation' || /^#\/(?:livechat|live-chat)\/.+/.test(location.hash))return <FeatureView page={page}/>;
-  const roleRestricted=(person.role!=='admin' && page==='categories') || (person.role==='vendor' && ['users','announcement','vendor','barang','alamat'].includes(page));
+  const roleRestricted=(person.role!=='admin' && page==='categories') || (page==='saving' && person.role!=='admin' && person.role!=='procurement') || (person.role==='vendor' && ['users','announcement','vendor','barang','alamat'].includes(page));
   const common={userName:person.name,userRoleLabel:person.role==='admin'?'Super Admin':person.role,portalRole:person.role,simulationRole:person.role==='admin'?'procurement' as const:person.role,
     activeVendorId:person.role==='vendor'?person.id:(vendors[0]?.id||''), activeProcurementId:person.role==='procurement'?person.id:(procurementMembers[0]?.id||''),
     vendors,procurementMembers,purchaseOrders:[],auctions:[],onNavigate:navigate,onSignOut:logout};
@@ -178,6 +179,10 @@ export default function App() {
   if(isDashboardRoute(page))return <>{notice}<DashboardPage key={person.id} {...common} poScope={person.id}/></>;
   if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} vendorPresence={agentPresence?.accountId===person.id?agentPresence.vendors:undefined} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  if(page==='saving')return <div className="flex h-dvh overflow-hidden flex-col min-[993px]:flex-row bg-[#f8f9fa]">
+    <AppSidebar {...common} activePage="saving"/>
+    <main className="flex-1 min-w-0 min-h-0 overflow-auto">{notice}<SavingPage key={person.id}/></main>
+  </div>;
   if(page==='timeline')return <div className="flex h-dvh overflow-hidden flex-col min-[993px]:flex-row bg-[#f8f9fa]">
     <AppSidebar {...common} activePage="timeline"/>
     <main className="flex min-w-0 min-h-0 flex-1 flex-col">{notice}<TimelineView/></main>

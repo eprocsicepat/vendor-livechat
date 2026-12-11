@@ -1,5 +1,6 @@
 import { serveReoDashboard } from "./reo-dashboard.mjs";
 import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
+import { readAuctionSaving } from "./auction-saving.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
 import { buildSummaryPdf, rankedBidLines } from "./auction-attachment-pdf.mjs";
 import { appendBidDocument, readLocalBidPdf, pendingPdfCount, pendingBidPdfs, archiveBidPdf } from "./bid-document-storage.mjs";
@@ -727,6 +728,19 @@ async function auctionApi(request, env, user, ctx) {
   const db = env.DB, timestamp = Date.now(), method = request.method;
   if (action === "summary-pdf" && !staff || action === "extend" && user.role !== "admin") return deny();
   if (extra) return missing();
+  if (id === "saving" && !action) {
+    if (!staff) return deny();
+    if (method !== "GET") return invalid("Metode tidak tersedia.", 405);
+    const params = new URL(request.url).searchParams;
+    const limit = Number(params.get("limit") ?? 50), offset = Number(params.get("offset") ?? 0);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) return invalid("Halaman Saving tidak valid.");
+    const filters = {};
+    for (const field of ["q", "creator", "rfq", "item", "vendor"]) {
+      filters[field] = (params.get(field) ?? "").trim();
+      if (filters[field].length > 200) return invalid("Filter Saving terlalu panjang.");
+    }
+    return reply(await readAuctionSaving(db, filters, limit, offset));
+  }
   const audience = staff ? "staff" : "vendor:" + user.id;
   const badge = () => db.prepare(`SELECT COUNT(*) AS unread, COALESCE(MAX(seq),0) AS cursor
     FROM auction_badge_events WHERE audience=?1 AND NOT EXISTS (SELECT 1 FROM auction_deletions d WHERE d.auction_id=auction_badge_events.auction_id) AND seq>COALESCE(

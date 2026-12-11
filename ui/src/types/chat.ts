@@ -6,6 +6,7 @@ export type PageRoute =
   | 'barang'
   | 'alamat'
   | 'reverse-auction'
+  | 'saving'
   | 'live-chat'
   | 'workspace-full'
   | 'live-chat-full'
