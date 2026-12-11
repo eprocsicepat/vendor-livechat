@@ -22,7 +22,7 @@ type SavingGroup = {
   rows: SavingRow[];
 };
 type Creator = { id: string; name: string };
-type SummaryRow = { creatorId: string; creator: string; totalRfq: number; totalSaving: number | null };
+type SummaryRow = { creatorId: string; creator: string; totalRfq: number; missingRfq: number; totalSaving: number | null };
 type SavingResult = { groups: SavingGroup[]; hasMore: boolean; creatorOptions: Creator[]; summary: SummaryRow[] };
 type LoadState = { path: string; result?: SavingResult; error?: string };
 
@@ -60,7 +60,14 @@ function SavingSummary({ rows }: { rows: SummaryRow[] }) {
               <td className="p-2">{index + 1}</td>
               <td className="p-2">{row.creator || '—'}</td>
               <td className="p-2 text-right tabular-nums">{row.totalRfq}</td>
-              <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{money(row.totalSaving)}</td>
+              <td className="p-2 text-right tabular-nums">
+                <strong>{row.totalSaving == null ? 'Belum dapat dihitung' : money(row.totalSaving)}</strong>
+                {row.missingRfq > 0 && row.totalSaving != null && (
+                  <span className="block text-xs text-slate-600">
+                    Subtotal ({row.totalRfq - row.missingRfq} dari {row.totalRfq} RFQ)
+                  </span>
+                )}
+              </td>
             </tr>
           ))}
           {rows.length === 0 && <tr><td colSpan={4} className="p-4 text-center text-slate-600">Tidak ada RFQ yang sesuai dengan filter.</td></tr>}
@@ -84,8 +91,10 @@ function SavingCard({ group }: { group: SavingGroup }) {
         </div>
         <div className="text-sm sm:text-right">
           <div className="text-xs font-semibold text-slate-600">Total saving rank 1</div>
-          <strong className="tabular-nums">{money(group.totalSaving)}</strong>
-          <span className="ml-2 tabular-nums text-slate-600">({percentage(group.percentSaving)})</span>
+          <strong className="tabular-nums">{group.totalSaving == null ? 'Belum dapat dihitung' : money(group.totalSaving)}</strong>
+          {group.percentSaving != null && (
+            <span className="ml-2 tabular-nums text-slate-600">({percentage(group.percentSaving)})</span>
+          )}
         </div>
       </header>
       <div className="@container">

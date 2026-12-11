@@ -7,12 +7,12 @@ function savingFixture(t) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
   sqlite.exec(`
-    CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT);
+    CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT,username TEXT NOT NULL UNIQUE COLLATE NOCASE);
     CREATE TABLE auction_rfqs(id TEXT PRIMARY KEY,reference TEXT,title TEXT,created_by TEXT,created_at INTEGER);
     CREATE TABLE visible_auctions(id TEXT PRIMARY KEY,rfq_id TEXT,currency TEXT,created_at INTEGER);
     CREATE TABLE auction_bids(id TEXT PRIMARY KEY,auction_id TEXT,vendor_id TEXT,created_at INTEGER,amount INTEGER);
     CREATE TABLE auction_events(id TEXT PRIMARY KEY,type TEXT,detail TEXT);
-    INSERT INTO users VALUES ('p','Procurement'),('v','Vendor A'),('w','Vendor B');
+    INSERT INTO users VALUES ('p','Procurement','proc_a'),('v','Vendor A','vendor_a'),('w','Vendor B','vendor_b');
     INSERT INTO auction_rfqs VALUES ('r','RFQ123','Laptop','p',1);
     INSERT INTO visible_auctions VALUES ('a','r','IDR',1);
   `);
@@ -90,7 +90,8 @@ test('grouped saving pages whole RFQs; header uses all winning lines despite row
   const item=(code,unitPrice,qty)=>({...line(code,unitPrice),qty});
   bid('v0','v',1,[item('A',100,2),item('B',1000,3)]);
   bid('v1','v',2,[item('A',50,2),item('B',800,3)]);
-  bid('w0','w',1,[item('A',4000,1)]);
+  bid('w0','w',1,[item('A',5000,1)]);
+  bid('w1','w',2,[item('A',4000,1)]);
   sqlite.exec("INSERT INTO auction_rfqs VALUES ('r2','RFQ456','Printer','p',2); INSERT INTO visible_auctions VALUES ('b','r2','IDR',2)");
   bid('legacy','v',1,undefined,'ppn','b');
   const grouped=(filters={},offset=0)=>readAuctionSaving(db,{grouped:true,...filters},1,offset);
@@ -102,12 +103,17 @@ test('grouped saving pages whole RFQs; header uses all winning lines despite row
   const second=await grouped({},1);
   assert.equal(second.hasMore,false);
   assert.equal(second.groups[0].rows.length,3);
+  const combined=[{creatorId:'p',creator:'Procurement',totalRfq:2,totalSaving:700,missingRfq:1}];
+  assert.deepEqual(page.summary,combined);
+  assert.deepEqual(second.summary,combined);
+  assert.deepEqual((await grouped({rank1:true})).summary,combined);
   const filtered=await grouped({vendor:'Vendor B',item:'A'});
   const group=filtered.groups[0];
   assert.deepEqual(group.rows.map(r=>[r.vendor,r.itemCode]),[['Vendor B','A']]);
   assert.equal(group.winnerVendor,'Vendor A');
   assert.equal(group.totalSaving,700);
   assert.equal(group.percentSaving,100*700/3200);
+  assert.deepEqual(filtered.summary,[{...combined[0],totalRfq:1,missingRfq:0}]);
   assert.equal(filtered.hasMore,false);
   const winningItems=await grouped({rank1:true,item:'B'});
   assert.equal(winningItems.groups[0].totalSaving,group.totalSaving);
@@ -116,12 +122,15 @@ test('grouped saving pages whole RFQs; header uses all winning lines despite row
   const incomplete=await grouped({item:'A'});
   assert.equal(incomplete.groups[0].totalSaving,null);
   assert.equal(incomplete.groups[0].percentSaving,null);
+  assert.deepEqual(incomplete.summary,[{...combined[0],totalRfq:1,totalSaving:null}]);
   assert.deepEqual(await grouped({q:'no match'}),{groups:[],hasMore:false,summary:[],creatorOptions:[{id:'p',name:'Procurement'}]});
 });
 
 test('creator/date filters and PIC summary cover all matching RFQs independent of page and item count', async t => {
   const {sqlite,db,bid}=savingFixture(t);
-  sqlite.exec("INSERT INTO users VALUES ('p2','Procurement'),('p3','Other')");
+  sqlite.exec(`INSERT INTO users VALUES
+    ('p2','  procurement  ','proc_b'),('p3','Other','other'),
+    ('p4','Other','other_no_bids'),('p5','Other','other_usd')`);
   const from=Date.parse('2026-12-10T17:00:00Z'), end=Date.parse('2026-12-11T17:00:00Z');
   assert.deepEqual(savingPeriod('2026-12-11','2026-12-11'),{start:from,end});
   assert.deepEqual(savingPeriod(null,'2026-12-11'),{start:null,end});
@@ -141,20 +150,31 @@ test('creator/date filters and PIC summary cover all matching RFQs independent o
   room('late','p2',end,0);
   room('middle','p',from+10000,80);
   room('other','p3',from+1,5);
+  sqlite.exec("INSERT INTO auction_rfqs VALUES ('unused','unused','No bids','p4',0); INSERT INTO visible_auctions VALUES ('unused','unused','IDR',0)");
+  room('usd','p5',from+1,10);
+  sqlite.exec("UPDATE visible_auctions SET currency='USD' WHERE id='usd'");
   const filters={grouped:true,start:from,end,creatorIds:['p','p2'],item:'B'};
-  const expected=[{creatorId:'p2',creator:'Procurement',totalRfq:1,totalSaving:80},
-    {creatorId:'p',creator:'Procurement',totalRfq:2,totalSaving:60}];
+  const expected=[{creatorId:'p2',creator:'procurement (@proc_b)',totalRfq:1,totalSaving:80,missingRfq:0},
+    {creatorId:'p',creator:'Procurement (@proc_a)',totalRfq:2,totalSaving:60,missingRfq:0}];
+  const options={p:expected[1].creator,p2:expected[0].creator,p3:'Other'};
   for (const offset of [0,1,2,3]) {
     const result=await readAuctionSaving(db,filters,1,offset);
     assert.deepEqual(result.summary,expected);
     assert.equal(result.hasMore,offset<2);
     assert.equal(result.groups.length,offset<3?1:0);
-    assert.deepEqual(result.creatorOptions.map(c=>c.id),['p3','p','p2']);
+    assert.deepEqual(Object.fromEntries(result.creatorOptions.map(c=>[c.id,c.name])),options);
+    for (const group of result.groups) {
+      assert.equal(group.creator,group.reference==='last'?options.p2:options.p);
+    }
   }
   const single=await readAuctionSaving(db,{...filters,creatorIds:['p2']},1,0);
   assert.deepEqual(single.summary,[expected[0]]);
   assert.equal(single.groups[0].reference,'last');
-  bid('unknown','v',3,undefined,'ppn','middle');
+  assert.equal(single.groups[0].creator,options.p2);
+  sqlite.exec("UPDATE auction_events SET detail='{}' WHERE id='middle2'");
   const incomplete=await readAuctionSaving(db,{...filters,item:''},1,0);
-  assert.deepEqual(incomplete.summary,[expected[0],{...expected[1],totalSaving:null}]);
+  assert.deepEqual(incomplete.summary,[expected[0],{...expected[1],totalSaving:20,missingRfq:1}]);
+  sqlite.exec("DELETE FROM auction_bids WHERE id='first2'");
+  const zero=await readAuctionSaving(db,{...filters,item:''},1,0);
+  assert.deepEqual(zero.summary,[expected[0],{...expected[1],totalSaving:0,missingRfq:1}]);
 });

@@ -42,10 +42,20 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   const limitParam = '?' + (bindings.length + 1), offsetParam = '?' + (bindings.length + 2);
   const rowFields = 'm.creator,m.reference,m.title,m.vendor,m.itemCode,m.itemName,m.initialPrice,m.finalPrice,m.quantity,m.unitSaving,m.percentSaving,m.totalSaving';
   const order = 'm.createdAt DESC,m.auctionId,m.vendor,m.vendorId,m.itemCode,m.itemName';
-  const sql = `WITH accessible AS (
-    SELECT a.id,a.created_at AS createdAt,c.id AS creatorId,c.name AS creator,r.reference,r.title
+  // Resolve same-name accounts across the whole report so labels stay stable
+  // when the user selects a creator, searches, or moves to another page.
+  const creatorDirectory = filters.grouped ? `eligibleCreators AS (
+    SELECT DISTINCT r.created_by AS id FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
+    WHERE a.currency='IDR' AND EXISTS (SELECT 1 FROM auction_bids b WHERE b.auction_id=a.id)
+  ), creatorOptions AS (
+    SELECT c.id,trim(c.name) || CASE WHEN count(*) OVER (PARTITION BY lower(trim(c.name))) > 1
+      THEN ' (@' || c.username || ')' ELSE '' END AS name
+    FROM eligibleCreators e JOIN users c ON c.id=e.id
+  ),` : '';
+  const sql = `WITH ${creatorDirectory} accessible AS (
+    SELECT a.id,r.created_at AS createdAt,c.id AS creatorId,c.name AS creator,r.reference,r.title
     FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
-    JOIN users c ON c.id=r.created_by
+    JOIN ${filters.grouped ? 'creatorOptions' : 'users'} c ON c.id=r.created_by
     WHERE a.currency='IDR' AND ${roomFilters.join(' AND ')}
   ), ${needsRanking ? rankedAuctionBids + ',' : ''} submissions AS (
     SELECT a.id AS auctionId,b.vendor_id AS vendorId,a.createdAt,a.creatorId,a.creator,a.reference,a.title,v.name AS vendor,
@@ -111,12 +121,8 @@ export async function readAuctionSaving(db, filters, limit, offset) {
     GROUP BY a.auctionId,a.vendorId
   ), creatorSummary AS (
     SELECT creatorId,creator,count(*) AS totalRfq,
-      CASE WHEN count(winnerTotal)=count(*) THEN total(winnerTotal) END AS totalSaving
+      count(*)-count(winnerTotal) AS missingRfq,sum(winnerTotal) AS totalSaving
     FROM summaries GROUP BY creatorId,creator
-  ), creatorOptions AS (
-    SELECT DISTINCT c.id,c.name FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
-    JOIN users c ON c.id=r.created_by
-    WHERE a.currency='IDR' AND EXISTS (SELECT 1 FROM auction_bids b WHERE b.auction_id=a.id)
   ), pageRows AS (
     SELECT ${rowFields},m.auctionId,s.winnerVendor,s.winnerTotal,
       100.0*s.winnerTotal/nullif(s.baseline,0) AS winnerPercent
@@ -124,7 +130,7 @@ export async function readAuctionSaving(db, filters, limit, offset) {
     JOIN matched m ON m.auctionId=page.auctionId ORDER BY ${order}
   )
   SELECT 'meta' AS kind,json_object('hasMore',(SELECT count(*) FROM candidates)>${limitParam},
-    'summary',json((SELECT json_group_array(json_object('creatorId',creatorId,'creator',creator,'totalRfq',totalRfq,'totalSaving',totalSaving)
+    'summary',json((SELECT json_group_array(json_object('creatorId',creatorId,'creator',creator,'totalRfq',totalRfq,'missingRfq',missingRfq,'totalSaving',totalSaving)
       ORDER BY totalSaving DESC,creator COLLATE NOCASE,creatorId) FROM creatorSummary)),
     'creatorOptions',json((SELECT json_group_array(json_object('id',id,'name',name) ORDER BY name COLLATE NOCASE,id) FROM creatorOptions))
   ) AS payload
