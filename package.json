@@ -10,8 +10,8 @@
     "build:ui": "npm --prefix ui run build",
     "sync:assets": "node scripts/sync-build.cjs",
     "release": "npm run build:ui && npm run sync:assets && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply vdp-livechat-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply vdp-livechat-db --remote"
+    "db:migrate:local": "wrangler d1 migrations apply vendor-livechat-gesit-staging-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply vendor-livechat-gesit-staging-db --remote"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
