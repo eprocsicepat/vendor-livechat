@@ -75,12 +75,31 @@ try:
             expect(hit).to_be_visible()
             expect(pet).to_have_count(1)
         print('PASS repeated mount and cleanup')
-        p.get_by_title('Profil & Pengaturan').click()
+        p.get_by_title('Buka pengaturan').click()
         expect(pet).to_be_hidden()
         p.get_by_text('Keluar',exact=True).click()
         expect(pet).to_have_count(0)
-        assert not ctx.request.get(base+'/api/session').json()['user']
+        assert ctx.request.get(base+'/api/session').json()['user'] is None
         print('PASS settings and logout')
+        p.goto(base+'/#/si-gesit')
+        show.click()
+        expect(hit).to_be_visible()
+        assert pet.evaluate('(e)=>e.info().context')=='guest'
+        hit.click(delay=730)
+        expect(button('Bantuan login')).to_be_visible()
+        button('Tutup menu Si Gesit').click()
+        pos=hit.bounding_box()
+        x=pos['x']+pos['width']/2
+        y=pos['y']+pos['height']/2
+        p.mouse.move(x,y)
+        p.mouse.down()
+        p.mouse.move(x-245,y-95,steps=10)
+        p.mouse.up()
+        assert hit.bounding_box()['x']<pos['x']-100
+        p.get_by_role('link',name='Buka dashboard →').click()
+        expect(pet).to_have_count(0)
+        expect(p.get_by_role('heading',name='Selamat datang!')).to_be_visible()
+        print('PASS guest role, deliberate hold, movement and navigation cleanup')
         assert not errors,errors
         b.close()
 finally:
