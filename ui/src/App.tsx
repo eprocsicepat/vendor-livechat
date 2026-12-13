@@ -5,7 +5,7 @@ import FeatureView from './components/FeatureView';
 import ReverseAuctionReal from './components/ReverseAuctionReal';
 import SavingPage from './components/SavingPage';
 import TopikReal from './components/TopikReal';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import DashboardPage from './components/DashboardPage';
 import PortalPet from './components/DashboardPet';
 import LiveChatReal from './components/LiveChatReal';
@@ -122,7 +122,48 @@ export default function App() {
       document.removeEventListener('visibilitychange', report);
     };
   }, [nativePage, person?.id, person?.role, restricted]);
-  useAuctionBadge(restricted ? undefined : person?.id, page);
+  // Reuse verified viewer data from the portal's existing badge/list requests.
+  // No pet-specific network request, even on tab changes. Expire locally if polling stalls.
+  const [petSession,setPetSession]=useState<'verified'|'pending'|'guest'>('verified');
+  const verification=useRef(0);
+  const expiry=useRef(0);
+  const watchSession=useCallback(()=>{
+    window.clearTimeout(expiry.current);
+    expiry.current=window.setTimeout(()=>{
+      verification.current++;
+      setPetSession('guest');
+    },120_000);
+  },[]);
+  const petActive=import.meta.env.VITE_SI_GESIT==='1'&&!!person&&!restricted;
+  useEffect(()=>{
+    if(!petActive)return;
+    const suspend=()=>{
+      verification.current++;
+      setPetSession(state=>state==='guest'?'guest':'pending');
+      watchSession();
+    };
+    const visibility=()=>{if(document.hidden)suspend()};
+    if(document.hidden)suspend();else watchSession();
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('pagehide',suspend);
+    return ()=>{
+      verification.current++;
+      window.clearTimeout(expiry.current);
+      document.removeEventListener('visibilitychange',visibility);
+      window.removeEventListener('pagehide',suspend);
+    };
+  },[petActive,person,watchSession]);
+  const beginViewerCheck=useCallback(()=>{
+    const ticket=++verification.current;
+    return (id?:string,role?:string)=>{
+      if(ticket!==verification.current||document.hidden)return;
+      const matches=!!person&&!!id&&id===person.id&&role===person.role;
+      setPetSession(matches?'verified':'guest');
+      if(matches)watchSession();
+    };
+  },[person,watchSession]);
+  const observeViewer=petActive?beginViewerCheck:undefined;
+  useAuctionBadge(restricted ? undefined : person?.id, page, observeViewer);
   // Badge unread (chat & topik) harus tetap hidup di SEMUA halaman portal yang sudah login —
   // termasuk halaman iframe legacy (Update/Project/dll) — kecuali tampilan percakapan legacy.
   const badgeScope=!location.search.includes('view=conversation') && !/^#\/(?:livechat|live-chat)\//.test(location.hash);
@@ -158,28 +199,6 @@ export default function App() {
     location.hash='/'+next;
     setPage(next);
   }
-  // Revalidate the companion's host identity after returning from another tab or an expired session.
-  // Never give the animation a credential, username, account ID or raw API response.
-  const [stalePetSession,setStalePetSession]=useState(false);
-  const [checkingPet,setCheckingPet]=useState(false);
-  useEffect(()=>{
-    if(import.meta.env.VITE_SI_GESIT!=='1'||!person||restricted)return;
-    let disposed=false, pending=false;
-    const check=async()=>{
-      if(disposed||pending||document.hidden)return;
-      pending=true;
-      try {
-        const session=await api('session');
-        if(!disposed)setStalePetSession(Boolean(session.passwordChangeRequired)||session.user?.id!==person.id||session.user?.role!==person.role);
-      } catch { if(!disposed)setStalePetSession(true); }
-      finally {pending=false;if(!disposed&&!document.hidden)setCheckingPet(false);}
-    };
-    const visibility=()=>{if(document.hidden)setCheckingPet(true);else void check()};
-    const timer=window.setInterval(check,120000);
-    window.addEventListener('pageshow',check);
-    document.addEventListener('visibilitychange',visibility);
-    return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('pageshow',check);document.removeEventListener('visibilitychange',visibility)};
-  },[person,restricted]);
   const renderRoute=()=>{
   const notice=error && <p role="alert" className="p-3 text-red-800">{error}</p>;
   if(!ready)return sessionFailed ? <main className="p-4">
@@ -202,7 +221,7 @@ export default function App() {
   if((page==='vendor'||page==='barang'||page==='alamat')&&person.role!=='vendor')return <Catalog key={page+person.id} kind={page} common={common}/>;
   if(isDashboardRoute(page))return <>{notice}<DashboardPage key={person.id} {...common} poScope={person.id}/></>;
   if(page==='live-chat')return <>{notice}<LiveChatReal key={person.id} person={person} vendorPresence={agentPresence?.accountId===person.id?agentPresence.vendors:undefined} directoryVendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
-  if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
+  if(page==='reverse-auction')return <>{notice}<ReverseAuctionReal key={person.id} beginViewerCheck={observeViewer} person={person} vendors={vendors} procurementMembers={procurementMembers} onNavigate={navigate} onSignOut={logout}/></>;
   if(page==='saving')return <div className="flex h-dvh overflow-hidden flex-col min-[993px]:flex-row bg-[#f8f9fa]">
     <AppSidebar {...common} activePage="saving"/>
     <main className="flex-1 min-w-0 min-h-0 overflow-auto">{notice}<SavingPage key={person.id}/></main>
@@ -219,10 +238,10 @@ export default function App() {
   };
   return content();
   };
-  const verified=ready&&!restricted&&!stalePetSession?person:null;
+  const verified=ready&&!restricted&&petSession!=='guest'?person:null;
   return <>{renderRoute()}
     {ready&&import.meta.env.VITE_SI_GESIT==='1'&&
       <PortalPet page={restricted?'login':page} accountId={verified?.id} role={verified?.role}
-        pending={Boolean(person&&!restricted&&checkingPet)}/>}
+        pending={Boolean(person&&!restricted&&petSession==='pending')}/>}
   </>;
 }

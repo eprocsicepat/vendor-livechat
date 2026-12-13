@@ -22,6 +22,7 @@ import type {
 type Person = { id: string; name: string; role: 'vendor' | 'procurement' | 'admin' };
 
 interface ReverseAuctionRealProps {
+  beginViewerCheck?: import('../auctionBadge').BeginViewerCheck;
   person: Person;
   vendors: VendorContact[];
   procurementMembers: ProcurementMember[];
@@ -241,6 +242,7 @@ export default function ReverseAuctionReal({
   procurementMembers,
   onNavigate,
   onSignOut,
+  beginViewerCheck,
 }: ReverseAuctionRealProps) {
   const isVendor = person.role === 'vendor';
   const simulationRole: SimulationRole = isVendor ? 'vendor' : 'procurement';
@@ -296,6 +298,7 @@ export default function ReverseAuctionReal({
     activeRequest.current = request;
     const uuid = selectedUuidRef.current;
     const current = () => !request.signal.aborted && selectedUuidRef.current === uuid;
+    const confirmViewer = beginViewerCheck?.();
     try {
       const params = new URLSearchParams({badge:'1'});
       if (listRevisionRef.current) params.set('listRevision', listRevisionRef.current);
@@ -304,10 +307,11 @@ export default function ReverseAuctionReal({
         if (revisionRef.current) params.set('revision', revisionRef.current);
       }
       const query = params.toString();
-      const data = await apiJson<{ auctions: AuctionRow[] | null; listRevision?: string; badge?: {cursor:number;unread:number}; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
+      const data = await apiJson<{ user?: {id:string;role:string}; auctions: AuctionRow[] | null; listRevision?: string; badge?: {cursor:number;unread:number}; serverTime: number; selectedDetail: (RoomDetail & { unchanged?: boolean }) | null }>(
         '/api/auctions' + (query ? '?' + query : ''), undefined, request.signal
       );
       if (!current()) return;
+      confirmViewer?.(data.user?.id, data.user?.role);
       if (data.auctions) setRows(data.auctions);
       listRevisionRef.current = data.listRevision ?? null;
       if (!document.hidden && data.badge) window.dispatchEvent(new CustomEvent('auction-list-visible', { detail: data.badge }));
@@ -341,11 +345,14 @@ export default function ReverseAuctionReal({
         }
       }
     } catch (e) {
-      if (current()) showError((e as Error).message);
+      if (current()) {
+        confirmViewer?.();
+        showError((e as Error).message);
+      }
     } finally {
       if (activeRequest.current === request) activeRequest.current = null;
     }
-  }, [showError]);
+  }, [showError, beginViewerCheck]);
 
   refreshRef.current = refresh;
 

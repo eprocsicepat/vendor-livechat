@@ -764,7 +764,14 @@ async function auctionApi(request, env, user, ctx) {
     FROM auction_badge_events WHERE audience=?1 AND NOT EXISTS (SELECT 1 FROM auction_deletions d WHERE d.auction_id=auction_badge_events.auction_id) AND seq>COALESCE(
       (SELECT seen FROM auction_badge_reads WHERE user_id=?2 AND audience=?1),0)`).bind(audience,user.id).first();
   if (id === "badge" && !action) {
-    if (method === "GET") return reply(await badge());
+    if (method === "GET") {
+      const state = await badge();
+      // Reuse the authenticated viewer. Older clients still get the original badge response.
+      if (request.headers.get("X-Portal-Viewer") === "1") {
+        return reply({ ...state, viewer: { id: user.id, role: user.role } });
+      }
+      return reply(state);
+    }
     if (method !== "POST") return invalid("Metode tidak tersedia.",405);
     const cursor = (await request.json().catch(() => null))?.cursor;
     if (!Number.isSafeInteger(cursor) || cursor <= 0) return invalid("Penanda tidak valid.");
