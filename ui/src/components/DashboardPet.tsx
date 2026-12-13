@@ -99,9 +99,24 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const r=el.getBoundingClientRect();
       if(!r.width||!r.height)return;
       const boxes:{left:number;right:number;top:number;bottom:number}[]=[];
+      const labels:typeof boxes=[];
       for(const doc of docs){
         const rect=doc===document?null:doc.defaultView?.frameElement?.getBoundingClientRect();
         const dx=rect?.left??0,dy=rect?.top??0;
+        // Prefer open space over instructions and numeric labels. Measure layout only.
+        const range=doc.createRange();
+        for(const item of doc.querySelectorAll('h1,h2,h3,h4,p,label,small,span,strong,time,td,th')){
+          if(labels.length>260)break;
+          const b=item.getBoundingClientRect();
+          if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
+          for(const n of item.childNodes){
+            if(n.nodeType!==Node.TEXT_NODE)continue;
+            range.selectNodeContents(n);
+            for(const line of range.getClientRects()){
+              if(line.width>0)labels.push({left:line.left+dx,right:line.right+dx,top:line.top+dy,bottom:line.bottom+dy});
+            }
+          }
+        }
         for(const item of doc.querySelectorAll('input:not([type=hidden]),textarea,select,button,a[href],[role=button],[contenteditable=true]')){
           const b=item.getBoundingClientRect();
           if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
@@ -115,16 +130,21 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const maxX=Math.max(0,w-r.width-16),maxY=Math.max(0,h-topInset-r.height-16);
       const chat=context(role,current.current.page)==='chat';
       const bottom=chat?Math.max(0,1-80/Math.max(1,maxY)):1;
-      const candidates=[1,0,.68,.32,.5];
-      for(const py of [bottom,.77,.55,.3,0])for(const px of candidates){
+      let best=Infinity,anchor:[number,number]=[1,bottom];
+      search:for(const py of [bottom,.88,.77,.65,.55,.42,.3,.15,0])for(const px of [1,0,.72,.28,.5]){
         const left=x+8+px*maxX,top=y+8+topInset+py*maxY;
-        if(!overlaps(left,top)){
-          if(Math.abs(r.left-left)>1||Math.abs(r.top-top)>1)el.setPosition([px,py]);
-          return;
+        if(overlaps(left,top))continue;
+        const l=left+(mini?0:r.width*.20),right=left+r.width*(mini?1:.8);
+        let score=0;
+        for(const b of labels){
+          if(b.left<right&&b.right>l&&b.top<top+r.height&&b.bottom>top)
+            score+=(Math.min(right,b.right)-Math.max(l,b.left))*(Math.min(top+r.height,b.bottom)-Math.max(top,b.top));
+          if(score>=best)break;
         }
+        if(score<best){best=score;anchor=[px,py];}
+        if(!score)break search;
       }
-      // Dense forms: keep the launcher draggable instead of using a viewport cutoff.
-      if(!dragged)el.setPosition([1,bottom]);
+      if(Math.abs(r.left-x-8-anchor[0]*maxX)>1||Math.abs(r.top-y-8-topInset-anchor[1]*maxY)>1)el.setPosition(anchor);
     }
     function sync(){
       const el=pet;if(!el||signal.aborted)return;
@@ -140,7 +160,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const loading=current.current.pending||shown('[aria-busy=true],.login-form button[type=submit]:disabled');
       if(loading!==busy){busy=loading;el.setBusy(busy,epoch);}
       pause('modal',shown('dialog[open],[role=dialog]:not([aria-hidden=true]),[aria-modal=true]'));
-      pause('drawer',shown('aside[data-settings-open=true],aside button[aria-label="Tutup menu"]'));
+      pause('drawer',shown('aside[data-settings-open=true],aside[data-settings-open]:not(.pointer-events-none) button[aria-label="Tutup menu"]'));
       pause('user',document.hidden||privacy||editing||busy);
       const hidden=pauses.size>0;
       const resumed=el.hidden&&!hidden;
@@ -150,7 +170,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         activePage=next;dragged=false;
         const key=context(role,next);
         el.setPage(key,{epoch,announce:key!=='dashboard'&&key!=='login'});
-        el.setStoryEnabled(!['login','register','live-chat','live-chat-full','reverse-auction'].includes(next));
+        // Public forms and listings stay clear of automatic dialogue. Manual gestures still work.
+        el.setStoryEnabled(!['home','projects','project','login','register','live-chat','live-chat-full','reverse-auction'].includes(next));
       }
       if(hidden)return;
       const h=window.visualViewport?.height??innerHeight;
