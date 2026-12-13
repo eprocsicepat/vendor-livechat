@@ -13,6 +13,7 @@ type Pet=HTMLElement & {
   react(event:string,epoch:number):void;
   closeCompanion(options:{quiet:boolean}):void;
   minimize():void;
+  restore():void;
   destroy():void;
 };
 
@@ -63,13 +64,16 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     // A newly navigated iframe can already have a Document but no documentElement.
     // Observe the Document so insertion/replacement of its root is also covered.
     const observe=(d:Document)=>observer.observe(d,{childList:true,subtree:true,attributes:true,
-      attributeFilter:['hidden','aria-busy','aria-modal','open','role','data-settings-open','type','disabled']});
+      attributeFilter:['hidden','aria-busy','aria-modal','aria-hidden','open','role','data-settings-open','type','disabled']});
     function listen(d:Document,s:AbortSignal){
       for(const evt of ['focusin','focusout','load','visibilitychange'])d.addEventListener(evt,queue,{capture:true,signal:s});
       d.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=window.setTimeout(queue,140)},{capture:true,passive:true,signal:s});
     }
     function bindFrame(){
-      const next=document.querySelector<HTMLIFrameElement>('iframe[title="Fitur portal"]')?.contentDocument??null;
+      // Only the active portal view is mounted. Keep third-party frames out of scope.
+      const next=document.querySelector<HTMLIFrameElement>(
+        'iframe[title="Fitur portal"],iframe[title="Update Pengadaan"]'
+      )?.contentDocument??null;
       if(child===next)return;
       childEvents?.abort();observer.disconnect();observe(document);
       child=next;
@@ -92,6 +96,19 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       if(!pet)return;
       save(pet.dataset.mode==='minimized');dragged=false;queue();
     });
+    let modeDirty=true;
+    function invalidateMode(){modeDirty=true;queue()}
+    function applyStoredMode(el:Pet){
+      if(!modeDirty||!storageKey)return;
+      modeDirty=false;
+      let mini:boolean;
+      try{mini=localStorage.getItem(storageKey)==='0'}catch{return}
+      if(mini===(el.dataset.mode==='minimized'))return;
+      if(mini)el.minimize();else el.restore();
+      // Do not write a change from another tab back over a newer preference.
+      modeObserver.takeRecords();
+      dragged=false;
+    }
     // Try the lower right first. Move away from inputs, links and action buttons.
     // Keep the user's drag position unless it would cover a critical control.
     function position(el:Pet,docs:Document[]){
@@ -176,6 +193,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         el.setStoryEnabled(!['home','projects','project','login','register','live-chat','live-chat-full','reverse-auction'].includes(next));
       }
       if(hidden)return;
+      // restore() unhides the pet, so defer mode changes until all pauses end.
+      applyStoredMode(el);
       const h=window.visualViewport?.height??innerHeight;
       const inset=Math.min(68,h*.12)+'px';
       const resized=el.style.getPropertyValue('--pet-top-inset')!==inset;
@@ -202,7 +221,13 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       reduce.addEventListener('click',()=>{el.minimize();root.querySelector<HTMLElement>('.launcher')?.focus({preventScroll:true})},{signal});
       root.querySelector('.panel')?.append(reduce);
       root.querySelector('.launcher')?.setAttribute('aria-label','Tampilkan Si Gesit');
-      if(storageKey)try{if(localStorage.getItem(storageKey)==='0')el.minimize()}catch{/* Temporary preference only. */}
+      if(storageKey){
+        window.addEventListener('storage',event=>{
+          if(event.key===storageKey||event.key===null)invalidateMode();
+        },{signal});
+        document.addEventListener('visibilitychange',invalidateMode,{signal});
+        window.addEventListener('pageshow',invalidateMode,{signal});
+      }
       modeObserver.observe(el,{attributes:true,attributeFilter:['data-mode']});
       el.addEventListener('pet-position-change',()=>{dragged=true;queue()},{signal});
       listen(document,signal);observe(document);
