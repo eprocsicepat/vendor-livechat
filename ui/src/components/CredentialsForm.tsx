@@ -85,7 +85,7 @@ function RecoveryDialog({onClose, onRecovered}: {onClose: () => void; onRecovere
       <label className="login-field"><span>Email</span><input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
       <label className="login-field"><span>Nomor WhatsApp</span><input name="phone" type="tel" autoComplete="tel" maxLength={22} required/></label>
       <label className="login-field"><span>PIN pemulihan</span><input name="pin" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} required/></label>
-      <Captcha key={attempt}><Verification purpose="recover"/></Captcha>
+      <Captcha action="recover" key={attempt}><Verification purpose="recover"/></Captcha>
       {error && <p className="login-error" role="alert">{error}</p>}
       <div className="login-dialog-actions">
         <button className="login-secondary" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Batal</button>
@@ -132,7 +132,7 @@ export default function CredentialsForm({onAuthenticated, passwordChangeRequired
       </> : <>
         <label className="login-field"><span>Username</span><input type="text" name="username" value={username} onChange={e=>setUsername(e.target.value)} placeholder="Masukkan username" autoComplete="username" autoCapitalize="none" spellCheck={false} required/></label>
         <label className="login-field"><span>Password</span><input type="password" name="password" placeholder="Masukkan password" autoComplete="current-password" required/></label>
-        <Captcha key={attempt}><Verification purpose="login"/></Captcha>
+        <Captcha action="login" key={attempt}><Verification purpose="login"/></Captcha>
       </>}
       {error && <p className="login-error" role="alert">{error}</p>}
       <button type="submit" className="login-primary" disabled={busy}>{busy ? 'Memproses…' : restricted ? 'Simpan password baru' : 'Masuk'}</button>

@@ -826,12 +826,13 @@ function mountCaptcha(){
   if(!boxes.length || !state.captchaSiteKey)return;
   captchaLoader ||= new Promise((resolve,reject)=>{
     window.portalCaptchaReady=resolve;
-    const script=document.createElement("script");script.async=true;script.src="https://www.google.com/recaptcha/api.js?onload=portalCaptchaReady&render=explicit&hl=id";
-    script.onerror=()=>{script.remove();captchaLoader=null;reject(Error("Gagal memuat reCAPTCHA."))};
+    const script=document.createElement("script");script.async=true;script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=portalCaptchaReady&render=explicit";
+    script.onerror=()=>{script.remove();captchaLoader=null;reject(Error("Gagal memuat Turnstile."))};
     document.head.append(script);
   });
   captchaLoader.then(()=>boxes.forEach(box=>{
-    if(box.isConnected && !box.hasAttribute("data-widget"))box.dataset.widget=window.grecaptcha.render(box,{
+    if(box.isConnected && !box.hasAttribute("data-widget"))box.dataset.widget=window.turnstile.render(box,{
+      action:box.closest("form")?.dataset.form,language:"id",
       sitekey:state.captchaSiteKey,size:"compact",
       callback:token=>registrationCaptchaReady(box,Boolean(token)),
       "expired-callback":()=>registrationCaptchaReady(box,false),
@@ -843,7 +844,7 @@ function resetCaptcha(form){
   const box=form.querySelector(".portal-captcha[data-widget]");
   if(box)registrationCaptchaReady(box,false);
   if(box?.dataset.widget==="local")void loadLocalChallenge(box);
-  else if(box)window.grecaptcha?.reset(Number(box.dataset.widget));
+  else if(box)window.turnstile?.reset(box.dataset.widget);
 }
 function credentialLine(label,value){
   return '<p><strong>'+esc(label)+'</strong></p><div class="row wrap"><code>'+esc(value)+'</code><button type="button" class="btn btn-ghost btn-small" data-action="copy-credential">Salin '+esc(label)+'</button></div>';
@@ -3101,16 +3102,16 @@ async function handleForm(form){
     }
     if(kind==="register"){
       const button=form.querySelector("[data-register-submit]");
-      if(button.disabled)throw new Error("Selesaikan reCAPTCHA sebelum mendaftar.");
+      if(button.disabled)throw new Error("Selesaikan Turnstile sebelum mendaftar.");
       const consent=Object.fromEntries(registrationTerms.map(({key})=>[key,values[key]==="on"]));
       if(registrationTerms.some(({key})=>!consent[key]))throw new Error("Centang ketiga persetujuan sebelum mendaftar.");
       if(!(await showRegistrationTerms(true))||!form.isConnected)return;
-      if(button.disabled)throw new Error("Verifikasi kedaluwarsa. Selesaikan reCAPTCHA kembali.");
+      if(button.disabled)throw new Error("Verifikasi kedaluwarsa. Selesaikan Turnstile kembali.");
       button.disabled=true;
       try{
         const {username,company,password}=values;
         const data=await api("/api/register",{method:"POST",body:{
-          username,company,password,email:values.email,phone:values.phone,pin:values.pin,"g-recaptcha-response":values["g-recaptcha-response"],consent:{...consent,version:REGISTRATION_CONSENT_VERSION},
+          username,company,password,email:values.email,phone:values.phone,pin:values.pin,"cf-turnstile-response":values["cf-turnstile-response"],consent:{...consent,version:REGISTRATION_CONSENT_VERSION},
           localChallengeId:values.localChallengeId,localAnswer:values.localAnswer,
         }});
         resetSessionRequestPool();state.user=data.user;

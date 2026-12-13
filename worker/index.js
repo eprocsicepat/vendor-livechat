@@ -920,7 +920,7 @@ __name(auctionApi, "auctionApi");
 var purposes = /* @__PURE__ */ new Set(["login", "register", "recover"]);
 var loopback = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 function localChallengeEnabled(request, env) {
-  return env.LOCAL_AUTH_CHALLENGE === "true" && !env.RECAPTCHA_SITE_KEY && !env.RECAPTCHA_SECRET_KEY && loopback.has(new URL(request.url).hostname);
+  return env.LOCAL_AUTH_CHALLENGE === "true" && !env.TURNSTILE_SITE_KEY && !env.TURNSTILE_SECRET_KEY && loopback.has(new URL(request.url).hostname);
 }
 __name(localChallengeEnabled, "localChallengeEnabled");
 function validChallengePurpose(purpose) {
@@ -2843,15 +2843,15 @@ async function captchaError(request, env, body, purpose) {
   if (localChallengeEnabled(request, env)) {
     return await verifyLocalChallenge(env.DB, purpose, body) ? null : error("Jawaban salah atau verifikasi lokal kedaluwarsa. Jawab pertanyaan baru.");
   }
-  if (!env.RECAPTCHA_SITE_KEY || !env.RECAPTCHA_SECRET_KEY) return error("Verifikasi keamanan belum tersedia.", 503);
-  const token = body?.["g-recaptcha-response"];
-  if (typeof token !== "string" || !token || token.length > 8192) return error("Selesaikan reCAPTCHA.");
+  if (!env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY) return error("Verifikasi keamanan belum tersedia.", 503);
+  const token = body?.["cf-turnstile-response"];
+  if (typeof token !== "string" || !token || token.length > 2048) return error("Selesaikan verifikasi Turnstile.");
   try {
-    const response = await fetch("https://www.google.com/recaptcha/api/siteverify", { method: "POST", body: new URLSearchParams({ secret: env.RECAPTCHA_SECRET_KEY, response: token }), signal: AbortSignal.timeout(8e3) });
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token }), signal: AbortSignal.timeout(8e3) });
     const result = await response.json();
     const age = Date.now() - Date.parse(result.challenge_ts);
-    if (response.ok && result.success === true && age >= -5e3 && age <= 12e4 && result.hostname === new URL(request.url).hostname) return null;
-    return error("Verifikasi reCAPTCHA gagal. Coba kembali.");
+    if (response.ok && result.success === true && age >= -5e3 && age <= 300000 && result.action === purpose && result.hostname === "vendor-livechat-gesit-staging.eprocsicepat.workers.dev" && result.hostname === new URL(request.url).hostname) return null;
+    return error("Verifikasi Turnstile gagal. Coba kembali.");
   } catch {
     return error("Verifikasi keamanan sementara tidak tersedia.", 503);
   }
@@ -4360,7 +4360,7 @@ async function routeApi(request, env, executionContext) {
       sessionExpiresAt: session?.sessionExpiresAt || null,
       needsSetup: await needsSetup(env),
       passwordChangeRequired: session?.passwordChangeRequired ?? false,
-      captchaSiteKey: env.RECAPTCHA_SITE_KEY || null,
+      captchaSiteKey: env.TURNSTILE_SITE_KEY || null,
       localChallenge: localChallengeEnabled(request, env),
       registrationConsentVersion: REGISTRATION_CONSENT_VERSION
     }, 200, headers);
@@ -6128,7 +6128,7 @@ var index_default = {
       const asset = await env.ASSETS.fetch(request);
       const headers = new Headers(asset.headers);
       headers.set("X-Frame-Options", "SAMEORIGIN");
-      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://www.google.com/recaptcha/ ws: wss:; font-src 'self'");
+      headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com ws: wss:; font-src 'self'");
       return new Response(asset.body, { status: asset.status, headers });
     }
     if (url.pathname.startsWith("/api/")) {
