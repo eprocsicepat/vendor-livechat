@@ -60,7 +60,9 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       // Ignore clocks and text-only updates. The animation is isolated in its shadow root.
       if(changes.some(m=>m.type==='attributes'||Array.from(m.addedNodes).some(n=>n.nodeType===1)||Array.from(m.removedNodes).some(n=>n.nodeType===1)))queue();
     });
-    const observe=(d:Document)=>observer.observe(d.documentElement,{childList:true,subtree:true,attributes:true,
+    // A newly navigated iframe can already have a Document but no documentElement.
+    // Observe the Document so insertion/replacement of its root is also covered.
+    const observe=(d:Document)=>observer.observe(d,{childList:true,subtree:true,attributes:true,
       attributeFilter:['hidden','aria-busy','aria-modal','open','role','data-settings-open','type','disabled']});
     function listen(d:Document,s:AbortSignal){
       for(const evt of ['focusin','focusout','load','visibilitychange'])d.addEventListener(evt,queue,{capture:true,signal:s});
