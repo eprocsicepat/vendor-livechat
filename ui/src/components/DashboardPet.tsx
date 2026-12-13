@@ -1,90 +1,194 @@
-import {useLayoutEffect, useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 
-type Pet = HTMLElement & {
-  setSession(session:{status:'authenticated',role:string}|{status:'guest'}):boolean;
+type Props={page:string;role?:string;accountId?:string;pending:boolean};
+type Role='guest'|'procurement'|'vendor';
+type Pet=HTMLElement & {
+  setSession(s:{status:'guest'}|{status:'authenticated';role:'vendor'|'procurement'}):boolean;
   info():{sessionEpoch:number};
-  setPage(page:string, options:{epoch:number}):void;
-  setSuspended(reason:string, value:boolean):void;
-  setPosition(anchor:[number,number]):void;
+  setPage(page:string,options:{epoch:number;announce:boolean}):boolean;
+  setPosition(p:[number,number]):void;
+  setSuspended(reason:string,value:boolean):void;
+  setBusy(value:boolean,epoch:number):void;
+  setStoryEnabled(value:boolean):void;
+  react(event:string,epoch:number):void;
+  closeCompanion(options:{quiet:boolean}):void;
+  minimize():void;
   destroy():void;
 };
 
-type Props = {role?:string; busy:boolean; guest?:boolean; accountId?:string};
-
-// Keep the account identifier in the host. The mascot receives only its role.
-export default function DashboardPet({accountId, ...props}:Props) {
-  const preferenceKey = !props.guest && accountId ? 'portal:si-gesit:enabled:v1:' + accountId : null;
-  return <PetToggle key={preferenceKey ?? 'temporary'} {...props} preferenceKey={preferenceKey}/>;
+// Only semantic keys allowed by the V13.1.9 dialogue catalog. Unmapped pages
+// use the neutral dashboard context without announcing a business outcome.
+function context(role:Role,page:string) {
+  if(role==='guest')return 'login';
+  switch(page){
+    case 'reverse-auction':return 'bids';
+    case 'timeline':case 'notifications':case 'announcement':return 'updates';
+    case 'workspace':case 'workspace-full':return 'topics';
+    case 'live-chat':case 'live-chat-full':return 'chat';
+    case 'barang':return 'items';
+    case 'alamat':return 'address';
+    case 'saving':case 'users':return role==='procurement'?page:'dashboard';
+    case 'profile':return role==='vendor'?'profile':'dashboard';
+    default:return 'dashboard';
+  }
 }
 
-function PetToggle({role,busy,guest=false,preferenceKey}:Omit<Props,'accountId'> & {preferenceKey:string|null}) {
-  const [enabled,setEnabled]=useState(()=>{
-    if(!preferenceKey) return false;
-    try { return localStorage.getItem(preferenceKey)==='1'; }
-    catch { return false; }
-  });
-  function toggle(){
-    const next=!enabled;
-    setFailed(false);
-    setEnabled(next);
-    if(!preferenceKey) return;
-    try {
-      if(next) localStorage.setItem(preferenceKey,'1');
-      else localStorage.removeItem(preferenceKey);
-    } catch { /* Storage may be blocked. Keep the toggle usable until unmount. */ }
-  }
+export default function PortalPet({role,accountId,page,pending}:Props){
+  const verified:Role=!accountId?'guest':role==='vendor'?'vendor':
+    role==='procurement'||role==='admin'?'procurement':'guest';
+  const storageKey=verified==='guest'?null:'portal:si-gesit:enabled:v1:'+accountId;
+  return <Companion key={JSON.stringify([storageKey,role])} role={verified} page={page} pending={pending} storageKey={storageKey}/>;
+}
+
+function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending:boolean;storageKey:string|null}){
   const [failed,setFailed]=useState(false);
-  const allowed=guest||role==='vendor'||role==='procurement'||role==='admin';
+  const [attempt,setAttempt]=useState(0);
+  const current=useRef({page,pending});
+  const update=useRef<null|(()=>void)>(null);
+  useLayoutEffect(()=>{current.current={page,pending};update.current?.()},[page,pending]);
   useLayoutEffect(()=>{
-    if(!enabled || !allowed || busy) return;
-    let cancelled=false;
+    const abort=new AbortController();
+    const signal=abort.signal;
     let pet:Pet|undefined;
-    const guard=()=>{
-      if(!pet) return;
-      const blocked=document.hidden || (!guest && (innerWidth<993 || innerHeight<540)) ||
-        !!document.activeElement?.matches('input,textarea,select,[contenteditable=true]') ||
-        !!document.querySelector('dialog[open],[role=dialog]:not([hidden]),[aria-modal=true],[aria-busy=true],aside[data-settings-open=true]');
-      if(pet.hidden!==blocked){
-        pet.hidden=blocked;
-        pet.setSuspended('modal',blocked);
-      }
-    };
-    const observer=new MutationObserver(guard);
-    const events=['focusin','focusout','visibilitychange','resize','pageshow'];
+    let frame=0,scrollTimer=0,epoch=0;
+    let activePage='',privacy=false,busy=false,dragged=false;
+    let child:Document|null=null;
+    let childEvents:AbortController|undefined;
+    const pauses=new Set<string>();
+    const queue=()=>{if(!frame&&!signal.aborted)frame=requestAnimationFrame(()=>{frame=0;sync()})};
+    const observer=new MutationObserver(changes=>{
+      // Ignore clocks and text-only updates. The animation is isolated in its shadow root.
+      if(changes.some(m=>m.type==='attributes'||Array.from(m.addedNodes).some(n=>n.nodeType===1)||Array.from(m.removedNodes).some(n=>n.nodeType===1)))queue();
+    });
+    const observe=(d:Document)=>observer.observe(d.documentElement,{childList:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','aria-busy','aria-modal','open','role','data-settings-open','type','disabled']});
+    function listen(d:Document,s:AbortSignal){
+      for(const evt of ['focusin','focusout','load','visibilitychange'])d.addEventListener(evt,queue,{capture:true,signal:s});
+      d.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=window.setTimeout(queue,140)},{capture:true,passive:true,signal:s});
+    }
+    function bindFrame(){
+      const next=document.querySelector<HTMLIFrameElement>('iframe[title="Fitur portal"]')?.contentDocument??null;
+      if(child===next)return;
+      childEvents?.abort();observer.disconnect();observe(document);
+      child=next;
+      if(child){childEvents=new AbortController();listen(child,childEvents.signal);observe(child);}
+    }
+    function pause(reason:string,on:boolean){
+      if(pauses.has(reason)===on)return;
+      if(on)pauses.add(reason);else pauses.delete(reason);
+      pet?.setSuspended(reason,on);
+    }
+    function save(mini:boolean){
+      if(storageKey)try{localStorage.setItem(storageKey,mini?'0':'1')}catch{/* Optional on shared devices. */}
+    }
     function stop(){
-      observer.disconnect();
-      events.forEach(event=>window.removeEventListener(event,guard,true));
-      pet?.destroy?.();
-      pet?.remove();
-      pet=undefined;
+      abort.abort();childEvents?.abort();observer.disconnect();modeObserver.disconnect();
+      clearTimeout(scrollTimer);cancelAnimationFrame(frame);update.current=null;
+      pet?.destroy();pet=undefined;
+    }
+    const modeObserver=new MutationObserver(()=>{
+      if(!pet)return;
+      save(pet.dataset.mode==='minimized');dragged=false;queue();
+    });
+    // Try the lower right first. Move away from inputs, links and action buttons.
+    // Keep the user's drag position unless it would cover a critical control.
+    function position(el:Pet,docs:Document[]){
+      const view=window.visualViewport;
+      const w=view?.width??innerWidth,h=view?.height??innerHeight;
+      const x=view?.offsetLeft??0,y=view?.offsetTop??0;
+      const r=el.getBoundingClientRect();
+      if(!r.width||!r.height)return;
+      const boxes:{left:number;right:number;top:number;bottom:number}[]=[];
+      for(const doc of docs){
+        const rect=doc===document?null:doc.defaultView?.frameElement?.getBoundingClientRect();
+        const dx=rect?.left??0,dy=rect?.top??0;
+        for(const item of doc.querySelectorAll('input:not([type=hidden]),textarea,select,button,a[href],[role=button],[contenteditable=true]')){
+          const b=item.getBoundingClientRect();
+          if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
+          boxes.push({left:b.left+dx,right:b.right+dx,top:b.top+dy,bottom:b.bottom+dy});
+        }
+      }
+      const mini=el.dataset.mode==='minimized';
+      const overlaps=(left:number,top:number)=>boxes.some(b=>b.left<left+r.width-2&&b.right>left+(mini?0:r.width*.15)&&b.top<top+r.height&&b.bottom>top);
+      if(dragged&&!overlaps(r.left,r.top))return;
+      const topInset=Math.min(68,h*.12);
+      const maxX=Math.max(0,w-r.width-16),maxY=Math.max(0,h-topInset-r.height-16);
+      const chat=context(role,current.current.page)==='chat';
+      const bottom=chat?Math.max(0,1-80/Math.max(1,maxY)):1;
+      const candidates=[1,0,.68,.32,.5];
+      for(const py of [bottom,.77,.55,.3,0])for(const px of candidates){
+        const left=x+8+px*maxX,top=y+8+topInset+py*maxY;
+        if(!overlaps(left,top)){
+          if(Math.abs(r.left-left)>1||Math.abs(r.top-top)>1)el.setPosition([px,py]);
+          return;
+        }
+      }
+      // Dense forms: keep the launcher draggable instead of using a viewport cutoff.
+      if(!dragged)el.setPosition([1,bottom]);
+    }
+    function sync(){
+      const el=pet;if(!el||signal.aborted)return;
+      bindFrame();
+      const docs=child?[document,child]:[document];
+      const next=current.current.page;
+      const routeChanged=activePage!==next;
+      const shown=(selector:string)=>docs.some(d=>Array.from(d.querySelectorAll(selector)).some(n=>n.getClientRects().length>0));
+      const pwd=docs.some(d=>d.activeElement?.matches('input[type=password],input[autocomplete*=password],input[name=pin]'))||
+        shown('input[type=text][autocomplete*=password],input[type=text][name=password]');
+      if(privacy!==pwd){privacy=pwd;el.react(pwd?'password:focus':'password:blur',epoch);}
+      const editing=docs.some(d=>d.activeElement?.matches('input,textarea,select,[contenteditable=true],[role=textbox]'));
+      const loading=current.current.pending||shown('[aria-busy=true],.login-form button[type=submit]:disabled');
+      if(loading!==busy){busy=loading;el.setBusy(busy,epoch);}
+      pause('modal',shown('dialog[open],[role=dialog]:not([aria-hidden=true]),[aria-modal=true]'));
+      pause('drawer',shown('aside[data-settings-open=true],aside button[aria-label="Tutup menu"]'));
+      pause('user',document.hidden||privacy||editing||busy);
+      const hidden=pauses.size>0;
+      const resumed=el.hidden&&!hidden;
+      if(el.hidden!==hidden)el.hidden=hidden;
+      if(routeChanged){
+        if(activePage)el.closeCompanion({quiet:false});
+        activePage=next;dragged=false;
+        const key=context(role,next);
+        el.setPage(key,{epoch,announce:key!=='dashboard'&&key!=='login'});
+        el.setStoryEnabled(!['login','register','live-chat','live-chat-full','reverse-auction'].includes(next));
+      }
+      if(hidden)return;
+      const h=window.visualViewport?.height??innerHeight;
+      const inset=Math.min(68,h*.12)+'px';
+      const resized=el.style.getPropertyValue('--pet-top-inset')!==inset;
+      if(resized)el.style.setProperty('--pet-top-inset',inset);
+      if((resumed||resized)&&!dragged)el.setPosition([1,1]);
+      if(!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs);
     }
     import('./sicepat-pet.js').then(()=>{
-      if(cancelled) return;
-      pet=document.createElement('sicepat-pet') as Pet;
-      pet.setAttribute('size','small');
-      pet.style.setProperty('--pet-top-inset','96px');
-      // Keep chat and the sidebar accessible even after dragging.
-      pet.style.setProperty('--pet-z-index','20');
-      document.body.append(pet);
-      const session=guest?{status:'guest' as const}:{status:'authenticated' as const,role:role==='admin'?'procurement':role!};
-      if(!pet.setSession(session)) throw Error();
-      if(!guest) pet.setPage('dashboard',{epoch:pet.info().sessionEpoch});
-      if(role==='vendor') pet.setPosition([Math.max(0.6,1-138/Math.max(1,innerWidth-196)),1]);
-      events.forEach(event=>window.addEventListener(event,guard,true));
-      observer.observe(document.body,{childList:true,subtree:true,attributes:true,
-        attributeFilter:['open','aria-modal','aria-busy','role','hidden','data-settings-open']});
-      guard();
-    }).catch(()=>{
-      stop();
-      if(!cancelled){setEnabled(false);setFailed(true);}
-    });
-    return ()=>{cancelled=true;stop();};
-  },[enabled,role,allowed,busy,guest]);
-  if(!allowed) return null;
-  return <button type="button" aria-pressed={enabled} disabled={busy}
-    className={(guest?'inline-flex ':'hidden min-[993px]:inline-flex ')+
-      'items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 aria-pressed:bg-red-50 disabled:opacity-50'}
-    onClick={toggle}>
-    {failed?'Coba lagi Si Gesit':enabled?'Sembunyikan Si Gesit':'Tampilkan Si Gesit'}
-  </button>;
+      if(signal.aborted)return;
+      const el=pet=document.createElement('sicepat-pet') as Pet;
+      el.setAttribute('size','small');el.classList.add('no-print');
+      el.style.setProperty('--pet-z-index','25');
+      document.body.append(el);
+      if(!el.setSession(role==='guest'?{status:'guest'}:{status:'authenticated',role}))throw Error('Invalid companion context');
+      epoch=el.info().sessionEpoch;
+      const root=el.shadowRoot!;
+      root.querySelector('.panel')?.setAttribute('aria-label','Si Gesit');
+      const style=document.createElement('style');
+      style.textContent=':host([data-size=small][data-mode=expanded]){width:clamp(76px, min(24vw, 19dvh), 144px)} :host([data-size=small]) .stage{height:clamp(70px,min(28vw,21dvh),162px)!important} .reduce{position:absolute;right:0;top:0;width:26px;height:26px;z-index:1;background:#fff;color:#94152c;box-shadow:0 1px 5px #0002;border:1px solid #e3d6d9;border-radius:50%;font:600 17px/1 system-ui;pointer-events:auto;padding:0} @media print{:host{display:none!important}}';
+      root.append(style);
+      const reduce=document.createElement('button');
+      reduce.className='reduce';reduce.type='button';reduce.textContent='−';reduce.title='Kecilkan Si Gesit';
+      reduce.setAttribute('aria-label',reduce.title);
+      reduce.addEventListener('click',()=>{el.minimize();root.querySelector<HTMLElement>('.launcher')?.focus({preventScroll:true})},{signal});
+      root.querySelector('.panel')?.append(reduce);
+      root.querySelector('.launcher')?.setAttribute('aria-label','Tampilkan Si Gesit');
+      if(storageKey)try{if(localStorage.getItem(storageKey)==='0')el.minimize()}catch{/* Temporary preference only. */}
+      modeObserver.observe(el,{attributes:true,attributeFilter:['data-mode']});
+      el.addEventListener('pet-position-change',()=>{dragged=true;queue()},{signal});
+      listen(document,signal);observe(document);
+      window.addEventListener('resize',queue,{signal});window.addEventListener('pageshow',queue,{signal});
+      window.visualViewport?.addEventListener('resize',queue,{signal});
+      update.current=sync;sync();
+    }).catch(()=>{if(!signal.aborted){stop();setFailed(true)}});
+    return stop;
+  },[role,storageKey,attempt]);
+  if(!failed)return null;
+  return <button type="button" className="fixed bottom-3 right-3 z-20 rounded-full border bg-white p-2 text-sm text-red-800" onClick={()=>{setFailed(false);setAttempt(n=>n+1)}}>Muat ulang Si Gesit</button>;
 }
