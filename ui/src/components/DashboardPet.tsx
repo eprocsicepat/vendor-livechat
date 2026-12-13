@@ -17,6 +17,34 @@ type Pet=HTMLElement & {
   destroy():void;
 };
 
+type Anchor=[number,number];
+type Bounds={left:number;right:number;top:number;bottom:number};
+function validAnchor(a:unknown):a is Anchor{
+  return Array.isArray(a)&&a.length===2&&a.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1);
+}
+
+function nearestFree(x:number,y:number,limits:Bounds,blocked:Bounds[]):Anchor{
+  const free=(left:number,top:number)=>!blocked.some(b=>left>b.left&&left<b.right&&top>b.top&&top<b.bottom);
+  if(free(x,y))return [x,y];
+  // The closest free point lies on the requested axes or an obstacle edge.
+  const xs=new Set([x]),ys=new Set([y]);
+  for(const b of blocked){
+    for(const edge of [b.left,b.right])if(edge>=limits.left&&edge<=limits.right)xs.add(edge);
+    for(const edge of [b.top,b.bottom])if(edge>=limits.top&&edge<=limits.bottom)ys.add(edge);
+  }
+  const columns=[...xs].sort((a,b)=>Math.abs(a-x)-Math.abs(b-x));
+  let best=Infinity,px=x,py=y;
+  for(const top of [...ys].sort((a,b)=>Math.abs(a-y)-Math.abs(b-y))){
+    if((top-y)**2>=best)break;
+    for(const left of columns){
+      const distance=(left-x)**2+(top-y)**2;
+      if(distance>=best)break;
+      if(free(left,top)){best=distance;px=left;py=top;break;}
+    }
+  }
+  return [px,py];
+}
+
 // Only semantic keys allowed by the V13.1.9 dialogue catalog. Unmapped pages
 // use the neutral dashboard context without announcing a business outcome.
 function context(role:Role,page:string) {
@@ -52,7 +80,26 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     const signal=abort.signal;
     let pet:Pet|undefined;
     let frame=0,scrollTimer=0,epoch=0;
-    let activePage='',privacy=false,busy=false,dragged=false;
+    let activePage='',privacy=false,busy=false;
+    // Position is scoped to a verified account, or to this tab for guests.
+    const positionKey=storageKey?storageKey+':position':'portal:si-gesit:guest-position:v1';
+    function readPosition():Anchor|null{
+      try{
+        const raw=(storageKey?localStorage:sessionStorage).getItem(positionKey);
+        const value:unknown=raw?JSON.parse(raw):null;
+        return validAnchor(value)?value:null;
+      }catch{return null}
+    }
+    let preferred=readPosition(),placePending=true;
+    function remember(anchor:Anchor|null){
+      preferred=anchor;placePending=true;
+      try{
+        const store=storageKey?localStorage:sessionStorage;
+        if(anchor)store.setItem(positionKey,JSON.stringify(anchor));
+        else store.removeItem(positionKey);
+      }catch{/* Keep using the in-memory choice if storage is unavailable. */}
+      queue();
+    }
     let child:Document|null=null;
     let childEvents:AbortController|undefined;
     const pauses=new Set<string>();
@@ -94,7 +141,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     }
     const modeObserver=new MutationObserver(()=>{
       if(!pet)return;
-      save(pet.dataset.mode==='minimized');dragged=false;queue();
+      save(pet.dataset.mode==='minimized');placePending=true;queue();
     });
     let modeDirty=true;
     function invalidateMode(){modeDirty=true;queue()}
@@ -107,7 +154,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       if(mini)el.minimize();else el.restore();
       // Do not write a change from another tab back over a newer preference.
       modeObserver.takeRecords();
-      dragged=false;
+      placePending=true;
     }
     // Try the lower right first. Move away from inputs, links and action buttons.
     // Keep the user's drag position unless it would cover a critical control.
@@ -117,22 +164,24 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const x=view?.offsetLeft??0,y=view?.offsetTop??0;
       const r=el.getBoundingClientRect();
       if(!r.width||!r.height)return;
-      const boxes:{left:number;right:number;top:number;bottom:number}[]=[];
+      const boxes:Bounds[]=[];
       const labels:typeof boxes=[];
       for(const doc of docs){
         const rect=doc===document?null:doc.defaultView?.frameElement?.getBoundingClientRect();
         const dx=rect?.left??0,dy=rect?.top??0;
-        // Prefer open space over instructions and numeric labels. Measure layout only.
-        const range=doc.createRange();
-        for(const item of doc.querySelectorAll('h1,h2,h3,h4,p,label,small,span,strong,time,td,th')){
-          if(labels.length>260)break;
-          const b=item.getBoundingClientRect();
-          if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
-          for(const n of item.childNodes){
-            if(n.nodeType!==Node.TEXT_NODE)continue;
-            range.selectNodeContents(n);
-            for(const line of range.getClientRects()){
-              if(line.width>0)labels.push({left:line.left+dx,right:line.right+dx,top:line.top+dy,bottom:line.bottom+dy});
+        if(!preferred){
+          // Prefer open space over instructions and numeric labels. Measure layout only.
+          const range=doc.createRange();
+          for(const item of doc.querySelectorAll('h1,h2,h3,h4,p,label,small,span,strong,time,td,th')){
+            if(labels.length>260)break;
+            const b=item.getBoundingClientRect();
+            if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
+            for(const n of item.childNodes){
+              if(n.nodeType!==Node.TEXT_NODE)continue;
+              range.selectNodeContents(n);
+              for(const line of range.getClientRects()){
+                if(line.width>0)labels.push({left:line.left+dx,right:line.right+dx,top:line.top+dy,bottom:line.bottom+dy});
+              }
             }
           }
         }
@@ -144,14 +193,28 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       }
       const mini=el.dataset.mode==='minimized';
       const overlaps=(left:number,top:number)=>boxes.some(b=>b.left<left+r.width-2&&b.right>left+(mini?0:r.width*.15)&&b.top<top+r.height&&b.bottom>top);
-      if(dragged&&!overlaps(r.left,r.top))return;
       const topInset=Math.min(68,h*.12);
-      const maxX=Math.max(0,w-r.width-16),maxY=Math.max(0,h-topInset-r.height-16);
+      const originX=x+8,originY=Math.min(Math.max(y,topInset)+8,Math.max(y+8,y+h-8-r.height));
+      const maxX=Math.max(0,w-r.width-16),maxY=Math.max(0,y+h-8-r.height-originY);
+      if(preferred){
+        // Scrolling must not re-run automatic docking or move a safe drop.
+        if(!placePending&&!overlaps(r.left,r.top))return;
+        const x0=originX+maxX*preferred[0],y0=originY+maxY*preferred[1];
+        const bounds={left:originX,top:originY,right:originX+maxX,bottom:originY+maxY};
+        // Convert control rectangles to forbidden positions of the pet's top-left corner.
+        const blocked=boxes.map(b=>({left:b.left-r.width-2,right:b.right+2,
+          top:b.top-r.height-2,bottom:b.bottom+2}));
+        const [left,top]=nearestFree(x0,y0,bounds,blocked);
+        placePending=false;
+        if(Math.abs(r.left-left)>.5||Math.abs(r.top-top)>.5)
+          el.setPosition([maxX?(left-originX)/maxX:0,maxY?(top-originY)/maxY:0]);
+        return;
+      }
       const chat=context(role,current.current.page)==='chat';
       const bottom=chat?Math.max(0,1-80/Math.max(1,maxY)):1;
       let best=Infinity,anchor:[number,number]=[1,bottom];
       search:for(const py of [bottom,.88,.77,.65,.55,.42,.3,.15,0])for(const px of [1,0,.72,.28,.5]){
-        const left=x+8+px*maxX,top=y+8+topInset+py*maxY;
+        const left=originX+px*maxX,top=originY+py*maxY;
         if(overlaps(left,top))continue;
         const l=left+(mini?0:r.width*.20),right=left+r.width*(mini?1:.8);
         let score=0;
@@ -163,7 +226,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         if(score<best){best=score;anchor=[px,py];}
         if(!score)break search;
       }
-      if(Math.abs(r.left-x-8-anchor[0]*maxX)>1||Math.abs(r.top-y-8-topInset-anchor[1]*maxY)>1)el.setPosition(anchor);
+      if(Math.abs(r.left-originX-anchor[0]*maxX)>1||Math.abs(r.top-originY-anchor[1]*maxY)>1)el.setPosition(anchor);
     }
     function sync(){
       const el=pet;if(!el||signal.aborted)return;
@@ -186,7 +249,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       if(el.hidden!==hidden)el.hidden=hidden;
       if(routeChanged){
         if(activePage)el.closeCompanion({quiet:false});
-        activePage=next;dragged=false;
+        activePage=next;placePending=true;
         const key=context(role,next);
         el.setPage(key,{epoch,announce:key!=='dashboard'&&key!=='login'});
         // Public forms and listings stay clear of automatic dialogue. Manual gestures still work.
@@ -199,7 +262,10 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const inset=Math.min(68,h*.12)+'px';
       const resized=el.style.getPropertyValue('--pet-top-inset')!==inset;
       if(resized)el.style.setProperty('--pet-top-inset',inset);
-      if((resumed||resized)&&!dragged)el.setPosition([1,1]);
+      if(resumed||resized){
+        placePending=true;
+        if(!preferred)el.setPosition([1,1]);
+      }
       if(!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs);
     }
     import('./sicepat-pet.js').then(()=>{
@@ -229,10 +295,18 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         window.addEventListener('pageshow',invalidateMode,{signal});
       }
       modeObserver.observe(el,{attributes:true,attributeFilter:['data-mode']});
-      el.addEventListener('pet-position-change',()=>{dragged=true;queue()},{signal});
+      el.addEventListener('pet-position-change',event=>{
+        const anchor=(event as CustomEvent<{anchor?:unknown}>).detail?.anchor;
+        if(validAnchor(anchor))remember(anchor);
+      },{signal});
+      // The component handles Home before the event reaches the host.
+      el.addEventListener('keydown',event=>{
+        if(event.key==='Home'&&event.defaultPrevented)remember(null);
+      },{signal});
       listen(document,signal);observe(document);
-      window.addEventListener('resize',queue,{signal});window.addEventListener('pageshow',queue,{signal});
-      window.visualViewport?.addEventListener('resize',queue,{signal});
+      const relayout=()=>{placePending=true;queue()};
+      window.addEventListener('resize',relayout,{signal});window.addEventListener('pageshow',relayout,{signal});
+      window.visualViewport?.addEventListener('resize',relayout,{signal});
       update.current=sync;sync();
     }).catch(()=>{if(!signal.aborted){stop();setFailed(true)}});
     return stop;
