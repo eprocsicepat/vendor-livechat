@@ -207,7 +207,7 @@ export default function DashboardPage(props: Props) {
           <div className="max-w-full sm:ml-auto flex items-center gap-1 p-1 bg-[#f1f3f5] rounded-md overflow-x-auto">{presets.map(([id,label])=>
             <button type="button" key={id} aria-pressed={preset===id} onClick={()=>applyPreset(id)} className={'px-3 py-1.5 text-[0.78rem] font-semibold rounded whitespace-nowrap '+(preset===id?'bg-[#d01f3c] text-white':'text-[#495057] hover:bg-white')}>{label}</button>)}</div>
           {import.meta.env.VITE_SI_GESIT==='1' &&
-            <DashboardPet key={props.portalRole} role={props.portalRole} busy={!available}/>}
+            <DashboardPet key={props.portalRole} accountId={props.poScope} role={props.portalRole} busy={!available}/>}
       </section>
       {rangeError?<p role="alert">Sampai Tanggal harus sama atau sesudah Dari Tanggal.</p>:!ready?<p role="status">Memuat ringkasan…</p>:response?.error?<p role="alert">{response.error} <button className="underline" onClick={()=>setRetry(v=>v+1)}>Coba lagi</button></p>:null}
       <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 items-start">
