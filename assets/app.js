@@ -1049,8 +1049,8 @@ const faqSections = [
     ["Apa aturan saat berdiskusi?", `<p>Jaga kerahasiaan identitas dan password, kirim pertanyaan yang sesuai topik, dan gunakan bahasa yang sopan. Rujuk jawaban dan dokumen resmi Procurement. Hindari spam, informasi keliru, serta membagikan rekaman, tangkapan layar, atau isi diskusi tanpa izin. Procurement dan Super Admin dapat menyembunyikan atau menghapus pesan yang melanggar aturan dengan alasan yang tercatat. Akun yang menyalahgunakan portal dapat diblokir.</p>`],
   ]],
   ["Live Chat dan bantuan", [
-    ["Bagaimana menghubungi Procurement secara langsung?", `<p>Klik <strong>Hubungi Procurement</strong> di kanan bawah, lalu pilih <strong>Live Chat</strong>. Jika belum masuk, masuk dengan akun vendor. Panel Live Chat akan terbuka, lalu pilih <strong>Mulai Live Chat</strong> atau <strong>Lanjutkan Percakapan</strong> untuk memulai atau melanjutkan chat. Anda dapat mengirim pesan saat menunggu balasan. Pesan sambutan dikirim sekali setiap kali sesi chat baru dimulai. Pilih <strong>Email</strong> atau gunakan <strong>procurement@sicepat.com</strong> jika ingin menghubungi Procurement tanpa masuk.</p>`],
-    ["Apakah riwayat Live Chat tetap ada setelah saya keluar?", `<p>Ya. Saat membuka Live Chat dengan akun yang sama, riwayat tampil sebagai satu percakapan berurutan, termasuk nama petugas yang membalas. Jika sesi chat sudah berakhir, pilih <strong>Lanjutkan Percakapan</strong>. Procurement dapat membalas pesan yang masih menunggu saat Anda offline. Angka di ikon <strong>Hubungi Procurement</strong> menunjukkan balasan baru yang belum Anda baca saat panel ditutup atau diminimalkan.</p>`],
+    ["Bagaimana cara menghubungi Procurement?", `<p>Masuk dengan akun Vendor, lalu pilih <strong>Live Chat</strong> di menu portal. Pilih <strong>Mulai Live Chat</strong> atau <strong>Lanjutkan Percakapan</strong>. Anda juga dapat mengirim surel ke <strong>procurement@sicepat.com</strong> tanpa masuk ke portal.</p>`],
+    ["Apakah riwayat Live Chat tetap ada setelah saya keluar?", `<p>Ya. Saat membuka Live Chat dengan akun yang sama, riwayat tampil sebagai satu percakapan berurutan, termasuk nama petugas yang membalas. Jika sesi chat sudah berakhir, pilih <strong>Lanjutkan Percakapan</strong>. Procurement dapat membalas pesan yang masih menunggu saat Anda offline.</p>`],
     ["Apa bedanya Live Chat dan diskusi Topik?", `<p><strong>Live Chat</strong> adalah percakapan bantuan antara akun vendor dan tim Procurement. Tim yang berwenang bisa melihat identitas akun dan riwayatnya. <strong>Topik</strong> adalah ruang diskusi pengadaan yang dapat dibaca peserta lain sesuai akses topik, dengan identitas vendor tampil sebagai kode.</p>`],
   ]],
   ["Tampilan portal", [
@@ -2199,8 +2199,7 @@ function replaceSupportMarkup(root, markup, conversationId) {
 function renderSupportWidget() {
   const root = $("#support-root");
   if (!root) return;
-  // The topic composer already owns the Enter key. Keep the floating contact
-  // launcher off topic conversations so it cannot interfere with chat input.
+  // Chat routes manage their own composer.
   if (state.page === "chat" || (state.page === "livechat" && state.user?.role === "vendor")) {
     supportState.open = false;
     supportState.minimized = false;
@@ -2221,23 +2220,8 @@ function renderSupportWidget() {
     });
   }
   if (!vendor || !supportState.open || supportState.minimized) {
-    if (!root.querySelector(".procurement-contact")) {
-      root.innerHTML = `<details class="procurement-contact">
-        <summary class="procurement-contact-launcher">
-          <img src="/media/hubungi-procurement.png" width="500" height="554" alt="Hubungi Procurement">
-          <span class="support-unread" hidden></span>
-        </summary>
-        <div class="procurement-contact-options">
-          <button type="button" class="procurement-contact-option" data-support-action="open">Live Chat</button>
-          <a class="procurement-contact-option" href="mailto:procurement@sicepat.com">Email</a>
-        </div>
-      </details>`;
-    }
-    const unread = root.querySelector(".support-unread");
-    const count = vendor ? supportState.unread : 0;
-    unread.hidden = !count;
-    unread.textContent = count || "";
-    unread.setAttribute("aria-label", count + " pesan Live Chat belum dibaca");
+    // Si Gesit is owned by the portal shell. Keep the full Live Chat route intact.
+    if (root.hasChildNodes()) root.replaceChildren();
     return;
   }
   replaceSupportMarkup(root, vendorConversationMarkup(false), supportState.conversation?.id || "vendor-history");
@@ -3653,15 +3637,12 @@ document.addEventListener("click",async event=>{
 let searchTimer;
 let searchRequest;
 document.addEventListener("click", async event => {
-  const contact = $(".procurement-contact[open]");
-  if (contact && !contact.contains(event.target)) contact.open = false;
   const control = event.target.closest("[data-support-action]");
   if (!control) return;
   event.preventDefault();
   const action = control.dataset.supportAction;
   if (action === "open") {
     if (state.passwordChangeRequired || state.needsSetup) return;
-    if (contact) contact.open = false;
     if (!state.user) {
       state.loginReturn=null;
       go("login", SUPPORT_LOGIN_HASH);
@@ -3673,18 +3654,9 @@ document.addEventListener("click", async event => {
     supportState.minimized = action === "minimize";
     if (action === "close") supportState.open = false;
     renderSupportWidget();
-    $(".procurement-contact-launcher")?.focus({preventScroll:true});
     return;
   }
   if (action === "start") { supportState.open = true; supportState.minimized = false; await startVendorSupport(); return; }
-});
-
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || event.defaultPrevented) return;
-  const contact = $(".procurement-contact[open]");
-  if (!contact) return;
-  contact.open = false;
-  contact.querySelector("summary")?.focus({preventScroll:true});
 });
 
 document.addEventListener("click", async event => {
@@ -4095,7 +4067,3 @@ setInterval(()=>{
   if(clock)clock.textContent=jakartaClock.format(new Date());
 },1000);
 init();
-
-
-
-
