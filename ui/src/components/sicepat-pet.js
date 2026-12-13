@@ -44,7 +44,7 @@ let lookX=0,lookY=0,targetX=0,targetY=0,edgeY=1350;
 function syncEdge(){edgeY=options.edgeY?options.edgeY():1350;if(!Number.isFinite(edgeY))edgeY=1350;}
 
 function blinkAt(t,period=5.6,offset=1.8){let b=(t+offset)%period;return b<.065?smooth(b/.065):b<.10?1:b<.22?1-smooth((b-.10)/.12):0;}
-function pose(key,t){const p=rest(),slow=Math.sin(t*tau/5.8);p.breath=1.35*slow;p.blink=blinkAt(t,6.2,1.8);p.blinkR=p.blink;p.smile=.29+.09*slow;
+function pose(key,t,jumpHeight=60){const p=rest(),slow=Math.sin(t*tau/5.8);p.breath=1.35*slow;p.blink=blinkAt(t,6.2,1.8);p.blinkR=p.blink;p.smile=.29+.09*slow;
  switch(key){
  case 'idle':{let q=t%12.4;p.tilt=1.3*pulse(q,5.2,6.3,7.6,9.1);p.eyeX=3*pulse(q,3.1,3.7,4.8,5.5)-2*pulse(q,8.5,9.1,10.1,10.9);p.smile=.42+.27*pulse(q,1,2.4,4.1,5.5);p.brow=.1*p.tilt+.26*pulse(q,8.4,9,10.1,10.9);p.nod=.65*Math.sin(t*tau/7.4);p.curious=.28*pulse(q,8.2,8.9,10.2,11);break;}
  case 'look':p.tilt=clamp(lookX*.12,-2.2,2.2);p.nod=clamp(lookY*.30,-1,3);p.eyeX=lookX;p.eyeY=lookY;p.smile=.64;p.brow=.40;p.curious=.55;p.breath=.85*slow;break;
@@ -70,7 +70,7 @@ function pose(key,t){const p=rest(),slow=Math.sin(t*tau/5.8);p.breath=1.35*slow;
  p.l=[base+v*armSwing,10-(run?95:55)*(.5+.5*armSwing),137,0,0];p.r=[base-v*armSwing,10-(run?95:55)*(.5-.5*armSwing),137,0,0];
  p.legs=[a.lift,b.lift,a.bend,b.bend];p.footTilt=[a.angle,b.angle];p.smile=run?.18:.37;p.brow=run?.25:.15;break;}
  case 'jump':{
- const z=t%5.1,launch=1.30,land=2.50,flight=land-launch,H=60,vy=4*H/flight,acc=8*H/(flight*flight),base=8.5,crouch=15,impact=15,preEnd=launch-.19,impactEnd=land+.19;
+ const z=t%5.1,launch=1.30,land=2.50,flight=land-launch,H=jumpHeight,vy=4*H/flight,acc=8*H/(flight*flight),base=8.5,crouch=15,impact=15,preEnd=launch-.19,impactEnd=land+.19;
  const u=clamp((z-launch)/flight),air=(z>=launch&&z<=land)?4*u*(1-u):0,height=H*air;
  const herm=(a,b,va,vb,aa,ab,f,d)=>{f=clamp(f);let c0=a,c1=va*d,c2=aa*d*d/2,P=b-c0-c1-c2,V=vb*d-c1-2*c2,A=ab*d*d-2*c2,c3=10*P-4*V+.5*A,c4=-15*P+7*V-A,c5=6*P-3*V+.5*A;return c0+f*(c1+f*(c2+f*(c3+f*(c4+f*c5))));};
  if(z<preEnd)p.y=crouch*seg(z,.34,.98);else if(z<launch)p.y=herm(crouch,base,0,-vy,0,acc,(z-preEnd)/(launch-preEnd),launch-preEnd);else if(z<=land)p.y=base-height;else if(z<impactEnd)p.y=herm(base,impact,vy,0,acc,0,(z-land)/(impactEnd-land),impactEnd-land);else p.y=impact*(1-seg(z,impactEnd,3.12));
@@ -273,7 +273,38 @@ function transitionPose(a,b,progress,duration,ref,vel){return carryVelocity(cont
  function transitionDuration(a,b){return (a==='peek'||b==='peek')?1.65:(a==='chin'||b==='chin')?1.25:(b==='cover'||b==='fingers')?.88:1.12;}
  // Keep the old pose and live velocity on interruption; eyes have an independent privacy cue.
  function evaluate(key,t){return pose(key,t);}
- function advance(dt){clock+=dt;time+=dt;const ef=1-Math.exp(-dt*5);expression=expression.map((v,i)=>lerp(v,expressionProfiles[mood][i],ef));speechLevel=lerp(speechLevel,speaking?1:0,1-Math.exp(-dt*8));lookX=lerp(lookX,targetX,1-Math.exp(-dt*5.5));lookY=lerp(lookY,targetY,1-Math.exp(-dt*5.5));let target=pose(action,time);
+ // A double hop and a single hop between full strides, in place. Keep the
+ // original takeoff and landing curves and blend only while grounded.
+ function invitePose(t){
+  const phase=t%(12*periods.run);
+  const pair=phase<8;
+  const elapsed=pair?(phase-1.5)*1.35:(phase-8.8)*1.2;
+  const hop=3.2; // Grounded again at 3.12s in the jump rig.
+  const end=pair?2*hop:hop;
+  if(elapsed<=0||elapsed>=end+.48)return pose('run',t);
+  const second=pair&&elapsed>=hop;
+  const jump=pose('jump',second?elapsed-hop:elapsed,second?120:98);
+  const weight=pulse(elapsed,0,.78,end-.15,end+.48);
+  if(weight===1)return jump;
+  return stabilizeLower(blend(pose('run',t),jump,weight));
+ }
+ // Use the existing animation clock. Only the gap between interactions may
+ // invite a tap. A gesture still owns its original action and dialogue timing.
+ let inviteSince=null;
+ function currentPose(){
+  const invite=action==='idle'&&!reduce&&!!options.canInvite?.();
+  if(invite!==(inviteSince!==null)){
+   inviteSince=invite?clock:null;
+   // A drag or dialogue can begin/end without changing the idle action.
+   if(action==='idle'&&!from){
+    from=lastPose;ref=beginBlend(from);transitionVelocity=velocity;
+    start=clock;duration=.42;
+   }
+  }
+  return invite?invitePose(clock-inviteSince):pose(action,time);
+ }
+ function advance(dt){clock+=dt;time+=dt;const ef=1-Math.exp(-dt*5);expression=expression.map((v,i)=>lerp(v,expressionProfiles[mood][i],ef));speechLevel=lerp(speechLevel,speaking?1:0,1-Math.exp(-dt*8));lookX=lerp(lookX,targetX,1-Math.exp(-dt*5.5));lookY=lerp(lookY,targetY,1-Math.exp(-dt*5.5));
+  let target=currentPose();
   if(from){const u=clamp((clock-start)/duration),dest=target;target=transitionPose(from,dest,u,duration,ref,transitionVelocity);if(action==='cover'){const b=smooth((clock-start)/.12);target.blink=lerp(from.blink,1,b);target.blinkR=lerp(from.blinkR,1,b);}else if(action==='fingers'){target.blink=lerp(from.blink,1,smooth((clock-start)/.12));target.blinkR=lerp(from.blinkR,dest.blinkR,smooth((u-.34)/.66));}if(u>=1){from=null;ref=null;transitionVelocity=null;}}
   velocity=velocityBetween(lastPose,target,dt);lastPose=target;frames++;}
  function canRun(){return !destroyed&&!paused&&!reduce&&visible&&!doc.hidden;}
@@ -1120,7 +1151,12 @@ class SiCepatPet extends HTMLElement {
  this.setSession({status:'guest'});
  this.#mode='expanded';this.hidden=false;this.dataset.mode='expanded';this.#size=this.getAttribute('size')||'medium';if(!['small','medium','large'].includes(this.#size))this.#size='medium';this.dataset.size=this.#size;
  const avatar=document.createElement('img');avatar.src=PetEngine.avatar;avatar.alt='';q('.launcher').replaceChildren(avatar);
- this.#engine=PetEngine.create(q('svg'),{edgeY:()=>this.hasAttribute('center-preview')?885:1350,onChange:s=>{this.#state=s.action;}});this.#syncSuspension();
+ this.#engine=PetEngine.create(q('svg'),{
+  edgeY:()=>this.hasAttribute('center-preview')?885:1350,
+  onChange:s=>{this.#state=s.action;},
+  canInvite:()=>!this.#drag&&!this.#privacy&&!this.#busy&&!this.#companion&&
+   (this.#kind==='idle'||this.#kind==='gap')
+ });this.#syncSuspension();
  add(q('.character'),'click',e=>{if(e.detail!==0&&this.#suppressClick.has(e.currentTarget)){this.#suppressClick.delete(e.currentTarget);return;}this.#characterTap(e);});add(q('.launcher'),'click',e=>{if(e.detail!==0&&this.#suppressClick.has(e.currentTarget)){this.#suppressClick.delete(e.currentTarget);return;}this.restore();});
  add(q('.companion-controls'),'click',e=>{const button=e.target.closest('button[data-choice]');if(!button||!this.#canCompanion()||!this.#companion||button.disabled)return;const fn=this.#companionActions.get(button.dataset.choice);if(fn)fn();});
  add(q('.companion-close'),'click',()=>this.closeCompanion());
