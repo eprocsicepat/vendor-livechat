@@ -1,10 +1,8 @@
-import DashboardPet from './DashboardPet';
 import {lazy,Suspense} from 'react';
 const ProcurementPoCards=lazy(()=>import('../procurement/DashboardOrders').then(m=>({default:m.ProcurementPoCards})));
 import DeliveryPanel, {type DeliverySample, type DeliveryCounts} from './DeliveryPanel';
 import {useEffect, useMemo, useState} from 'react';
 import AppSidebar, {type AppSidebarProps} from './AppSidebar';
-import HubungiProcurementWidget from './HubungiProcurementWidget';
 import {reoRequest} from '../procurement/reo-api';
 import type {PurchaseOrderItem, ReverseAuction} from '../types/chat';
 
@@ -181,7 +179,7 @@ export default function DashboardPage(props: Props) {
   return <div className="min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row">
     <AppSidebar {...props} activePage="dashboard"/>
     <main className="flex-1 min-w-0 bg-[#f8f9fa] p-4 sm:p-6"><div className="w-full min-w-0 space-y-5 sm:space-y-6">
-      <section aria-label="Filter Periodik Dashboard" className="flex flex-wrap items-end gap-2 border-b border-[#dee2e6] pb-3">
+      <section aria-busy={!ready&&!rangeError} aria-label="Filter Periodik Dashboard" className="flex flex-wrap items-end gap-2 border-b border-[#dee2e6] pb-3">
           <label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-[0.75rem] font-semibold text-[#495057]">Dari Tanggal
             <input className={inputClass+' mt-1 font-normal'} type="date" id="dash-start-date" value={from} max={to||undefined} onChange={e=>{setPreset('custom');setFrom(e.target.value);}}/></label>
           <label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-[0.75rem] font-semibold text-[#495057]">Sampai Tanggal
@@ -206,8 +204,6 @@ export default function DashboardPage(props: Props) {
             disabled={preset==='all'&&!pic&&!vendor&&!poSearch&&!shipping&&!slaStatus} onClick={reset}><i className="bi bi-funnel mr-2"/>Reset Filter</button></div>
           <div className="max-w-full sm:ml-auto flex items-center gap-1 p-1 bg-[#f1f3f5] rounded-md overflow-x-auto">{presets.map(([id,label])=>
             <button type="button" key={id} aria-pressed={preset===id} onClick={()=>applyPreset(id)} className={'px-3 py-1.5 text-[0.78rem] font-semibold rounded whitespace-nowrap '+(preset===id?'bg-[#d01f3c] text-white':'text-[#495057] hover:bg-white')}>{label}</button>)}</div>
-          {import.meta.env.VITE_SI_GESIT==='1' &&
-            <DashboardPet key={props.portalRole} accountId={props.poScope} role={props.portalRole} busy={!available}/>}
       </section>
       {rangeError?<p role="alert">Sampai Tanggal harus sama atau sesudah Dari Tanggal.</p>:!ready?<p role="status">Memuat ringkasan…</p>:response?.error?<p role="alert">{response.error} <button className="underline" onClick={()=>setRetry(v=>v+1)}>Coba lagi</button></p>:null}
       <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 items-start">
@@ -246,6 +242,6 @@ export default function DashboardPage(props: Props) {
             <h2 className="font-semibold text-[1.05rem]">Rincian KPI</h2><p className="text-sm text-[#6c757d] mt-1">Pilih salah satu kartu KPI untuk menampilkan rincian data.</p></>}
         </section>
       </div>
-    </div></main>{!staff&&<HubungiProcurementWidget mode="portal" onOpenLiveChat={()=>props.onNavigate('live-chat')}/>}
+    </div></main>
   </div>;
 }
