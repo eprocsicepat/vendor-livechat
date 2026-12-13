@@ -1,10 +1,9 @@
 {
-  "name": "vendor-livechat",
+  "name": "vendor-livechat-gesit-staging",
   "main": "./worker/index.js",
   "compatibility_date": "2026-11-12",
   "workers_dev": true,
   "preview_urls": false,
-  "triggers": { "crons": ["*/5 * * * *"] },
   "assets": {
     "directory": "./assets",
     "binding": "ASSETS",
@@ -25,8 +24,9 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "vdp-livechat-db",
-      "database_id": "f9debacd-4218-4f84-8a59-c445391e3749"
+      "database_name": "vendor-livechat-gesit-staging-db",
+      "database_id": "86556587-6026-4959-95d3-c070427df5d0",
+      "migrations_dir": "staging-migrations"
     }
   ],
   "durable_objects": {
@@ -48,12 +48,12 @@
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
-    "redact_query_string": false,
+    "redact_query_string": true,
     "logs": {
       "enabled": true,
       "head_sampling_rate": 1,
       "persist": true,
-      "invocation_logs": true
+      "invocation_logs": false
     },
     "traces": {
       "enabled": false,
@@ -62,7 +62,7 @@
     }
   },
   "keep_vars": true,
-  "upload_source_maps": true,
+  "upload_source_maps": false,
   "rules": [
     {
       "globs": [
@@ -74,10 +74,5 @@
   ],
   "no_bundle": true,
   "base_dir": "./worker",
-  "find_additional_modules": true,
-  "vars": {
-    "GOOGLE_DRIVE_ALLOW_MANAGED_FOLDER": "true",
-    "GOOGLE_DRIVE_FOLDER_ID": "153urv6iX1i6vmsIDHFtvUq02ZbcI_aTf",
-    "GOOGLE_REDIRECT_URI": "https://vendor-livechat.eprocsicepat.workers.dev/api/auctions/drive/callback"
-  }
+  "find_additional_modules": true
 }

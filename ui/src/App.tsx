@@ -1,4 +1,5 @@
 import {CaptchaContext} from './components/GoogleCaptcha';
+import StagingTools from './components/StagingTools';
 import Catalog from './components/Catalog';
 import TimelineView from './components/TimelineView';
 import FeatureView from './components/FeatureView';
@@ -41,6 +42,7 @@ export default function App() {
   const [captcha,setCaptcha]=useState({captchaSiteKey:'',localChallenge:false});
   const [sessionAttempt,setSessionAttempt]=useState(0);
   const [sessionFailed,setSessionFailed]=useState(false);
+  const [needsSetup,setNeedsSetup]=useState(false);
   const [ready,setReady]=useState(false);
   const [error,setError]=useState('');
   const [page,setPage]=useState<PageRoute>(readRoute());
@@ -49,6 +51,7 @@ export default function App() {
     api('session').then(session=>{
       if(!current)return;
       setCaptcha({captchaSiteKey:session.captchaSiteKey || '',localChallenge:session.localChallenge===true});
+      setNeedsSetup(session.needsSetup===true);
       setPerson(session.user || null);
       setRestricted(Boolean(session.passwordChangeRequired));
       setReady(true);
@@ -163,6 +166,7 @@ export default function App() {
     <button type="button" className="mt-2 rounded bg-slate-900 px-4 py-2 text-white" onClick={()=>{setSessionFailed(false);setSessionAttempt(n=>n+1)}}>Coba lagi</button>
   </main> : <p role="status">Memuat portal…</p>;
   if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired/></CaptchaContext.Provider></>;
+  if(String(page)==='si-gesit'||String(page)==='setup-staging')return <StagingTools key={page} setup={String(page)==='setup-staging'} needsSetup={needsSetup}/>;
   if(page==='home')return <>{notice}<PublicHomePage signedIn={Boolean(person)}/></>;
   if(!person){
     if(['register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page}/></div>;

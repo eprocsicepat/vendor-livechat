@@ -9,6 +9,6 @@ if (window.location.pathname !== '/') {
 
 if('serviceWorker' in navigator)window.addEventListener('load',()=>{void navigator.serviceWorker.register('/sw.js').catch(()=>{});});
 
-createRoot(document.getElementById('root')!).render(<App/>);
+createRoot(document.getElementById('root')!).render(<><App/><a href="#/si-gesit" className="fixed bottom-0 left-0 z-50 rounded-tr-md bg-amber-200 px-3 py-1 text-xs font-bold text-amber-950 print:hidden">STAGING · Si Gesit</a></>);
 function syncPortalTheme(){document.documentElement.dataset.portalTheme=localStorage.getItem('vdp-theme')||'light'}
 window.addEventListener('storage',syncPortalTheme);syncPortalTheme();
