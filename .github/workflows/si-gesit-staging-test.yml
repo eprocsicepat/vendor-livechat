@@ -1,0 +1,33 @@
+name: Si Gesit isolated staging QA
+on:
+  push:
+    branches: ['qa/si-gesit-13-1-9']
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      VITE_SI_GESIT: '1'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compile staging bundle and prepare disposable local database
+        run: |
+          npm ci
+          npm ci --prefix ui
+          npm run build:ui
+          npm run sync:assets
+          mkdir -p staging-migrations
+          (cat docs/production-schema.sql; echo; cat migrations/8810-supplier-sap.sql) > staging-migrations/0001_empty_portal.sql
+          npx --no-install wrangler d1 migrations apply vendor-livechat-gesit-staging-db --local
+      - name: Test actual React app and local Worker without access to a cloud account
+        run: |
+          python -m pip install playwright==1.57.0
+          python tests/si_gesit_portal.py
