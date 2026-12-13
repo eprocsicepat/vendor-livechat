@@ -383,7 +383,7 @@ export default function AppSidebar({
         />
       )}
 
-      <aside
+      <aside data-settings-open={settingsOpen}
         onPointerMove={scheduleAutoMin}
         onPointerDown={scheduleAutoMin}
         onKeyDown={scheduleAutoMin}
