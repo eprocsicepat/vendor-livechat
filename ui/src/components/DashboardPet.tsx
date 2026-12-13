@@ -158,7 +158,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     }
     // Try the lower right first. Move away from inputs, links and action buttons.
     // Keep the user's drag position unless it would cover a critical control.
-    function position(el:Pet,docs:Document[]){
+    function position(el:Pet,docs:Document[],topInset:number){
       const view=window.visualViewport;
       const w=view?.width??innerWidth,h=view?.height??innerHeight;
       const x=view?.offsetLeft??0,y=view?.offsetTop??0;
@@ -193,13 +193,14 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       }
       const mini=el.dataset.mode==='minimized';
       const overlaps=(left:number,top:number)=>boxes.some(b=>b.left<left+r.width-2&&b.right>left+(mini?0:r.width*.15)&&b.top<top+r.height&&b.bottom>top);
-      const topInset=Math.min(68,h*.12);
       const originX=x+8,originY=Math.min(Math.max(y,topInset)+8,Math.max(y+8,y+h-8-r.height));
       const maxX=Math.max(0,w-r.width-16),maxY=Math.max(0,y+h-8-r.height-originY);
       if(preferred){
         // Scrolling must not re-run automatic docking or move a safe drop.
         if(!placePending&&!overlaps(r.left,r.top))return;
-        const x0=originX+maxX*preferred[0],y0=originY+maxY*preferred[1];
+        // A scroll collision should be resolved from the current location, not an old drop.
+        const x0=placePending?originX+maxX*preferred[0]:Math.min(originX+maxX,Math.max(originX,r.left));
+        const y0=placePending?originY+maxY*preferred[1]:Math.min(originY+maxY,Math.max(originY,r.top));
         const bounds={left:originX,top:originY,right:originX+maxX,bottom:originY+maxY};
         // Convert control rectangles to forbidden positions of the pet's top-left corner.
         const blocked=boxes.map(b=>({left:b.left-r.width-2,right:b.right+2,
@@ -259,14 +260,17 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       // restore() unhides the pet, so defer mode changes until all pauses end.
       applyStoredMode(el);
       const h=window.visualViewport?.height??innerHeight;
-      const inset=Math.min(68,h*.12)+'px';
+      // The component already adds an 8px margin above the pet.
+      const header=next==='home'?document.querySelector('header'):null;
+      const topInset=Math.min(68,h*.12,header?Math.max(0,header.offsetHeight-8):68);
+      const inset=topInset+'px';
       const resized=el.style.getPropertyValue('--pet-top-inset')!==inset;
       if(resized)el.style.setProperty('--pet-top-inset',inset);
       if(resumed||resized){
         placePending=true;
         if(!preferred)el.setPosition([1,1]);
       }
-      if(!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs);
+      if(!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs,topInset);
     }
     import('./sicepat-pet.js').then(()=>{
       if(signal.aborted)return;
@@ -305,6 +309,11 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       },{signal});
       listen(document,signal);observe(document);
       const relayout=()=>{placePending=true;queue()};
+      // Wait for the dashboard sidebar and its spacer to settle after navigation.
+      document.addEventListener('transitionend',event=>{
+        if(event.propertyName==='width'&&event.target instanceof HTMLElement&&
+           event.target.matches('aside,aside + div'))relayout();
+      },{signal});
       window.addEventListener('resize',relayout,{signal});window.addEventListener('pageshow',relayout,{signal});
       window.visualViewport?.addEventListener('resize',relayout,{signal});
       update.current=sync;sync();
