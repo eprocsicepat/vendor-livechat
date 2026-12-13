@@ -7,6 +7,7 @@ import SavingPage from './components/SavingPage';
 import TopikReal from './components/TopikReal';
 import { useEffect, useState } from 'react';
 import DashboardPage from './components/DashboardPage';
+import PortalPet from './components/DashboardPet';
 import LiveChatReal from './components/LiveChatReal';
 import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
@@ -157,6 +158,29 @@ export default function App() {
     location.hash='/'+next;
     setPage(next);
   }
+  // Revalidate the companion's host identity after returning from another tab or an expired session.
+  // Never give the animation a credential, username, account ID or raw API response.
+  const [stalePetSession,setStalePetSession]=useState(false);
+  const [checkingPet,setCheckingPet]=useState(false);
+  useEffect(()=>{
+    if(import.meta.env.VITE_SI_GESIT!=='1'||!person||restricted)return;
+    let disposed=false, pending=false;
+    const check=async()=>{
+      if(disposed||pending||document.hidden)return;
+      pending=true;
+      try {
+        const session=await api('session');
+        if(!disposed)setStalePetSession(Boolean(session.passwordChangeRequired)||session.user?.id!==person.id||session.user?.role!==person.role);
+      } catch { if(!disposed)setStalePetSession(true); }
+      finally {pending=false;if(!disposed&&!document.hidden)setCheckingPet(false);}
+    };
+    const visibility=()=>{if(document.hidden)setCheckingPet(true);else void check()};
+    const timer=window.setInterval(check,120000);
+    window.addEventListener('pageshow',check);
+    document.addEventListener('visibilitychange',visibility);
+    return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('pageshow',check);document.removeEventListener('visibilitychange',visibility)};
+  },[person,restricted]);
+  const renderRoute=()=>{
   const notice=error && <p role="alert" className="p-3 text-red-800">{error}</p>;
   if(!ready)return sessionFailed ? <main className="p-4">
     <p role="alert">Sesi belum berhasil diperiksa. Periksa koneksi Anda lalu coba lagi.</p>
@@ -194,14 +218,11 @@ export default function App() {
   </main></div>;
   };
   return content();
+  };
+  const verified=ready&&!restricted&&!stalePetSession?person:null;
+  return <>{renderRoute()}
+    {ready&&import.meta.env.VITE_SI_GESIT==='1'&&
+      <PortalPet page={restricted?'login':page} accountId={verified?.id} role={verified?.role}
+        pending={Boolean(person&&!restricted&&checkingPet)}/>}
+  </>;
 }
-
-
-
-
-
-
-
-
-
-
