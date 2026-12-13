@@ -9,8 +9,30 @@ type Pet = HTMLElement & {
   destroy():void;
 };
 
-export default function DashboardPet({role,busy,guest=false}:{role?:string;busy:boolean;guest?:boolean}) {
-  const [enabled,setEnabled]=useState(false);
+type Props = {role?:string; busy:boolean; guest?:boolean; accountId?:string};
+
+// Keep the account identifier in the host. The mascot receives only its role.
+export default function DashboardPet({accountId, ...props}:Props) {
+  const preferenceKey = !props.guest && accountId ? 'portal:si-gesit:enabled:v1:' + accountId : null;
+  return <PetToggle key={preferenceKey ?? 'temporary'} {...props} preferenceKey={preferenceKey}/>;
+}
+
+function PetToggle({role,busy,guest=false,preferenceKey}:Omit<Props,'accountId'> & {preferenceKey:string|null}) {
+  const [enabled,setEnabled]=useState(()=>{
+    if(!preferenceKey) return false;
+    try { return localStorage.getItem(preferenceKey)==='1'; }
+    catch { return false; }
+  });
+  function toggle(){
+    const next=!enabled;
+    setFailed(false);
+    setEnabled(next);
+    if(!preferenceKey) return;
+    try {
+      if(next) localStorage.setItem(preferenceKey,'1');
+      else localStorage.removeItem(preferenceKey);
+    } catch { /* Storage may be blocked. Keep the toggle usable until unmount. */ }
+  }
   const [failed,setFailed]=useState(false);
   const allowed=guest||role==='vendor'||role==='procurement'||role==='admin';
   useLayoutEffect(()=>{
@@ -62,7 +84,7 @@ export default function DashboardPet({role,busy,guest=false}:{role?:string;busy:
   return <button type="button" aria-pressed={enabled} disabled={busy}
     className={(guest?'inline-flex ':'hidden min-[993px]:inline-flex ')+
       'items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 aria-pressed:bg-red-50 disabled:opacity-50'}
-    onClick={()=>{setFailed(false);setEnabled(!enabled);}}>
+    onClick={toggle}>
     {failed?'Coba lagi Si Gesit':enabled?'Sembunyikan Si Gesit':'Tampilkan Si Gesit'}
   </button>;
 }
