@@ -95,7 +95,7 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
   assert.equal(lines(await get('a'))[0].spec ?? '', '');
   await request('staff','auctions/a/status',{status:'closed'});
   await update('Next procurement specification');
-  await request('vendor','auctions/a',undefined,404);
+  assert.equal(lines(await get('a'))[0].spec ?? '', '');
   assert.equal(lines(await request('staff','auctions/a'))[0].spec ?? '', '');
   assert.equal((await request('staff','auctions/archive')).auction.specification, original);
   // A catalog update may expand a previously editable structured RFQ past 4000 characters.
@@ -194,6 +194,6 @@ test('live RFQ specifications follow Barang while past bids and closed RFQs reta
     await request('staff','auctions/free/status',{status:'closed'});
     assert.deepEqual(await roomFor('staff'), expected);
     assert.deepEqual(ranks((await request('staff','auctions/free/report')).results), expected);
-    await request('vendor','auctions/free/report',undefined,404);
+    assert.deepEqual(ranks((await request('vendor','auctions/free/report')).results), [['vendor',2]]);
   });
 });

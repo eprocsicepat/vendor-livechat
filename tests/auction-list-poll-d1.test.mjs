@@ -85,7 +85,7 @@ async function setup(db, ref) {
     add('INSERT INTO auction_rfqs VALUES(?,?,?,?,?,?)','rq'+n,'RFQ'+n,'Fixture '+n,'Fixture','procurement',n);
     add(`INSERT INTO auctions(id,rfq_id,currency,status,deadline,created_by,created_at)
       VALUES(?,?,'IDR','live',253402300799000,'procurement',?)`, 'a'+n,'rq'+n,n);
-    add("INSERT INTO auction_assignments VALUES(?,'vendor',1)",'a'+n);
+    add("INSERT INTO auction_assignments VALUES(?,'vendor',?)",'a'+n,n === 2 ? null : 1);
   }
   await db.batch(statements);
 }
@@ -212,6 +212,7 @@ test('two active browser tabs update on the next scheduled RFQ poll', {
     const context = await browser.newContext({serviceWorkers:'block'});
     await context.addCookies([{name:'vdp_session',value:'local-'+role,url:origin}]);
     const page = await context.newPage();
+    page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
@@ -253,5 +254,28 @@ test('two active browser tabs update on the next scheduled RFQ poll', {
   assert.equal(removed[1].selectedDetail,null);
   await vendor.row.waitFor({state:'detached',timeout:3000});
   await staff.row.getByText('1 Penawaran · 0 Vendor').waitFor({timeout:3000});
+  const add = await staff.context.request.post(origin+'/api/auctions/a1/vendors',{
+    data:{add:['vendor'],remove:[]},headers:{origin},
+  });
+  assert.ok(add.ok(),await add.text());
+  await vendor.row.click({timeout:14000});
+  const close = await staff.context.request.post(origin+'/api/auctions/a1/status',{
+    data:{status:'closed'},headers:{origin},
+  });
+  assert.ok(close.ok(),await close.text());
+  await vendor.page.getByText('Peringkat akhir saya',{exact:true}).waitFor({timeout:14000});
+  await vendor.row.getByText('Ditutup',{exact:true}).waitFor();
+  // Load the saved link directly, just as a returning vendor would.
+  await vendor.page.goto('about:blank');
+  await vendor.page.goto(origin+'/?selected=a1#/reverse-auction');
+  await vendor.page.getByText('Peringkat akhir saya',{exact:true}).waitFor();
+  await vendor.row.waitFor();
+  assert.equal(await vendor.page.getByRole('button',{name:/Ajukan Penawaran|Kirim Penawaran/i}).count(),0);
+  await vendor.page.getByRole('button',{name:/^Riwayat \(/}).click();
+  await vendor.page.getByText('Penawaran Rp 100',{exact:true}).waitFor();
+  await vendor.page.getByRole('button',{name:/^Live \d/}).click();
+  await vendor.row.waitFor({state:'detached'});
+  await vendor.page.getByRole('button',{name:/^Di Ikuti \d/}).click();
+  await vendor.row.waitFor();
   assert.deepEqual(errors,[]);
 });

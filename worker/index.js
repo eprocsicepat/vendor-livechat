@@ -333,7 +333,13 @@ var missing = /* @__PURE__ */ __name(() => reply({ error: "Submit Penawaran tida
 var invalid = /* @__PURE__ */ __name((error2, status = 400) => reply({ error: error2 }, status), "invalid");
 var transitions = { draft: ["live", "cancelled"], live: ["paused", "closed", "cancelled"], paused: ["live", "closed", "cancelled"] };
 var activeVendors = "role='vendor' AND status='active' AND removal_batch IS NULL";
-var participantScope = "EXISTS(SELECT 1 FROM auction_bidding_assignments av WHERE av.auction_id=a.id AND av.vendor_id=?)";
+var participantScope = "SELECT 1 FROM auction_bidding_assignments v WHERE v.auction_id=a.id AND v.vendor_id=?";
+var visibleVendorAuction = `(a.status='live' OR (a.status='closed' AND (v.acknowledged_at IS NOT NULL OR EXISTS (
+  SELECT 1 FROM auction_bids b WHERE b.auction_id=v.auction_id AND b.vendor_id=v.vendor_id))))`;
+function vendorRoomScope(method) {
+  const status = method === "GET" ? visibleVendorAuction : "a.status='live'";
+  return `EXISTS(${participantScope} AND ${status})`;
+}
 var completionField = `CASE WHEN a.status='closed' THEN CASE WHEN a.status_actor_id IS NULL THEN a.deadline ELSE
   (SELECT e.created_at FROM auction_events e WHERE e.auction_id=a.id AND e.type='lifecycle'
    AND json_extract(e.detail,'$.to')='closed' ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1) END END AS completed_at`;
@@ -516,7 +522,7 @@ __name(roomDetails, "roomDetails");
 async function auctionListVersion(db, user, staff, previous) {
   // Read the version before the list so a concurrent change is checked again next poll.
   const { epoch, revision } = await db.prepare("SELECT epoch,revision FROM auction_list_revision WHERE id=1").first();
-  const scope = JSON.stringify([epoch, user.id, user.role, "live-vendors"]);
+  const scope = JSON.stringify([epoch, user.id, user.role, "vendor-followed-history"]);
   if (staff) {
     const token = await sha256(scope + revision);
     return { token, unchanged: previous === token };
@@ -543,7 +549,7 @@ async function auctionListVersion(db, user, staff, previous) {
     const membership = await db.prepare(`SELECT COUNT(*) AS rooms, COALESCE(MAX(r.revision),0) AS latest
       FROM auction_bidding_assignments v JOIN visible_auctions a ON a.id=v.auction_id
       LEFT JOIN auction_list_room_revision r ON r.auction_id=a.id
-      WHERE v.vendor_id=? AND a.status='live'`).bind(user.id).first();
+      WHERE v.vendor_id=? AND ${visibleVendorAuction}`).bind(user.id).first();
     if (lastVisible === await stamp(membership.rooms, membership.latest)) {
       return { token: await tokenFor(lastVisible), unchanged: true };
     }
@@ -790,6 +796,8 @@ async function auctionApi(request, env, user, ctx) {
   const multipart = method === "POST" && action === "bid" && request.headers.get("content-type")?.startsWith("multipart/form-data");
   if (multipart && Number(request.headers.get("content-length")) > 5 * 1024 * 1024 + 65536) return invalid("Dokumen maksimal 5 MB.", 413);
   const body = method === "POST" && !multipart ? await request.json().catch(() => null) : null;
+  const loadRoom = auctionId => db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + vendorRoomScope(method)}`)
+    .bind(...staff ? [auctionId] : [auctionId, user.id]).first();
   if (!id && method === "GET") {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const listSql = staff
@@ -802,7 +810,7 @@ async function auctionApi(request, env, user, ctx) {
         ${auctionSource} JOIN auction_bidding_assignments v ON v.auction_id=a.id
         JOIN auction_list_totals totals ON totals.auction_id=a.id
         LEFT JOIN auction_list_room_revision rev ON rev.auction_id=a.id
-        WHERE v.vendor_id=? AND a.status = 'live'`;
+        WHERE v.vendor_id=? AND ${visibleVendorAuction}`;
     const params = new URL(request.url).searchParams;
     const version = await auctionListVersion(db, user, staff, params.get("listRevision"));
     const badgeState = params.has("badge") ? await badge() : undefined;
@@ -816,8 +824,7 @@ async function auctionApi(request, env, user, ctx) {
       selected = auctions.find(item => item.id === selectedId);
     } else if (selectedId) {
       // Never rely on the browser's cached invitation to authorize detail access.
-      selected = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`)
-        .bind(...staff ? [selectedId] : [selectedId, user.id]).first();
+      selected = await loadRoom(selectedId);
       selected = auctionForViewer(selected, staff);
     }
     let selectedDetail = null;
@@ -830,7 +837,7 @@ async function auctionApi(request, env, user, ctx) {
   }
   if (!id && method === "POST") return staff ? createAuction(db, user, body, timestamp) : deny();
   if (!id) return invalid("Operasi tidak tersedia.", 405);
-  let auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`).bind(...staff ? [id] : [id, user.id]).first();
+  let auction = await loadRoom(id);
   if (!auction) return missing();
   if (method === "POST" && action === "delete") {
     if (user.role !== "admin") return deny();
@@ -841,7 +848,7 @@ async function auctionApi(request, env, user, ctx) {
   }
   if (auction.status === "live" && auction.deadline <= timestamp) {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE id=? AND status='live' AND deadline<=?").bind(id, timestamp).run();
-    auction = await db.prepare(`${auctionFields} WHERE a.id=? ${staff ? "" : "AND " + participantScope + " AND a.status = 'live'"}`).bind(...staff ? [id] : [id, user.id]).first();
+    auction = await loadRoom(id);
     if (!auction) return missing();
   }
   auction = auctionForViewer(auction, staff);
@@ -990,8 +997,10 @@ async function auctionOperations(request, db, user, id, action) {
   if (!user) return problem("Silakan masuk.", 401);
   const staff = user.role === "procurement" || user.role === "admin";
   if (!staff && user.role !== "vendor") return problem("Akses ditolak.", 403);
-  const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND
-    (?=1 OR (a.status='live' AND a.deadline>? AND EXISTS (SELECT 1 FROM auction_bidding_assignments WHERE auction_id=? AND vendor_id=?)))`).bind(id, Number(staff), Date.now(), id, user.id);
+  const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a
+    JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=?
+    ${staff ? "" : "AND " + vendorRoomScope(request.method) + " AND (a.status<>'live' OR a.deadline>?)"}`)
+    .bind(...staff ? [id] : [id, user.id, Date.now()]);
   if (request.method === "GET" && action === "operations") {
     const access = await accessibleAuction.first();
     if (!access) return problem("Auction tidak ditemukan.", 404);
@@ -1000,9 +1009,12 @@ async function auctionOperations(request, db, user, id, action) {
       db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
         FROM auction_questions q JOIN users u ON u.id=q.vendor_id
         WHERE q.auction_id=? ORDER BY q.created_at DESC,q.id`).bind(id),
-      db.prepare(`SELECT e.id,e.actor_id,e.created_at,e.detail,u.name AS actor_name,u.role AS actor_role
+      db.prepare(`SELECT e.id,e.actor_id,e.created_at,
+        ${staff ? "e.detail" : `CASE WHEN u.role='vendor' AND e.actor_id<>? THEN
+          CASE WHEN json_valid(e.detail) THEN json_object('role','vendor','text',json_extract(e.detail,'$.text')) END
+          ELSE e.detail END`} AS detail,u.name AS actor_name,u.role AS actor_role
         FROM auction_events e LEFT JOIN users u ON u.id=e.actor_id
-        WHERE e.auction_id=? AND e.type='discussion' ORDER BY e.created_at ASC,e.id`).bind(id)
+        WHERE e.auction_id=? AND e.type='discussion' ORDER BY e.created_at ASC,e.id`).bind(...staff ? [id] : [user.id,id])
     ]);
     const canAsk = !staff && (access.status === "paused" || ["draft", "live"].includes(access.status) && access.deadline > Date.now());
     const discussion = questions.results.map(row => {

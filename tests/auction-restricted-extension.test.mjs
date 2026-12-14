@@ -80,6 +80,44 @@ async function setup(t) {
   return {db,request,bid,poll};
 }
 
+test('a followed RFQ stays in vendor history after close and is read-only', async t => {
+  const {db,request,bid,poll} = await setup(t);
+  const first = await bid('chosen',200);
+  const last = await bid('chosen',150);
+  // A recorded bid still establishes participation when an old acknowledgment is missing.
+  await db.prepare("UPDATE auction_assignments SET acknowledged_at=NULL WHERE auction_id='a' AND vendor_id='chosen'").run();
+  const live = await poll('chosen');
+  await request('procurement','auctions/a/status',{status:'closed'});
+  const closed = await poll('chosen',live);
+  assert.equal(closed.auctions[0].status,'closed');
+  assert.equal(closed.selectedDetail.auction.status,'closed');
+  assert.equal((await poll('chosen',closed)).listUnchanged,true);
+  const detail = await request('chosen','auctions/a');
+  assert.deepEqual(detail.bids.map(row => [row.vendor_id,row.amount,row.bid_count]),[['chosen',150,2]]);
+  assert.deepEqual(detail.events.filter(e => e.type==='bid').map(e => e.id),[first.id,last.id]);
+  assert.deepEqual((await request('chosen','auctions/a/report')).results.map(row => row.vendor_id),['chosen']);
+  assert.equal((await poll('other')).selectedDetail.auction.status,'closed'); // confirmed without a bid
+  for (const id of ['second','revoked','outsider']) {
+    const result = await poll(id);
+    assert.deepEqual(result.auctions,[]);
+    assert.equal(result.selectedDetail,null);
+    await request(id,'auctions/a',undefined,404);
+    await request(id,'auctions/a/report',undefined,404);
+  }
+  for (const [operation,body] of [
+    ['bid',{amount:90,rfqVersion:1}],['ack',{rfqVersion:1}],
+    ['questions',{question:'Closed RFQ question'}],['discussion',{text:'Closed RFQ note'}],
+  ]) {
+    await request('chosen','auctions/a/'+operation,body,[403,404,409]);
+  }
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM auction_bids WHERE auction_id='a'").first('n'),2);
+  await db.prepare("INSERT INTO auction_revoked_assignments VALUES('a','chosen')").run();
+  const revoked = await poll('chosen',closed);
+  assert.deepEqual(revoked.auctions,[]);
+  assert.equal(revoked.selectedDetail,null);
+  await request('chosen','auctions/a/report',undefined,404);
+});
+
 test('only Superadmin can reopen a closed RFQ for current invitees and control the restricted window', async t => {
   const {db,request,bid,poll} = await setup(t);
   const deadline = Date.now() + 3_600_000;
@@ -105,7 +143,7 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   }
   await extend('procurement',extension,403);
   await extend('chosen',extension,403);
-  assert.deepEqual((await poll('chosen')).auctions,[]);
+  assert.equal((await poll('chosen')).auctions[0].status,'closed');
   await extend('admin');
   await extend('admin',{...extension,vendorIds:['other']},409);
   assert.equal((await request('chosen','auctions/badge')).unread,1);
@@ -152,7 +190,7 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   const final = await request('procurement','auctions/a/report');
   assert.deepEqual(final.results.filter(row=>row.bid_count).map(row=>[row.vendor_id,row.rank,row.amount,row.bid_count]),
     [['chosen',1,120,2],['other',2,150,1]]);
-  await bid('chosen',90,404);
+  await bid('chosen',90,[403,404,409]);
   await extend('admin',{vendorIds:['other'],deadline:deadline+60_000});
   assert.deepEqual((await poll('chosen')).auctions,[]);
   await bid('chosen',90,404);
@@ -168,10 +206,11 @@ test('timeout permits a restricted extension, fixes its deadline and regenerates
   await bid('chosen',100);
   const active = await poll('chosen');
   assert.equal(active.auctions[0].deadline,deadline,'normal automatic extensions cannot move the Superadmin deadline');
-  await bid('chosen',99,404,deadline);
+  await bid('chosen',99,[403,404,409],deadline);
   const end = await poll('chosen',active);
-  assert.deepEqual(end.auctions,[]);
-  assert.equal(end.selectedDetail,null);
+  assert.equal(end.auctions[0].status,'closed');
+  assert.equal(end.selectedDetail.auction.status,'closed');
+  assert.deepEqual(end.selectedDetail.bids.map(row => row.vendor_id),['chosen']);
   const final = await request('admin','auctions/a/report');
   assert.equal(final.report.closed_at,deadline);
   assert.equal(final.results[0].vendor_id,'chosen');

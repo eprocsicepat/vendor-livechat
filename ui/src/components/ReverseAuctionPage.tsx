@@ -2,7 +2,7 @@ import AuctionInvitations from './AuctionInvitations';
 import AuctionExtension from './AuctionExtension';
 import { bidTotals, formatAuctionMoney, lowestBidTotal, parseBidPrice } from '../auctionMoney';
 import { formatAuctionCountdown } from '../auctionTime';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
@@ -653,7 +653,7 @@ export default function ReverseAuctionPage({
     }, 2600);
   };
 
-  const isAuctionFollowedByActiveVendor = (a: ReverseAuction): boolean => {
+  const isAuctionFollowedByActiveVendor = useCallback((a: ReverseAuction): boolean => {
     if (a.myParticipation !== undefined) return a.myParticipation;
     if (!activeVendorObj) return false;
     const companyLower = activeVendorObj.company.toLowerCase();
@@ -678,18 +678,22 @@ export default function ReverseAuctionPage({
     return vendorList.some(
       (v) => matchesVendorName(v.name) && v.status !== 'Menunggu konfirmasi'
     );
-  };
+  }, [activeVendorObj, selectedAuctionDetails, selectedId]);
 
   const roleVisibleAuctions = useMemo(() => {
     if (simulationRole !== 'vendor') {
       return auctions;
     }
-    return auctions.filter((a) => a.status === 'Live');
-  }, [auctions, simulationRole]);
+    return auctions.filter((a) => a.status === 'Live' ||
+      (a.status === 'Ditutup' && isAuctionFollowedByActiveVendor(a)));
+  }, [auctions, simulationRole, isAuctionFollowedByActiveVendor]);
+
+  const inAllTab = useCallback((a: ReverseAuction) =>
+    simulationRole !== 'vendor' || a.status === 'Live', [simulationRole]);
 
   const filterCounts = useMemo(
     () => ({
-      Semua: roleVisibleAuctions.length,
+      Semua: roleVisibleAuctions.filter(inAllTab).length,
       Live: roleVisibleAuctions.filter((a) => a.status === 'Live' || a.status === 'Paused').length,
       Draf: roleVisibleAuctions.filter((a) => a.status === 'Draf').length,
       Ditutup: roleVisibleAuctions.filter(
@@ -697,7 +701,7 @@ export default function ReverseAuctionPage({
       ).length,
       'Di Ikuti': roleVisibleAuctions.filter(isAuctionFollowedByActiveVendor).length,
     }),
-    [roleVisibleAuctions, activeVendorObj, selectedAuctionDetails, selectedId]
+    [roleVisibleAuctions, inAllTab, isAuctionFollowedByActiveVendor]
   );
 
   const filteredAuctions = useMemo(() => {
@@ -710,7 +714,7 @@ export default function ReverseAuctionPage({
           a.deadline.toLowerCase().includes(q) ||
           a.spec.toLowerCase().includes(q);
         if (!matchQ) return false;
-        if (currentFilter === 'Semua') return true;
+        if (currentFilter === 'Semua') return inAllTab(a);
         if (currentFilter === 'Live') return a.status === 'Live' || a.status === 'Paused';
         if (currentFilter === 'Draf') return a.status === 'Draf';
         if (currentFilter === 'Di Ikuti') return isAuctionFollowedByActiveVendor(a);
@@ -721,9 +725,8 @@ export default function ReverseAuctionPage({
     roleVisibleAuctions,
     auctionSearch,
     currentFilter,
-    activeVendorObj,
-    selectedAuctionDetails,
-    selectedId,
+    inAllTab,
+    isAuctionFollowedByActiveVendor,
   ]);
 
   const baseSelectedAuction = useMemo(
@@ -736,7 +739,8 @@ export default function ReverseAuctionPage({
     const match = roleVisibleAuctions.find((a) => a.id === initialAuctionIdToOpen);
     if (!match) return;
     setSelectedId(match.id);
-    setCurrentFilter(match.status === 'Live' || match.status === 'Paused' ? 'Live' : 'Semua');
+    setCurrentFilter(match.status === 'Live' || match.status === 'Paused' ? 'Live' :
+      simulationRole === 'vendor' ? 'Di Ikuti' : 'Semua');
     setAuctionSearch('');
     setCurrentTab('ringkasan');
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -746,7 +750,7 @@ export default function ReverseAuctionPage({
       auctionButtonRefs.current[match.id]?.scrollIntoView({ block: 'nearest' });
     });
     onConsumeInitialAuctionId?.();
-  }, [initialAuctionIdToOpen, roleVisibleAuctions, onConsumeInitialAuctionId]);
+  }, [initialAuctionIdToOpen, roleVisibleAuctions, simulationRole, onConsumeInitialAuctionId]);
 
   useEffect(() => {
     onSelectedAuctionChange?.(baseSelectedAuction?.id ?? null);
@@ -770,7 +774,10 @@ export default function ReverseAuctionPage({
   useEffect(() => {
     if (selectedAuction?.status !== 'Ditutup') setExtending(false);
     if (selectedAuction?.status !== 'Live') setBidMode(false);
-  }, [selectedAuction?.status]);
+    if (simulationRole === 'vendor' && selectedAuction?.status === 'Ditutup') {
+      setCurrentFilter('Di Ikuti');
+    }
+  }, [selectedAuction?.status, simulationRole]);
 
   const summaryHtml = useMemo(
     () => (printModalOpen && selectedAuction ? buildSummaryHtml(selectedAuction, userName) : ''),
@@ -1402,6 +1409,7 @@ export default function ReverseAuctionPage({
     : 0;
   const isClosed =
     selectedAuction?.status === 'Ditutup' || selectedAuction?.status === 'Dibatalkan';
+  const vendorFinalResult = simulationRole === 'vendor' && selectedAuction?.status === 'Ditutup';
 
   const activeVendorAlias = selectedAuction && activeVendorObj
     ? getVendorAliasForAuction(selectedAuction.id, activeVendorObj.id)
@@ -2008,7 +2016,7 @@ export default function ReverseAuctionPage({
                 </div>
               </form>
             </div>
-          ) : bidMode && selectedAuction ? (
+          ) : bidMode && biddingOpen && selectedAuction ? (
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
               <header className="px-4 py-3 bg-white border-b border-slate-200 flex items-center gap-3 shrink-0">
                 <button
@@ -2387,22 +2395,25 @@ export default function ReverseAuctionPage({
                     <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
                       <div className="py-3.5 sm:py-0 sm:pr-4">
                         <span className="text-[11px] text-slate-500">
-                          Penawaran Terendah (Incl. PPN)
+                          {vendorFinalResult ? 'Penawaran saya (Incl. PPN)' : 'Penawaran Terendah (Incl. PPN)'}
                         </span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-emerald-600 mt-0.5">
-                          {lowestIncl === null ? 'Belum ada bid' : formatMoney(lowestIncl)}
+                          {vendorFinalResult && !selectedAuctionDetails ? 'Memuat…' :
+                            lowestIncl === null ? 'Belum ada bid' : formatMoney(lowestIncl)}
                         </div>
                       </div>
                       <div className="py-3.5 sm:py-0 sm:px-4">
-                        <span className="text-[11px] text-slate-500">Partisipasi Vendor</span>
+                        <span className="text-[11px] text-slate-500">{vendorFinalResult ? 'Peringkat akhir saya' : 'Partisipasi Vendor'}</span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-slate-900 mt-0.5">
-                          {selectedAuctionDetails
+                          {vendorFinalResult
+                            ? (selectedAuctionDetails ? selectedAuction.bids[0]?.rank ?? '—' : 'Memuat…')
+                            : selectedAuctionDetails
                             ? `${confirmedCount} / ${invitedVendorTotal} Konfirmasi`
                             : `${invitedVendorTotal} Vendor Diundang`}
                         </div>
                       </div>
                       <div className="py-3.5 sm:py-0 sm:pl-4">
-                        <span className="text-[11px] text-slate-500">Total Bid Masuk</span>
+                        <span className="text-[11px] text-slate-500">{vendorFinalResult ? 'Jumlah bid saya' : 'Total Bid Masuk'}</span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-slate-900 mt-0.5">
                           {totalBidCount} Bid
                         </div>
@@ -2451,11 +2462,11 @@ export default function ReverseAuctionPage({
                             Belum ada penawaran yang masuk.
                           </div>
                         ) : (
-                          selectedAuction.bids.map((b, idx) => (
+                          selectedAuction.bids.map((b) => (
                             <div
                               key={`mobile-${b.vendor}-${b.rank}`}
                               className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
-                                idx === 0
+                                b.rank === 1
                                   ? 'bg-white border-[#d01f3c]/40 shadow-xs'
                                   : 'bg-white border-slate-200'
                               }`}
@@ -2466,7 +2477,7 @@ export default function ReverseAuctionPage({
                                 </span>
                                 <span
                                   className={`inline-flex items-center justify-center w-6 h-6 rounded-full font-bold tabular-nums ${
-                                    idx === 0
+                                    b.rank === 1
                                       ? 'bg-emerald-600 text-white'
                                       : 'bg-slate-200 text-slate-700'
                                   }`}
@@ -2555,15 +2566,15 @@ export default function ReverseAuctionPage({
                                 </td>
                               </tr>
                             ) : (
-                              selectedAuction.bids.map((b, idx) => (
+                              selectedAuction.bids.map((b) => (
                                 <tr
                                   key={`${b.vendor}-${b.rank}`}
-                                  className={idx === 0 ? 'bg-emerald-50/40' : ''}
+                                  className={b.rank === 1 ? 'bg-emerald-50/40' : ''}
                                 >
                                   <td className="px-4 py-4">
                                     <span
                                       className={`w-6 h-6 rounded-full font-bold inline-flex items-center justify-center ${
-                                        idx === 0
+                                        b.rank === 1
                                           ? 'bg-emerald-600 text-white'
                                           : 'bg-slate-200 text-slate-700'
                                       }`}
