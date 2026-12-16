@@ -76,7 +76,7 @@ interface ReverseAuctionPageProps {
   onSignOut?: () => void;
 }
 
-type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti' | 'Pernah diperpanjang';
+type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti';
 type DetailTab = 'ringkasan' | 'detail' | 'diskusi' | 'riwayat' | 'vendor';
 
 interface DriveStatus {
@@ -132,6 +132,101 @@ function formatDateTimeWIB(ms: number): string {
 
 function wasExtended(auction: ReverseAuction): boolean {
   return Boolean(auction.everExtended || auction.extension);
+}
+
+const closedLabels = {
+  extended: 'Pernah diperpanjang',
+  regular: 'Tanpa perpanjangan',
+  cancelled: 'Dibatalkan',
+} as const;
+
+type ClosedGroup = keyof typeof closedLabels;
+
+function closedGroup(auction: ReverseAuction): ClosedGroup | null {
+  if (auction.status === 'Dibatalkan') return 'cancelled';
+  if (auction.status !== 'Ditutup') return null;
+  return wasExtended(auction) ? 'extended' : 'regular';
+}
+
+function ClosedFilter({
+  active, counts, selected, onSelect, onActivate, className,
+}: {
+  active: boolean;
+  counts: Record<ClosedGroup, number>;
+  selected: ClosedGroup[];
+  onSelect: (groups: ClosedGroup[]) => void;
+  onActivate: () => void;
+  className: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const groups = (Object.keys(closedLabels) as ClosedGroup[]).filter(
+    key => key !== 'cancelled' || counts.cancelled > 0 || selected.includes(key)
+  );
+  const total = counts.extended + counts.regular + counts.cancelled;
+  const count = selected.length ? selected.reduce((n, key) => n + counts[key], 0) : total;
+  const expanded = active && open;
+  const finish = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!active) setOpen(false);
+    if (!expanded) return;
+    const dismiss = (event: PointerEvent | FocusEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [active, expanded]);
+
+  return (
+    <div ref={root} className="relative flex flex-1 min-w-fit"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && expanded) {
+          event.stopPropagation();
+          finish();
+        }
+      }}>
+      <button ref={trigger} type="button" className={className}
+        aria-expanded={expanded}
+        title={selected.length ? selected.map(key => closedLabels[key]).join(', ') : 'Semua RFQ ditutup'}
+        onClick={() => { onActivate(); setOpen(!expanded); }}>
+        Ditutup {selected.length && count !== total ? `${count}/${total}` : total}
+        <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10" fill="none"
+          className={`inline-block ml-0.5 align-middle transition-transform ${expanded ? 'rotate-180' : ''}`}>
+          <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {expanded && (
+        <div role="group" aria-label="Filter RFQ ditutup"
+          className="absolute right-0 top-full z-30 mt-1.5 w-60 max-w-[calc(100vw-2rem)] max-h-[max(7rem,calc(100dvh-14rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg text-left text-xs text-slate-800">
+          {groups.map(key => (
+            <label key={key} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2.5 hover:bg-slate-50">
+              <input type="checkbox" checked={selected.includes(key)}
+                aria-label={closedLabels[key]} className="h-4 w-4 shrink-0 accent-slate-900"
+                onChange={event => onSelect(event.target.checked
+                  ? [...selected, key] : selected.filter(item => item !== key))} />
+              <span className="flex-1 font-medium">{closedLabels[key]}</span>
+              <span className="tabular-nums text-slate-500">{counts[key]}</span>
+            </label>
+          ))}
+          <div className="mt-1 flex items-center justify-between border-t border-slate-100 pt-2">
+            <button type="button" className="cursor-pointer rounded-lg px-2 py-1.5 text-slate-600 hover:bg-slate-100"
+              onClick={() => onSelect([])}>Reset</button>
+            <button type="button" className="cursor-pointer rounded-lg bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800"
+              onClick={finish}>Selesai</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function StatusBadge({ status, extended }: { status: AuctionStatus; extended?: boolean }) {
@@ -388,6 +483,7 @@ export default function ReverseAuctionPage({
   const [selectedId, setSelectedId] = useState<string>(() => initialAuctionIdToOpen ?? '');
   const selectedAuctionDetails = !detailReference || detailReference === selectedId ? loadedDetails : undefined;
   const [currentFilter, setCurrentFilter] = useState<AuctionFilter>('Live');
+  const [closedGroups, setClosedGroups] = useState<ClosedGroup[]>([]);
   const [auctionSearch, setAuctionSearch] = useState('');
   const [currentTab, setCurrentTab] = useState<DetailTab>('ringkasan');
   const [driveModalOpen, setDriveModalOpen] = useState(false);
@@ -520,10 +616,11 @@ export default function ReverseAuctionPage({
     setSendAttachmentsOpen(false);
     setDriveModalOpen(false);
     setBidMode(false);
+    setClosedGroups([]);
     if (simulationRole === 'procurement') {
       setCurrentFilter((prev) => (prev === 'Di Ikuti' ? 'Semua' : prev));
     } else {
-      setCurrentFilter((prev) => (prev === 'Draf' || prev === 'Pernah diperpanjang' ? 'Semua' : prev));
+      setCurrentFilter((prev) => (prev === 'Draf' || prev === 'Ditutup' ? 'Semua' : prev));
     }
   }, [simulationRole, activeVendorId, activeProcurementId]);
 
@@ -707,10 +804,11 @@ export default function ReverseAuctionPage({
       Semua: roleVisibleAuctions.filter(inAllTab).length,
       Live: roleVisibleAuctions.filter((a) => a.status === 'Live' || a.status === 'Paused').length,
       Draf: roleVisibleAuctions.filter((a) => a.status === 'Draf').length,
-      Ditutup: roleVisibleAuctions.filter(
-        (a) => a.status === 'Ditutup' || a.status === 'Dibatalkan'
-      ).length,
-      'Pernah diperpanjang': roleVisibleAuctions.filter(wasExtended).length,
+      Ditutup: roleVisibleAuctions.reduce<Record<ClosedGroup, number>>((counts, auction) => {
+        const group = closedGroup(auction);
+        if (group) counts[group]++;
+        return counts;
+      }, { extended: 0, regular: 0, cancelled: 0 }),
       'Di Ikuti': roleVisibleAuctions.filter(isAuctionFollowedByActiveVendor).length,
     }),
     [roleVisibleAuctions, inAllTab, isAuctionFollowedByActiveVendor]
@@ -726,18 +824,19 @@ export default function ReverseAuctionPage({
           a.deadline.toLowerCase().includes(q) ||
           a.spec.toLowerCase().includes(q);
         if (!matchQ) return false;
-        if (currentFilter === 'Pernah diperpanjang') return wasExtended(a);
         if (currentFilter === 'Semua') return inAllTab(a);
         if (currentFilter === 'Live') return a.status === 'Live' || a.status === 'Paused';
         if (currentFilter === 'Draf') return a.status === 'Draf';
         if (currentFilter === 'Di Ikuti') return isAuctionFollowedByActiveVendor(a);
-        return a.status === 'Ditutup' || a.status === 'Dibatalkan';
+        const group = closedGroup(a);
+        return group !== null && (!closedGroups.length || closedGroups.includes(group));
       })
       .sort(compareAuctionsByUrgency);
   }, [
     roleVisibleAuctions,
     auctionSearch,
     currentFilter,
+    closedGroups,
     inAllTab,
     isAuctionFollowedByActiveVendor,
   ]);
@@ -1557,24 +1656,23 @@ export default function ReverseAuctionPage({
               className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#d01f3c]"
             />
 
-            <div className="flex flex-wrap gap-1.5 text-[10.5px] sm:text-[11px] font-semibold text-center">
+            <div className={`flex text-[10.5px] sm:text-[11px] font-semibold text-center ${simulationRole === 'vendor' ? 'flex-wrap gap-1.5' : 'gap-1'}`}>
               {(
                 (simulationRole === 'vendor'
                   ? ['Semua', 'Live', 'Di Ikuti']
-                  : ['Semua', 'Live', 'Draf', 'Ditutup', 'Pernah diperpanjang']) as AuctionFilter[]
+                  : ['Semua', 'Live', 'Draf', 'Ditutup']) as AuctionFilter[]
               ).map((key) => {
                 const active = currentFilter === key;
+                const buttonClass = `flex-1 min-w-fit py-1 rounded border-0 cursor-pointer transition whitespace-nowrap ${simulationRole === 'vendor' ? 'px-2' : 'px-1'} ${
+                  active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`;
+                if (key === 'Ditutup') {
+                  return <ClosedFilter key={key} className={buttonClass} active={active}
+                    counts={filterCounts.Ditutup} selected={closedGroups}
+                    onSelect={setClosedGroups} onActivate={() => setCurrentFilter('Ditutup')} />;
+                }
                 return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setCurrentFilter(key)}
-                    className={`flex-1 min-w-fit py-1 px-2 rounded border-0 cursor-pointer transition whitespace-nowrap ${
-                      active
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
+                  <button key={key} type="button" className={buttonClass} onClick={() => setCurrentFilter(key)}>
                     {key} {filterCounts[key]}
                   </button>
                 );
