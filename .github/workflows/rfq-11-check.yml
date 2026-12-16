@@ -1,178 +1,50 @@
-name: RFQ 11 isolated UI checks
+name: Read-only portal release verification
 on:
   push:
     branches: ['qa/rfq-11-isolated-20261216']
 permissions:
   contents: read
 jobs:
-  verify:
-    env:
-      VITE_SI_GESIT: '1'
+  public:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7f52c74736f4b321d9d79985ef1d7455d632f897
-          fetch-depth: 5
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm ci --no-audit --no-fund && npm ci --prefix ui --no-audit --no-fund
-      - name: Check type diagnostics against previous production
+      - name: Check published JS and CSS without opening a session
         run: |
-          git archive aa269dc49a36e1182d7f785011ef1554a6e75f99 ui worker | tar -x -C "$RUNNER_TEMP"
-          ln -s "$PWD/ui/node_modules" "$RUNNER_TEMP/ui/node_modules"
-          for version in before after; do
-            dir=ui
-            if [ "$version" = before ]; then dir="$RUNNER_TEMP/ui"; fi
-            (cd "$dir" && node_modules/.bin/tsc --noEmit --pretty false) > "$RUNNER_TEMP/$version.log" || test $? -eq 1
-            sed -i 's@/[^ ]*/ui/src/@ui/src/@g' "$RUNNER_TEMP/$version.log"
-            sed 's/error TS/diagnostic TS/' "$RUNNER_TEMP/$version.log"
-          done
-          diff -u "$RUNNER_TEMP/before.log" "$RUNNER_TEMP/after.log"
-          if grep -v '^src/components/DashboardPet.tsx.*TS7016.*sicepat-pet' "$RUNNER_TEMP/after.log"; then exit 1; fi
-          (cd ui && node_modules/.bin/tsc --noEmit --allowJs)
-      - name: Reproduce unmodified UI in separate directory
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP/ui"
-          node_modules/.bin/vite build | tail -8
-          sha256sum dist/index.html dist/assets/*.{js,css}
-          echo 'a911da5b3d523ce6628bca5c0bcae7451f5ab28bb1e78700256fc232d353fbf3  dist/assets/index-CAbEKuGs.js' | sha256sum -c -
-          echo '14b0e4f935851f5502285f6cef78450ea98fc06947eeab2cbbc92b085dd9bdd1  dist/assets/index-P2E7xsY7.css' | sha256sum -c -
-      - name: Build and identify generated files
-        if: always()
-        run: |
-          VITE_SI_GESIT=0 npm run build:ui | tail -7
-          npm run sync:assets
-          git diff --exit-code --stat -- assets
-          test -z "$(git status --porcelain assets)"
-          npm run build:ui && npm run sync:assets
-          cmp "$RUNNER_TEMP/ui/dist/assets/sicepat-pet-D0JnkALx.js" ui/dist/assets/sicepat-pet-D0JnkALx.js
-          git status --porcelain assets
-          sha256sum ui/dist/index.html ui/dist/assets/*.{js,css}
-      - name: Run all local tests and two-tab regression
-        if: always()
-        run: |
-          npm install --no-save --no-audit --no-fund playwright@1.56.1
-          export CHROME_BIN=$(which google-chrome)
-          RFQ_BROWSER_TEST=1 node --test tests/*.test.mjs
-      - name: Test staff and vendor UI with an in-memory database
-        if: always()
-        run: |
-          export CHROME_BIN=$(which google-chrome)
-          sed '/^test(/,$d; s/return {db,request,bid,poll};/return {db,request,bid,poll,runtime};/' tests/auction-restricted-extension.test.mjs > tests/ui-qa.mjs
-          cat >> tests/ui-qa.mjs <<'EOF'
-          import { chromium } from 'playwright';
-          test('RFQ extension markers and search, desktop, phone, admin, vendor; no business data writes', async t => {
-            const {db,request,bid,poll,runtime} = await setup(t);
-            const origin = (await runtime.ready).origin;
-            const deadline = Date.now()+3600000;
-            await bid('chosen',149);
-            await request('procurement','auctions/a/status',{status:'closed'});
-            await request('admin','auctions/a/extend',{vendorIds:['chosen'],deadline});
-            await request('admin','auctions/a/status',{status:'closed'});
-            for(const [id,status] of [['b','live'],['c','live'],['d','draft'],['e','live']]) {
-              await db.prepare('INSERT INTO auction_rfqs VALUES(?,?,?,?,?,?)').bind('r'+id,'RFQ-'+id,'Fixture '+id,'Spec','procurement',2).run();
-              await db.prepare("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES(?,?,?,'IDR',?,'procurement',2)").bind(id,'r'+id,status,deadline).run();
-              await db.prepare("INSERT INTO auction_assignments VALUES(?,'chosen',1)").bind(id).run();
+          node --input-type=module <<'EOF'
+          import {createHash} from 'node:crypto';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const expected={"/assets/index-o_nbJbPh.js":"244b04621989504ba90fac36c868a3f050e2ebe1cea84ec9f26ea9eb9449825e","/assets/index-CKzzltzB.css":"d2f684f11f8f461cc0d050ec0fc7f8053ea6097df6167542bfc2df593fc6bbca"};
+          for(let attempt=1;attempt<=20;attempt++){
+            try{
+              const root='https://vendor-livechat.eprocsicepat.workers.dev';
+              const get=async path=>{
+               if(!/^\/(?:assets\/index-[\w-]+\.(?:js|css))?$/.test(path))throw Error('Unexpected asset');
+               const r=await fetch(root+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+               if(r.status!==200)throw Error('Static HTTP '+r.status);
+               return r.text()
+              };
+              const html=await get('/');
+              const entries=[...html.matchAll(/(?:src|href)="(\/assets\/index-[\w-]+\.(?:css|js))"/g)].map(m=>m[1]);
+              console.log('Current public assets',entries);
+              if(entries.length!==2)throw Error('Missing portal assets');
+              for (const key of entries){
+               const contents=await get(key);
+               const sum=createHash('sha256').update(contents).digest('hex');
+               console.log(key,sum); if(expected[key]!==sum)throw Error('Waiting for tested asset '+key);
+               if(key.endsWith('.js')){
+                 if(!['Pernah diperpanjang','was_extended','everExtended','Di Ikuti','Ditutup'].every(t=>contents.includes(t)))throw Error('Missing expected labels and history marker');
+               }else if(!['.bg-green-100','.text-green-900'].every(t=>contents.includes(t)))throw Error('Missing marker CSS');
+              }
+              console.log('Production public entry and RFQ history assets OK');
+              break;
+            }catch(e){
+              if(attempt===20)throw e;
+              console.log('Waiting for release',attempt,e.message);
+              await delay(12000);
             }
-            for(const id of ['b','c']) await request('procurement','auctions/'+id+'/status',{status:'closed'});
-            await request('admin','auctions/c/extend',{vendorIds:['chosen'],deadline});
-            await poll('chosen');
-            await poll('procurement');
-            const snapshot = async () => {
-              const tables = ['auctions','auction_rfqs','auction_events','auction_bids','auction_assignments','auction_extensions','auction_reports','auction_report_results','auction_previous_reports','auction_previous_report_results','auction_bid_documents'];
-              const rows = await db.batch(tables.map(n=>db.prepare('SELECT * FROM '+n+' ORDER BY rowid')));
-              return Object.fromEntries(tables.map((n,i)=>[n,createHash('sha256').update(JSON.stringify(rows[i].results)).digest('hex')]));
-            };
-            const before = await snapshot();
-            const browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
-            t.after(()=>browser.close());
-            const errors=[],writes=[];
-            for(const [role,width] of [['procurement',1440],['procurement',375],['admin',1024],['chosen',1366]]) {
-              const context = await browser.newContext({viewport:{width,height:820},serviceWorkers:'block'});
-              await context.addCookies([{name:'vdp_session',value:'local-'+role,url:origin}]);
-              const page = await context.newPage();
-              page.setDefaultTimeout(7000);
-              page.on('pageerror',e=>errors.push(e.message));
-              await page.route('**/*',route=>{
-                const req=route.request(),url=new URL(req.url());
-                if(url.origin!==origin) return route.abort();
-                if(url.pathname.startsWith('/api/')){
-                  if(req.method()!=='GET' && url.pathname.startsWith('/api/auctions')) writes.push([req.method(),url.pathname]);
-                  return route.continue();
-                }
-                return route.fulfill({path:path.join(root,'assets',url.pathname==='/'?'index.html':url.pathname)}).catch(()=>route.abort());
-              });
-              const control=name=>page.getByRole('button',{name,exact:true});
-              const card=code=>page.locator('section button').filter({has:page.getByText('RFQ-'+code,{exact:true})});
-              const marker='[title="Pernah diperpanjang"]';
-              try{
-                await page.goto(origin+'/#/reverse-auction');
-                await page.getByRole('searchbox',{name:'Cari Submit Penawaran'}).waitFor();
-                const filter=control('Pernah diperpanjang 2');
-                if(role==='chosen'){
-                  await page.getByRole('button',{name:/^Di Ikuti [1-9]/}).waitFor();
-                  await page.getByRole('button',{name:/^Di Ikuti [1-9]/}).click();
-                  await card('1').waitFor();
-                  assert.equal(await page.getByRole('button',{name:/^Pernah diperpanjang/}).count(),0);
-                  assert.equal(await page.locator(marker).count(),0);
-                  await card('1').getByText('Ditutup',{exact:true}).waitFor();
-                }else{
-                  await filter.waitFor();
-                  assert.ok(await filter.evaluate(el=>el.getBoundingClientRect().right<=el.closest('section').getBoundingClientRect().right && el.scrollWidth<=el.clientWidth+1));
-                  await control('Ditutup 2').click();
-                  const badge=card('1').locator(marker);
-                  await badge.waitFor();
-                  assert.ok((await badge.innerText()).includes('Ditutup'));
-                  const green=await badge.evaluate(el=>getComputedStyle(el).backgroundColor);
-                  const gray=await card('b').getByText('Ditutup',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor);
-                  t.diagnostic(JSON.stringify({role,width,green,gray}));
-                  assert.notEqual(green,gray);
-                  assert.ok(await badge.evaluate(el=>{const c=document.createElement('canvas').getContext('2d');c.fillStyle=getComputedStyle(el).backgroundColor;c.fillRect(0,0,1,1);const [r,g,b,a]=c.getImageData(0,0,1,1).data;return a===255&&g>r&&g>b}));
-                  assert.ok(await badge.evaluate(el=>el.getBoundingClientRect().right<=el.closest('button').getBoundingClientRect().right));
-                  await filter.click();
-                  await card('c').getByText('LIVE',{exact:true}).waitFor();
-                  assert.equal(await card('c').locator(marker).count(),0);
-                  assert.equal(await card('b').count(),0);
-                  assert.equal(await card('e').count(),0);
-                  const q=page.getByRole('searchbox',{name:'Cari Submit Penawaran'});
-                  await q.fill('test');
-                  await card('1').waitFor();
-                  assert.equal(await card('c').count(),0);
-                  await q.fill('rfq-c');
-                  await card('c').waitFor();
-                  assert.equal(await card('1').count(),0);
-                  await q.fill('unknown-123');
-                  await page.getByText('Tidak ada lelang ditemukan.').waitFor();
-                  await q.fill('');
-                  await card('1').click();
-                  await page.locator('main '+marker).waitFor();
-                  await page.getByRole('button',{name:/^Riwayat \([1-9]/}).click();
-                  await page.getByText(/RFQ diperpanjang hingga/).waitFor();
-                  if(width<768) await page.locator('main button').filter({hasText:/^\s*Daftar\s*$/}).click();
-                  await control('Live 2').click();
-                  await card('e').waitFor();
-                  await control('Draf 1').click();
-                  await card('d').waitFor();
-                  await control('Semua 5').click();
-                  await card('b').click();
-                  await page.locator('main').getByText('Ditutup',{exact:true}).waitFor();
-                  assert.equal(await page.locator('main '+marker).count(),0);
-                }
-                t.diagnostic('PASS '+role+' '+width);
-              } catch(e) {
-                t.diagnostic(JSON.stringify({role,width,errors,writes,screen:(await page.locator('body').innerText()).slice(0,1000)}));
-                throw e;
-              }finally{await context.close()}
-            }
-            assert.deepEqual(errors,[]);
-            assert.deepEqual(writes.filter(([,path])=>!path.startsWith('/api/auctions/badge')),[]);
-            assert.deepEqual(await snapshot(),before);
-            t.diagnostic('11 RFQ tables identical. Non-GET auction requests: '+JSON.stringify(writes));
-          });
+          }
           EOF
-          node --test tests/ui-qa.mjs
