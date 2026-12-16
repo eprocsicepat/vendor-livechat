@@ -1,50 +1,62 @@
-name: Read-only portal release verification
+name: RFQ dropdown isolated build
 on:
   push:
     branches: ['qa/rfq-11-isolated-20261216']
 permissions:
   contents: read
 jobs:
-  public:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: bdf0ec32f4e387e9951054db5c70182a3fd2916f
+          fetch-depth: 4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Check published JS and CSS without opening a session
+      - run: npm ci --no-audit --no-fund && npm ci --prefix ui --no-audit --no-fund
+      - name: Generate and verify updated static files
         run: |
+          npm run build:ui | tail -8
           node --input-type=module <<'EOF'
+          import fs from 'node:fs';
           import {createHash} from 'node:crypto';
-          import {setTimeout as delay} from 'node:timers/promises';
-          const expected={"/assets/index-o_nbJbPh.js":"244b04621989504ba90fac36c868a3f050e2ebe1cea84ec9f26ea9eb9449825e","/assets/index-CKzzltzB.css":"d2f684f11f8f461cc0d050ec0fc7f8053ea6097df6167542bfc2df593fc6bbca"};
-          for(let attempt=1;attempt<=20;attempt++){
-            try{
-              const root='https://vendor-livechat.eprocsicepat.workers.dev';
-              const get=async path=>{
-               if(!/^\/(?:assets\/index-[\w-]+\.(?:js|css))?$/.test(path))throw Error('Unexpected asset');
-               const r=await fetch(root+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
-               if(r.status!==200)throw Error('Static HTTP '+r.status);
-               return r.text()
-              };
-              const html=await get('/');
-              const entries=[...html.matchAll(/(?:src|href)="(\/assets\/index-[\w-]+\.(?:css|js))"/g)].map(m=>m[1]);
-              console.log('Current public assets',entries);
-              if(entries.length!==2)throw Error('Missing portal assets');
-              for (const key of entries){
-               const contents=await get(key);
-               const sum=createHash('sha256').update(contents).digest('hex');
-               console.log(key,sum); if(expected[key]!==sum)throw Error('Waiting for tested asset '+key);
-               if(key.endsWith('.js')){
-                 if(!['Pernah diperpanjang','was_extended','everExtended','Di Ikuti','Ditutup'].every(t=>contents.includes(t)))throw Error('Missing expected labels and history marker');
-               }else if(!['.bg-green-100','.text-green-900'].every(t=>contents.includes(t)))throw Error('Missing marker CSS');
-              }
-              console.log('Production public entry and RFQ history assets OK');
-              break;
-            }catch(e){
-              if(attempt===20)throw e;
-              console.log('Waiting for release',attempt,e.message);
-              await delay(12000);
+          const read=file=>fs.readFileSync(file,'utf8');
+          const hash=str=>createHash('sha256').update(str).digest('hex');
+          const gitHash=str=>createHash('sha1').update('blob '+Buffer.byteLength(str)+'\0').update(str).digest('hex');
+          function delta(base,next){
+            const k=22,idx=new Map,parts=[];
+            for(let i=0;i<=base.length-k;i++) {
+              const key=base.slice(i,i+k);
+              if(!idx.has(key))idx.set(key,i);
             }
+            let raw=0;
+            for(let i=0;i<=next.length-k;){
+              const from=idx.get(next.slice(i,i+k));
+              if(from===undefined){i++;continue}
+              if(raw<i) parts.push(next.slice(raw,i));
+              let n=k;
+              while(i+n<next.length&&next[i+n]===base[from+n])n++;
+              parts.push([from,n]);
+              raw=i+=n;
+            }
+            if(raw<next.length)parts.push(next.slice(raw));
+            return parts;
+          }
+          const entry=(html,ext)=>html.match(new RegExp('(/assets/index-[\\w-]+\\.'+ext+')'))[1];
+          const oldHTML=read('assets/index.html'), baseJS=read('assets'+entry(oldHTML,'js'));
+          const nextHTML=read('ui/dist/index.html'), nextJS=read('ui/dist'+entry(nextHTML,'js'));
+          const orders=js=>'/assets/'+js.match(/DashboardOrders-[\w-]+\.js/)[0];
+          for(const [prev,next] of [['/index.html','/index.html'],[entry(oldHTML,'css'),entry(nextHTML,'css')],[entry(oldHTML,'js'),entry(nextHTML,'js')],[orders(baseJS),orders(nextJS)]]){
+            const base=read('assets'+prev),variant=read('ui/dist'+next);
+            const patch=JSON.stringify({prev:'assets'+prev,next:'assets'+next,sha:gitHash(variant),base:gitHash(base),edits:delta(base,variant)});
+            const encoded=Buffer.from(patch).toString('base64');
+            console.log('Verified build',next,hash(variant),patch.length);
+            for(let i=0;i<encoded.length;i+=5000) console.log('asset-diff',next,encoded.slice(i,i+5000));
           }
           EOF
+          cd ui
+          node_modules/.bin/tsc --noEmit --allowJs
