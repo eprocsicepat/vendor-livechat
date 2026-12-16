@@ -108,6 +108,7 @@ export interface ReverseAuction {
   title: string;
   status: AuctionStatus;
   extension?: { deadline: number; vendorIds?: string[] } | null;
+  everExtended?: boolean;
   secondsLeft: number;
   deadline: string;
   rule: string;

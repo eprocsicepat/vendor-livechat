@@ -801,7 +801,10 @@ async function auctionApi(request, env, user, ctx) {
   if (!id && method === "GET") {
     await db.prepare("UPDATE auctions SET status='closed',status_actor_id=NULL WHERE status='live' AND deadline<=? AND id NOT IN (SELECT auction_id FROM auction_deletions)").bind(timestamp).run();
     const listSql = staff
-      ? `SELECT ${auctionColumns},totals.bid_count,totals.vendor_count
+      // Only staff need the history flag. The current extension is cleared at close.
+      ? `SELECT ${auctionColumns},totals.bid_count,totals.vendor_count,
+          EXISTS(SELECT 1 FROM auction_events h
+            WHERE h.auction_id=a.id AND h.type='restricted_extension') AS was_extended
         ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
       : `SELECT ${auctionColumns},
           (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,

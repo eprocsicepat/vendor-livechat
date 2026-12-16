@@ -131,7 +131,7 @@ function formatDateTimeWIB(ms: number): string {
 }
 
 function wasExtended(auction: ReverseAuction): boolean {
-  return Boolean(auction.extension);
+  return Boolean(auction.everExtended || auction.extension);
 }
 
 function StatusBadge({ status, extended }: { status: AuctionStatus; extended?: boolean }) {
