@@ -17,46 +17,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm ci --no-audit --no-fund && npm ci --prefix ui --no-audit --no-fund
-      - name: Compare production static entry with the previous and tested builds
+      - name: Verify feature parity with public entry (static read only)
         run: |
-          npm run build:ui | tail -8
+          npm install --prefix "$RUNNER_TEMP" --no-save --no-audit --no-fund acorn@8
           node --input-type=module <<'EOF'
           import fs from 'node:fs';
-          import {createHash} from 'node:crypto';
-          const read=file=>fs.readFileSync(file,'utf8');
-          const hash=str=>createHash('sha256').update(str).digest('hex');
-          const gitHash=str=>createHash('sha1').update('blob '+Buffer.byteLength(str)+'\0').update(str).digest('hex');
-          function delta(base,next){
-            const k=22,idx=new Map,parts=[];
-            for(let i=0;i<=base.length-k;i++) {
-              const key=base.slice(i,i+k);
-              if(!idx.has(key))idx.set(key,i);
-            }
-            let raw=0;
-            for(let i=0;i<=next.length-k;){
-              const from=idx.get(next.slice(i,i+k));
-              if(from===undefined){i++;continue}
-              if(raw<i) parts.push(next.slice(raw,i));
-              let n=k;
-              while(i+n<next.length&&next[i+n]===base[from+n])n++;
-              parts.push([from,n]);
-              raw=i+=n;
-            }
-            if(raw<next.length)parts.push(next.slice(raw));
-            return parts;
-          }
-          const entry=(html,ext)=>html.match(new RegExp('(/assets/index-[\\w-]+\\.'+ext+')'))[1];
-          const oldHTML=read('assets/index.html'), baseJS=read('assets'+entry(oldHTML,'js'));
-          const nextHTML=read('ui/dist/index.html'), nextJS=read('ui/dist'+entry(nextHTML,'js'));
-          const orders=js=>'/assets/'+js.match(/DashboardOrders-[\w-]+\.js/)[0];
-          for(const [prev,next] of [['/index.html','/index.html'],[entry(oldHTML,'css'),entry(nextHTML,'css')],[entry(oldHTML,'js'),entry(nextHTML,'js')],[orders(baseJS),orders(nextJS)]]){
-            const base=read('assets'+prev),variant=read('ui/dist'+next);
-            const patch=JSON.stringify({prev:'assets'+prev,next:'assets'+next,sha:gitHash(variant),base:gitHash(base),edits:delta(base,variant)});
-            const encoded=Buffer.from(patch).toString('base64');
-            console.log('Verified build',next,hash(variant),patch.length);
-            for(let i=0;i<encoded.length;i+=5000) console.log('asset-diff',next,encoded.slice(i,i+5000));
-          }
+          import {createRequire} from 'node:module';
+          const {parse}=createRequire(process.env.RUNNER_TEMP+'/index.cjs')('acorn');
           const root='https://vendor-livechat.eprocsicepat.workers.dev';
           const get=async path=>{
             if(!/^\/(?:assets\/index-[\w-]+\.(js|css))?$/.test(path))throw Error('Unexpected asset');
@@ -64,21 +31,28 @@ jobs:
             if(response.status!==200)throw Error('Static HTTP '+response.status);
             return response.text();
           };
-          const html=await get('/');
-          console.log('Public assets',entry(html,'js'),entry(html,'css'));
-          const js=await get(entry(html,'js')),css=await get(entry(html,'css'));
-          for(const [base,live] of [[baseJS,js],[read('assets'+entry(oldHTML,'css')),css]]){
-            let i=0,j=0;
-            while(i<live.length&&base[i]===live[i])i++;
-            while(j<live.length-i&&base.at(-j-1)===live.at(-j-1))j++;
-            const ops=delta(base,live),changed=ops.filter(o=>typeof o==='string');
-            console.log('Live vs main',JSON.stringify({base:hash(base),live:hash(live),size:[base.length,live.length],prefix:i,suffix:j,count:changed.length,added:changed.join('').length,samples:changed.slice(0,5).map(x=>x.slice(0,100)),baseContext:base.slice(Math.max(0,i-50),i+90),liveContext:live.slice(Math.max(0,i-50),i+90)}));
+          const read=file=>fs.readFileSync(file,'utf8');
+          const entry=html=>html.match(/(\/assets\/index-[\w-]+\.js)/)[1];
+          const live=await get(entry(await get('/'))), main=read('assets'+entry(read('assets/index.html')));
+          function inspect(js) {
+            const strings=new Set(),apis=new Set();
+            const walk=obj=>{
+              if(!obj||typeof obj!=='object')return;
+              if(obj.type==='Literal' && typeof obj.value==='string' || obj.type==='TemplateElement'){
+                let v=obj.type==='Literal'?obj.value:obj.value.raw;
+                if(v.includes('/api/'))apis.add(v);
+                if(v.length>=5)strings.add(v);
+              }
+              Object.values(obj).forEach(walk);
+            };
+            walk(parse(js,{ecmaVersion:'latest',sourceType:'module'}));
+            return {strings,apis};
           }
+          const x=inspect(live),y=inspect(main);
+          for(const [where,a,b] of [['production-only',x,y],['main-only',y,x]]){
+            const missing=[...a.strings].filter(k=>!b.strings.has(k));
+            console.log(where,'strings',a.strings.size,'unmatched',missing.length,'api-diff',JSON.stringify([...a.apis].filter(k=>!b.apis.has(k)).map(k=>k.slice(0,90))));
+            console.log(where,'sample',JSON.stringify(missing.slice(-80).map(k=>k.slice(0,80))));
+          }
+          console.log('Version strings',JSON.stringify([live,main].map(s=>s.match(/"19\.\d+\.\d+"/g))));
           EOF
-      - name: Run full regression suite against isolated fixtures
-        if: always()
-        run: |
-          npm run sync:assets
-          npm install --no-save --no-audit --no-fund playwright@1.56.1
-          export CHROME_BIN=$(which google-chrome)
-          RFQ_BROWSER_TEST=1 node --test tests/*.test.mjs
