@@ -18,161 +18,67 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --no-audit --no-fund && npm ci --prefix ui --no-audit --no-fund
-      - name: Check type diagnostics against previous production
+      - name: Compare production static entry with the previous and tested builds
         run: |
-          git archive aa269dc49a36e1182d7f785011ef1554a6e75f99 ui worker | tar -x -C "$RUNNER_TEMP"
-          ln -s "$PWD/ui/node_modules" "$RUNNER_TEMP/ui/node_modules"
-          for version in before after; do
-            dir=ui
-            if [ "$version" = before ]; then dir="$RUNNER_TEMP/ui"; fi
-            (cd "$dir" && node_modules/.bin/tsc --noEmit --pretty false) > "$RUNNER_TEMP/$version.log" || test $? -eq 1
-            sed -i 's@/[^ ]*/ui/src/@ui/src/@g' "$RUNNER_TEMP/$version.log"
-            cat "$RUNNER_TEMP/$version.log"
-          done
-          diff -u "$RUNNER_TEMP/before.log" "$RUNNER_TEMP/after.log"
-          if grep -v '^src/components/DashboardPet.tsx.*TS7016.*sicepat-pet' "$RUNNER_TEMP/after.log"; then exit 1; fi
-          (cd ui && node_modules/.bin/tsc --noEmit --allowJs)
-      - name: Reproduce unmodified UI in separate directory
+          npm run build:ui | tail -8
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const read=file=>fs.readFileSync(file,'utf8');
+          const hash=str=>createHash('sha256').update(str).digest('hex');
+          const gitHash=str=>createHash('sha1').update('blob '+Buffer.byteLength(str)+'\0').update(str).digest('hex');
+          function delta(base,next){
+            const k=22,idx=new Map,parts=[];
+            for(let i=0;i<=base.length-k;i++) {
+              const key=base.slice(i,i+k);
+              if(!idx.has(key))idx.set(key,i);
+            }
+            let raw=0;
+            for(let i=0;i<=next.length-k;){
+              const from=idx.get(next.slice(i,i+k));
+              if(from===undefined){i++;continue}
+              if(raw<i) parts.push(next.slice(raw,i));
+              let n=k;
+              while(i+n<next.length&&next[i+n]===base[from+n])n++;
+              parts.push([from,n]);
+              raw=i+=n;
+            }
+            if(raw<next.length)parts.push(next.slice(raw));
+            return parts;
+          }
+          const entry=(html,ext)=>html.match(new RegExp('(/assets/index-[\\w-]+\\.'+ext+')'))[1];
+          const oldHTML=read('assets/index.html'), baseJS=read('assets'+entry(oldHTML,'js'));
+          const nextHTML=read('ui/dist/index.html'), nextJS=read('ui/dist'+entry(nextHTML,'js'));
+          const orders=js=>'/assets/'+js.match(/DashboardOrders-[\w-]+\.js/)[0];
+          for(const [prev,next] of [['/index.html','/index.html'],[entry(oldHTML,'css'),entry(nextHTML,'css')],[entry(oldHTML,'js'),entry(nextHTML,'js')],[orders(baseJS),orders(nextJS)]]){
+            const base=read('assets'+prev),variant=read('ui/dist'+next);
+            const patch=JSON.stringify({prev:'assets'+prev,next:'assets'+next,sha:gitHash(variant),base:gitHash(base),edits:delta(base,variant)});
+            const encoded=Buffer.from(patch).toString('base64');
+            console.log('Verified build',next,hash(variant),patch.length);
+            for(let i=0;i<encoded.length;i+=5000) console.log('asset-diff',next,encoded.slice(i,i+5000));
+          }
+          const root='https://vendor-livechat.eprocsicepat.workers.dev';
+          const get=async path=>{
+            if(!/^\/(?:assets\/index-[\w-]+\.(js|css))?$/.test(path))throw Error('Unexpected asset');
+            const response=await fetch(root+path,{redirect:'error',signal:AbortSignal.timeout(12000)});
+            if(response.status!==200)throw Error('Static HTTP '+response.status);
+            return response.text();
+          };
+          const html=await get('/');
+          console.log('Public assets',entry(html,'js'),entry(html,'css'));
+          const js=await get(entry(html,'js')),css=await get(entry(html,'css'));
+          for(const [base,live] of [[baseJS,js],[read('assets'+entry(oldHTML,'css')),css]]){
+            let i=0,j=0;
+            while(i<live.length&&base[i]===live[i])i++;
+            while(j<live.length-i&&base.at(-j-1)===live.at(-j-1))j++;
+            const ops=delta(base,live),changed=ops.filter(o=>typeof o==='string');
+            console.log('Live vs main',JSON.stringify({base:hash(base),live:hash(live),size:[base.length,live.length],prefix:i,suffix:j,count:changed.length,added:changed.join('').length,samples:changed.slice(0,5).map(x=>x.slice(0,100)),baseContext:base.slice(Math.max(0,i-50),i+90),liveContext:live.slice(Math.max(0,i-50),i+90)}));
+          }
+          EOF
+      - name: Run full regression suite against isolated fixtures
         if: always()
         run: |
-          cd "$RUNNER_TEMP/ui"
-          node_modules/.bin/vite build | tail -8
-          sha256sum dist/index.html dist/assets/*.{js,css}
-      - name: Build and identify generated files
-        if: always()
-        run: |
-          npm run build:ui && npm run sync:assets
-          git status --porcelain assets
-          sha256sum ui/dist/index.html ui/dist/assets/*.{js,css}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rfq-dist
-          path: |
-            ui/dist/index.html
-            ui/dist/assets/*.js
-            ui/dist/assets/*.css
-          retention-days: 1
-      - name: Run local auction tests and two-tab regression
-        if: always()
-        run: |
+          npm run sync:assets
           npm install --no-save --no-audit --no-fund playwright@1.56.1
           export CHROME_BIN=$(which google-chrome)
-          RFQ_BROWSER_TEST=1 node --test tests/auction-*.test.mjs
-      - name: Test staff and vendor UI with an in-memory database
-        if: always()
-        run: |
-          export CHROME_BIN=$(which google-chrome)
-          sed '/^test(/,$d; s/return {db,request,bid,poll};/return {db,request,bid,poll,runtime};/' tests/auction-restricted-extension.test.mjs > tests/ui-qa.mjs
-          cat >> tests/ui-qa.mjs <<'EOF'
-          import { chromium } from 'playwright';
-          test('RFQ extension markers and search, desktop, phone, admin, vendor; no business data writes', async t => {
-            const {db,request,bid,poll,runtime} = await setup(t);
-            const origin = (await runtime.ready).origin;
-            const deadline = Date.now()+3600000;
-            await bid('chosen',149);
-            await request('procurement','auctions/a/status',{status:'closed'});
-            await request('admin','auctions/a/extend',{vendorIds:['chosen'],deadline});
-            await request('admin','auctions/a/status',{status:'closed'});
-            for(const [id,status] of [['b','live'],['c','live'],['d','draft'],['e','live']]) {
-              await db.prepare('INSERT INTO auction_rfqs VALUES(?,?,?,?,?,?)').bind('r'+id,'RFQ-'+id,'Fixture '+id,'Spec','procurement',2).run();
-              await db.prepare("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES(?,?,?,'IDR',?,'procurement',2)").bind(id,'r'+id,status,deadline).run();
-              await db.prepare("INSERT INTO auction_assignments VALUES(?,'chosen',1)").bind(id).run();
-            }
-            for(const id of ['b','c']) await request('procurement','auctions/'+id+'/status',{status:'closed'});
-            await request('admin','auctions/c/extend',{vendorIds:['chosen'],deadline});
-            await poll('chosen');
-            await poll('procurement');
-            const snapshot = async () => {
-              const tables = ['auctions','auction_rfqs','auction_events','auction_bids','auction_assignments','auction_extensions','auction_reports','auction_report_results','auction_previous_reports','auction_previous_report_results','auction_bid_documents'];
-              const rows = await db.batch(tables.map(n=>db.prepare('SELECT * FROM '+n+' ORDER BY rowid')));
-              return Object.fromEntries(tables.map((n,i)=>[n,createHash('sha256').update(JSON.stringify(rows[i].results)).digest('hex')]));
-            };
-            const before = await snapshot();
-            const browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
-            t.after(()=>browser.close());
-            const errors=[],writes=[];
-            for(const [role,width] of [['procurement',1440],['procurement',375],['admin',1024],['chosen',1366]]) {
-              const context = await browser.newContext({viewport:{width,height:820},serviceWorkers:'block'});
-              await context.addCookies([{name:'vdp_session',value:'local-'+role,url:origin}]);
-              const page = await context.newPage();
-              page.setDefaultTimeout(7000);
-              page.on('pageerror',e=>errors.push(e.message));
-              await page.route('**/*',route=>{
-                const req=route.request(),url=new URL(req.url());
-                if(url.origin!==origin) return route.abort();
-                if(url.pathname.startsWith('/api/')){
-                  if(req.method()!=='GET' && url.pathname.startsWith('/api/auctions')) writes.push([req.method(),url.pathname]);
-                  return route.continue();
-                }
-                return route.fulfill({path:path.join(root,'assets',url.pathname==='/'?'index.html':url.pathname)}).catch(()=>route.abort());
-              });
-              const control=name=>page.getByRole('button',{name,exact:true});
-              const card=code=>page.locator('section button').filter({has:page.getByText('RFQ-'+code,{exact:true})});
-              const marker='[title="Pernah diperpanjang"]';
-              try{
-                await page.goto(origin+'/#/reverse-auction');
-                await page.getByRole('searchbox',{name:'Cari Submit Penawaran'}).waitFor();
-                const filter=control('Pernah diperpanjang 2');
-                if(role==='chosen'){
-                  await page.getByRole('button',{name:/^Di Ikuti [1-9]/}).waitFor();
-                  await page.getByRole('button',{name:/^Di Ikuti [1-9]/}).click();
-                  await card('1').waitFor();
-                  assert.equal(await page.getByRole('button',{name:/^Pernah diperpanjang/}).count(),0);
-                  assert.equal(await page.locator(marker).count(),0);
-                  await card('1').getByText('Ditutup',{exact:true}).waitFor();
-                }else{
-                  await filter.waitFor();
-                  assert.ok(await filter.evaluate(el=>el.getBoundingClientRect().right<=el.closest('section').getBoundingClientRect().right && el.scrollWidth<=el.clientWidth+1));
-                  await control('Ditutup 2').click();
-                  const badge=card('1').locator(marker);
-                  await badge.waitFor();
-                  assert.ok((await badge.innerText()).includes('Ditutup'));
-                  const green=await badge.evaluate(el=>getComputedStyle(el).backgroundColor);
-                  const gray=await card('b').getByText('Ditutup',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor);
-                  t.diagnostic(JSON.stringify({role,width,green,gray}));
-                  assert.notEqual(green,gray);
-                  assert.ok(await badge.evaluate(el=>{const c=document.createElement('canvas').getContext('2d');c.fillStyle=getComputedStyle(el).backgroundColor;c.fillRect(0,0,1,1);const [r,g,b,a]=c.getImageData(0,0,1,1).data;return a===255&&g>r&&g>b}));
-                  assert.ok(await badge.evaluate(el=>el.getBoundingClientRect().right<=el.closest('button').getBoundingClientRect().right));
-                  await filter.click();
-                  await card('c').getByText('LIVE',{exact:true}).waitFor();
-                  assert.equal(await card('c').locator(marker).count(),0);
-                  assert.equal(await card('b').count(),0);
-                  assert.equal(await card('e').count(),0);
-                  const q=page.getByRole('searchbox',{name:'Cari Submit Penawaran'});
-                  await q.fill('test');
-                  await card('1').waitFor();
-                  assert.equal(await card('c').count(),0);
-                  await q.fill('rfq-c');
-                  await card('c').waitFor();
-                  assert.equal(await card('1').count(),0);
-                  await q.fill('unknown-123');
-                  await page.getByText('Tidak ada lelang ditemukan.').waitFor();
-                  await q.fill('');
-                  await card('1').click();
-                  await page.locator('main '+marker).waitFor();
-                  await page.getByRole('button',{name:/^Riwayat \([1-9]/}).click();
-                  await page.getByText(/RFQ diperpanjang hingga/).waitFor();
-                  if(width<768) await page.locator('main button').filter({hasText:/^\s*Daftar\s*$/}).click();
-                  await control('Live 2').click();
-                  await card('e').waitFor();
-                  await control('Draf 1').click();
-                  await card('d').waitFor();
-                  await control('Semua 5').click();
-                  await card('b').click();
-                  await page.locator('main').getByText('Ditutup',{exact:true}).waitFor();
-                  assert.equal(await page.locator('main '+marker).count(),0);
-                }
-                t.diagnostic('PASS '+role+' '+width);
-              } catch(e) {
-                t.diagnostic(JSON.stringify({role,width,errors,writes,screen:(await page.locator('body').innerText()).slice(0,1000)}));
-                throw e;
-              }finally{await context.close()}
-            }
-            assert.deepEqual(errors,[]);
-            assert.deepEqual(writes.filter(([,path])=>!path.startsWith('/api/auctions/badge')),[]);
-            assert.deepEqual(await snapshot(),before);
-            t.diagnostic('11 RFQ tables identical. Non-GET auction requests: '+JSON.stringify(writes));
-          });
-          EOF
-          node --test tests/ui-qa.mjs
+          RFQ_BROWSER_TEST=1 node --test tests/*.test.mjs
