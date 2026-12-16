@@ -90,6 +90,8 @@ test('a followed RFQ stays in vendor history after close and is read-only', asyn
   await request('procurement','auctions/a/status',{status:'closed'});
   const closed = await poll('chosen',live);
   assert.equal(closed.auctions[0].status,'closed');
+  assert.equal((await poll('procurement')).auctions[0].was_extended,0);
+  assert.equal('was_extended' in closed.auctions[0],false);
   assert.equal(closed.selectedDetail.auction.status,'closed');
   assert.equal((await poll('chosen',closed)).listUnchanged,true);
   const detail = await request('chosen','auctions/a');
@@ -156,7 +158,10 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   assert.equal((await poll('chosen',updated)).selectedDetail.unchanged,true);
   const admin = await request('admin','auctions/a');
   assert.deepEqual([...admin.auction.extension.vendorIds].sort(),extension.vendorIds);
-  assert.equal((await poll('procurement')).auctions[0].status,'live');
+  const extendedList = await poll('procurement');
+  assert.equal(extendedList.auctions[0].status,'live');
+  assert.equal(extendedList.auctions[0].was_extended,1);
+  assert.equal('was_extended' in updated.auctions[0],false);
   assert.deepEqual((await poll('other')).auctions,[]);
   assert.deepEqual((await poll('outsider')).auctions,[]);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM auction_assignments WHERE auction_id='a' AND vendor_id='outsider'").first('n'),0);
@@ -187,6 +192,11 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   assert.equal((await request('other','dashboard')).activity[0].status,'closed');
   assert.equal((await request('chosen','dashboard')).activity[0].status,'live');
   await request('admin','auctions/a/status',{status:'closed'});
+  const closedList = await poll('procurement',extendedList);
+  assert.equal(closedList.auctions[0].status,'closed');
+  assert.equal(closedList.auctions[0].extension,undefined);
+  assert.equal(closedList.auctions[0].was_extended,1);
+  assert.equal((await poll('procurement',closedList)).listUnchanged,true);
   const final = await request('procurement','auctions/a/report');
   assert.deepEqual(final.results.filter(row=>row.bid_count).map(row=>[row.vendor_id,row.rank,row.amount,row.bid_count]),
     [['chosen',1,120,2],['other',2,150,1]]);
@@ -195,6 +205,9 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   assert.deepEqual((await poll('chosen')).auctions,[]);
   await bid('chosen',90,404);
   await bid('other',100);
+  const repeated = await poll('procurement');
+  assert.equal(repeated.auctions.length,1);
+  assert.equal(repeated.auctions[0].was_extended,1);
 });
 
 test('timeout permits a restricted extension, fixes its deadline and regenerates the final report at expiry', async t => {
@@ -209,6 +222,8 @@ test('timeout permits a restricted extension, fixes its deadline and regenerates
   await bid('chosen',99,[403,404,409],deadline);
   const end = await poll('chosen',active);
   assert.equal(end.auctions[0].status,'closed');
+  assert.equal((await poll('admin')).auctions[0].was_extended,1);
+  assert.equal('was_extended' in end.auctions[0],false);
   assert.equal(end.selectedDetail.auction.status,'closed');
   assert.deepEqual(end.selectedDetail.bids.map(row => row.vendor_id),['chosen']);
   const final = await request('admin','auctions/a/report');

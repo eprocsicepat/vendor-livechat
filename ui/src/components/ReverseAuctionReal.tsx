@@ -39,6 +39,7 @@ type AuctionRow = {
   currency: string;
   deadline: number;
   extension?: ReverseAuction['extension'];
+  was_extended?: 0 | 1;
   completed_at?: number | null;
   paused_remaining_ms: number | null;
   rfq_version: number;
@@ -393,6 +394,7 @@ export default function ReverseAuctionReal({
         title: row.title,
         status: STATUS_TO_UI[row.status],
         extension: row.extension,
+        everExtended: row.was_extended === 1,
         secondsLeft: secondsLeft(row, serverTime),
         deadline: deadlineLabel(row),
         rule: ruleLabel(row),

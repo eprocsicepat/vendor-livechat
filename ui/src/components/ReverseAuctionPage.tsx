@@ -76,7 +76,7 @@ interface ReverseAuctionPageProps {
   onSignOut?: () => void;
 }
 
-type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti';
+type AuctionFilter = 'Semua' | 'Live' | 'Draf' | 'Ditutup' | 'Di Ikuti' | 'Pernah diperpanjang';
 type DetailTab = 'ringkasan' | 'detail' | 'diskusi' | 'riwayat' | 'vendor';
 
 interface DriveStatus {
@@ -130,7 +130,18 @@ function formatDateTimeWIB(ms: number): string {
   return `${d.getUTCDate()} ${SUMMARY_MONTHS_ID[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}.${mm} WIB`;
 }
 
-function StatusBadge({ status }: { status: AuctionStatus }) {
+function wasExtended(auction: ReverseAuction): boolean {
+  return Boolean(auction.everExtended || auction.extension);
+}
+
+function StatusBadge({ status, extended }: { status: AuctionStatus; extended?: boolean }) {
+  if (status === 'Ditutup' && extended) {
+    return (
+      <span title="Pernah diperpanjang" className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-100 text-green-900 whitespace-nowrap shrink-0">
+        <span aria-hidden="true">✓ </span>Ditutup<span className="sr-only"> · Pernah diperpanjang</span>
+      </span>
+    );
+  }
   if (status === 'Live') {
     return (
       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap shrink-0">
@@ -512,7 +523,7 @@ export default function ReverseAuctionPage({
     if (simulationRole === 'procurement') {
       setCurrentFilter((prev) => (prev === 'Di Ikuti' ? 'Semua' : prev));
     } else {
-      setCurrentFilter((prev) => (prev === 'Draf' ? 'Semua' : prev));
+      setCurrentFilter((prev) => (prev === 'Draf' || prev === 'Pernah diperpanjang' ? 'Semua' : prev));
     }
   }, [simulationRole, activeVendorId, activeProcurementId]);
 
@@ -699,6 +710,7 @@ export default function ReverseAuctionPage({
       Ditutup: roleVisibleAuctions.filter(
         (a) => a.status === 'Ditutup' || a.status === 'Dibatalkan'
       ).length,
+      'Pernah diperpanjang': roleVisibleAuctions.filter(wasExtended).length,
       'Di Ikuti': roleVisibleAuctions.filter(isAuctionFollowedByActiveVendor).length,
     }),
     [roleVisibleAuctions, inAllTab, isAuctionFollowedByActiveVendor]
@@ -714,6 +726,7 @@ export default function ReverseAuctionPage({
           a.deadline.toLowerCase().includes(q) ||
           a.spec.toLowerCase().includes(q);
         if (!matchQ) return false;
+        if (currentFilter === 'Pernah diperpanjang') return wasExtended(a);
         if (currentFilter === 'Semua') return inAllTab(a);
         if (currentFilter === 'Live') return a.status === 'Live' || a.status === 'Paused';
         if (currentFilter === 'Draf') return a.status === 'Draf';
@@ -1548,7 +1561,7 @@ export default function ReverseAuctionPage({
               {(
                 (simulationRole === 'vendor'
                   ? ['Semua', 'Live', 'Di Ikuti']
-                  : ['Semua', 'Live', 'Draf', 'Ditutup']) as AuctionFilter[]
+                  : ['Semua', 'Live', 'Draf', 'Ditutup', 'Pernah diperpanjang']) as AuctionFilter[]
               ).map((key) => {
                 const active = currentFilter === key;
                 return (
@@ -1594,7 +1607,7 @@ export default function ReverseAuctionPage({
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-mono text-slate-400">{a.id}</span>
                       <span className="flex-1 text-[10.5px] leading-tight text-slate-500">{a.deadline}</span>
-                      <StatusBadge status={a.status} />
+                      <StatusBadge status={a.status} extended={simulationRole === 'procurement' && wasExtended(a)} />
                     </span>
                     <span className="block text-xs font-bold text-slate-900 leading-snug">
                       {a.title}
@@ -2172,7 +2185,7 @@ export default function ReverseAuctionPage({
                       >
                         <i className="bi bi-arrow-left" /> Daftar
                       </button>
-                      <StatusBadge status={selectedAuction.status} />
+                      <StatusBadge status={selectedAuction.status} extended={simulationRole === 'procurement' && wasExtended(selectedAuction)} />
                       <span className="font-mono">
                         {selectedAuction.id} · {selectedAuction.rfq}
                       </span>
