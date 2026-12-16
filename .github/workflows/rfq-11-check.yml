@@ -20,7 +20,7 @@ jobs:
       - run: npm ci --no-audit --no-fund && npm ci --prefix ui --no-audit --no-fund
       - name: Check type diagnostics against previous production
         run: |
-          git archive aa269dc49a36e1182d7f785011ef1554a6e75f99 ui | tar -x -C "$RUNNER_TEMP"
+          git archive aa269dc49a36e1182d7f785011ef1554a6e75f99 ui worker | tar -x -C "$RUNNER_TEMP"
           ln -s "$PWD/ui/node_modules" "$RUNNER_TEMP/ui/node_modules"
           for version in before after; do
             dir=ui
@@ -31,7 +31,13 @@ jobs:
           done
           diff -u "$RUNNER_TEMP/before.log" "$RUNNER_TEMP/after.log"
           if grep -v '^src/components/DashboardPet.tsx.*TS7016.*sicepat-pet' "$RUNNER_TEMP/after.log"; then exit 1; fi
-          cd ui && node_modules/.bin/tsc --noEmit --allowJs
+          (cd ui && node_modules/.bin/tsc --noEmit --allowJs)
+      - name: Reproduce unmodified UI in separate directory
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/ui"
+          node_modules/.bin/vite build | tail -8
+          sha256sum dist/index.html dist/assets/*.{js,css}
       - name: Build and identify generated files
         if: always()
         run: |
@@ -147,7 +153,7 @@ jobs:
                   await page.locator('main '+marker).waitFor();
                   await page.getByRole('button',{name:/^Riwayat \([1-9]/}).click();
                   await page.getByText(/RFQ diperpanjang hingga/).waitFor();
-                  if(width<768) await control('Daftar').click();
+                  if(width<768) await page.locator('main button').filter({hasText:/^\s*Daftar\s*$/}).click();
                   await control('Live 2').click();
                   await card('e').waitFor();
                   await control('Draf 1').click();
