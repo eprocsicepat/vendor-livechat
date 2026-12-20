@@ -171,6 +171,15 @@ def touch_desktop(b):
             p.wait_for_timeout(380)
             check(p,'admin',False)
             assert reading()==before,(before,reading())
+        # Desktop zoom 80% -> 100% -> 80% switches between table and cards.
+        p.set_viewport_size({'width':980,'height':1792})
+        p.wait_for_timeout(300)
+        cards=reading()
+        assert cards[5]=='grid' and cards[4]==before[4],(before,cards)
+        p.set_viewport_size({'width':1225,'height':2240})
+        p.wait_for_timeout(300)
+        restored=reading()
+        assert abs(restored[2]-before[2])<=1 and restored[3:]==before[3:],(before,restored)
         # A second tap after dismissal can use the page normally.
         table.evaluate("el=>{el.ownerDocument.scrollingElement.scrollTop=0}")
         p.touchscreen.tap(*center(field))
@@ -178,6 +187,50 @@ def touch_desktop(b):
         assert not errors,errors
         print('PASS desktop touch overlay, outside tap, unchanged table and scroll',before,flush=True)
     finally:p.context.close()
+
+def pinch_zoom(b):
+    for w,h in [(390,844),(844,390),(320,568)]:
+        p,errors=setup(b,'admin',w,h)
+        cdp=p.context.new_cdp_session(p)
+        def scale(value):
+            cdp.send('Emulation.setPageScaleFactor',{'pageScaleFactor':value})
+            p.wait_for_function('s=>Math.abs(visualViewport.scale-s)<.01',arg=value)
+            p.wait_for_timeout(100)
+        def page():
+            data=p.locator(RAIL).evaluate("""r=>{
+              const v=visualViewport, pet=document.querySelector('sicepat-pet').getBoundingClientRect()
+              const inside=b=>b.left>=v.offsetLeft-1&&b.top>=v.offsetTop-1&&
+                b.right<=v.offsetLeft+v.width+1&&b.bottom<=v.offsetTop+v.height+1
+              const buttons=[...r.querySelectorAll('button')].filter(b=>b.getClientRects().length)
+              const bad=buttons.filter(b=>{
+                const a=b.getBoundingClientRect(), l=b.querySelector('.pv-rail-name')?.getBoundingClientRect()
+                return !inside(a)||(a.left<pet.right&&a.right>pet.left&&a.top<pet.bottom&&a.bottom>pet.top)||
+                  (l&&(l.top<a.top-1||l.bottom>a.bottom+1||l.left<a.left-1||l.right>a.right+1))
+              })
+              return {bad:bad.map(b=>b.innerText),pet:inside(pet),keys:buttons.map(b=>b.dataset.menu).filter(Boolean),
+                profile:buttons.some(b=>b.classList.contains('pv-rail-profile'))}
+            }""")
+            assert data['pet'] and data['profile'] and not data['bad'],(w,h,data)
+            return set(data['keys'])
+        try:
+            scale(1.25)
+            tap(p,HANDLE)
+            for factor in (1.25,1.5,2,3,1.5):
+                scale(factor)
+                seen=page()
+                for _ in range(len(MENUS['admin'])-1):
+                    if seen==set(MENUS['admin']):break
+                    tap(p,RAIL+' .pv-next')
+                    seen.update(page())
+                assert seen==set(MENUS['admin']),(factor,w,h,seen)
+            if w==390:
+                box=p.locator(RAIL+' [data-menu="projects"]').bounding_box()
+                p.touchscreen.tap(box['x']+box['width']-3,box['y']+box['height']/2)
+                p.wait_for_function("()=>location.hash==='#/projects'")
+                assert p.locator('sicepat-pet[data-spm-edge]').count()==1
+            assert not errors,errors
+            print('PASS pinch zoom, pager and separate targets',w,h,flush=True)
+        finally:p.context.close()
 
 def timing(b):
     p,errors=setup(b,'admin',390,844,'no-preference')
@@ -242,10 +295,12 @@ if __name__=='__main__':
         b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         if 'time' in sys.argv:timing(b)
         elif 'overlay' in sys.argv:touch_desktop(b)
+        elif 'zoom' in sys.argv:pinch_zoom(b)
         elif 'switch' in sys.argv:switches(b)
         else:
             for role,w,h in [('admin',390,844),('vendor',360,640),('procurement',375,667),('admin',320,568),('admin',740,360),('admin',1225,2240),('admin',1366,900)]:
                 sweep(b,role,w,h)
             switches(b)
             touch_desktop(b)
+            pinch_zoom(b)
         b.close()

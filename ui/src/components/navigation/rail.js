@@ -312,6 +312,19 @@ function createRail(){
     return a;
   }
   motionQuery.addEventListener('change',()=>{if(reduced)stopSequence()});
+  // Pinch zoom dan pan mengubah bagian layar yang terlihat tanpa mengubah innerWidth.
+  function screenBox(){
+    const view=window.visualViewport;
+    return {
+      w:Math.min(innerWidth,view?.width||innerWidth),
+      h:Math.min(innerHeight,view?.height||innerHeight),
+      x:Math.max(0,view?.offsetLeft||0),y:Math.max(0,view?.offsetTop||0)
+    };
+  }
+  function pan({x,y}){
+    rail.style.setProperty('--visible-x',x+'px');
+    rail.style.setProperty('--visible-y',y+'px');
+  }
   function place(){
     rail.dataset.side=(anchor||dock).x>.5?'right':'left';
     rail.dataset.edge=anchor?.y>.5?'bottom':'top';
@@ -323,14 +336,13 @@ function createRail(){
     }
     rail.setAttribute('data-floating','');
     const w=rail.offsetWidth,h=rail.offsetHeight;
-    const side=handle.offsetWidth,half=side/2;
-    const view=window.visualViewport;
-    const usable=view?.scale===1&&view.height>0?Math.min(innerHeight,view.height):innerHeight;
-    const cx=half+anchor.x*(innerWidth-side),cy=half+anchor.y*(usable-side);
+    const halfX=handle.offsetWidth/2,halfY=handle.offsetHeight/2;
+    const view=screenBox();
+    const cx=halfX+anchor.x*(view.w-2*halfX),cy=halfY+anchor.y*(view.h-2*halfY);
     rail.style.setProperty('--w',w+'px');
     rail.style.setProperty('--h',h+'px');
-    rail.style.setProperty('--x',(cx-(right()?w-half:half))+'px');
-    rail.style.setProperty('--y',(cy-(bottom()?h-half:half))+'px');
+    rail.style.setProperty('--x',(cx-(right()?w-halfX:halfX))+'px');
+    rail.style.setProperty('--y',(cy-(bottom()?h-halfY:halfY))+'px');
   }
   // Kartu utama dan profil diberi ruang sebelum memperkecil huruf.
   let pageIndex=0,totalPages=1,previousCapacity=0;
@@ -366,19 +378,17 @@ function createRail(){
     }
   }
   function fit(){
-    const viewport=window.visualViewport;
-    const visible=viewport&&viewport.scale===1&&viewport.height>0;
+    const view=screenBox();
     const px=(k,n)=>rail.style.setProperty(k,n+'px');
-    if(visible){
-      px('--visible-h',Math.min(innerHeight,viewport.height));
-      px('--visible-y',Math.max(0,viewport.offsetTop||0));
-    }else{
-      rail.style.removeProperty('--visible-h');rail.style.removeProperty('--visible-y');
-    }
+    pan(view);
+    px('--visible-w',view.w);
+    px('--visible-h',view.h);
+    // Hitung ruang untuk pegangan SiGesit di sisi seberang sebelum memilih kolom.
+    rail.dataset.side=(anchor||dock).x>.5?'right':'left';
     const css=getComputedStyle(rail);
-    const inset=Math.max(14,Math.min(26,innerWidth*.0165));
-    const h=parseFloat(css.maxHeight)||((visible?viewport.height:innerHeight)-2*inset);
-    const w=parseFloat(css.maxWidth)||(innerWidth-2*inset);
+    const inset=Math.max(14,Math.min(26,view.w*.0165));
+    const h=parseFloat(css.maxHeight)||(view.h-2*inset);
+    const w=parseFloat(css.maxWidth)||(view.w-2*inset);
     const list=allowedMenus();
     const p=planMenu(h,w,list.length+1);
     const perPage=p.slots;
@@ -402,15 +412,16 @@ function createRail(){
       indicator.setAttribute('aria-label','Halaman '+(pageIndex+1)+' dari '+totalPages);
     }
     px('--gap',p.gap);px('--row',p.row);
-    px('--type',Math.floor(p.size*10)/10);
+    px('--type',Math.floor(Math.min(p.size,w*.135)*10)/10);
     px('--lip',Math.min(15,Math.max(9,p.row*.307)));
-    px('--art',Math.min(p.slim?17:21,Math.floor(p.row*.55)));
+    px('--art',Math.min(p.slim?17:21,Math.floor(p.row*.55),w*.17));
     px('--badge',Math.min(p.slim?16:20,Math.floor(p.row*.53)));
-    px('--avatar',Math.min(p.slim?21:30,Math.floor(p.row*.7)));
+    px('--avatar',Math.min(p.slim?21:30,Math.floor(p.row*.7),w*.21));
     rail.style.setProperty('--cols',String(p.cols));
     rail.style.setProperty('--deck',p.cols===1?'var(--rail-width)':(p.cols*236+(p.cols-1)*p.gap)+'px');
     rail.toggleAttribute('data-slim',p.slim);
     rail.toggleAttribute('data-narrow',w<144);
+    rail.toggleAttribute('data-compact',w<112 && isOpen());
     rail.toggleAttribute('data-wide',p.cols>1);
     rail.toggleAttribute('data-dense',p.row<38);
   }
@@ -712,10 +723,9 @@ function createRail(){
       else{stopSequence();animations.get(handle)?.cancel()}
     }
     const side=handle.offsetWidth;
-    const view=window.visualViewport,visible=view?.scale===1&&view.height>0;
-    const usable=visible?Math.min(innerHeight,view.height):innerHeight;
-    anchor={x:clamp01((drag.cx+dx-side/2)/Math.max(1,innerWidth-side)),
-            y:clamp01((drag.cy+dy-side/2-(visible?view.offsetTop||0:0))/Math.max(1,usable-side))};
+    const view=screenBox();
+    anchor={x:clamp01((drag.cx+dx-side/2-view.x)/Math.max(1,view.w-side)),
+            y:clamp01((drag.cy+dy-side/2-view.y)/Math.max(1,view.h-side))};
     place();coordinate();
   });
   function endDrag(type,event){
@@ -724,9 +734,8 @@ function createRail(){
     if(!suppressClick){coordinate();armDock();return}
     if(type==='pointercancel'){anchor=last.previous;suppressClick=false}
     else{
-      const view=window.visualViewport;
-      const usable=view?.scale===1&&view.height>0?Math.min(innerHeight,view.height):innerHeight;
-      if(anchor.x*(innerWidth-handle.offsetWidth)<33&&anchor.y*(usable-handle.offsetWidth)<33)anchor=null;
+      const view=screenBox();
+      if(anchor.x*(view.w-handle.offsetWidth)<33&&anchor.y*(view.h-handle.offsetWidth)<33)anchor=null;
     }
     rail.removeAttribute('data-dragging');
     layout();
@@ -779,7 +788,9 @@ function createRail(){
   }
   window.visualViewport?.addEventListener('resize',reflow);
   window.visualViewport?.addEventListener('scroll',()=>{
-    if(window.visualViewport.scale===1)reflow();
+    if(!session)return;
+    pan(screenBox());
+    coordinate();
   },{passive:true});
   window.addEventListener('resize',reflow);
   if(document.fonts)document.fonts.ready.then(reflow);
