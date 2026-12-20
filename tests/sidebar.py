@@ -248,13 +248,19 @@ def timing(b):
       window.elapsed={}
       new MutationObserver(()=>{
         if(rail.dataset.pvMenu==='icon')elapsed.close??=(performance.now()-start)/1000
-        if(!rail.hasAttribute('data-floating'))elapsed.dock??=(performance.now()-start)/1000
+        if(!rail.hasAttribute('data-floating') && !elapsed.dock){
+          elapsed.dock=(performance.now()-start)/1000
+          const handle=rail.querySelector('.pv-rail-brand')
+          elapsed.spider=!!(handle.dataset.edgeMotion||handle.querySelector('.pv-spider-rest')?.getClientRects().length)
+        }
       }).observe(rail,{attributes:true,attributeFilter:['data-pv-menu','data-floating']})
     }""")
     p.wait_for_function('()=>elapsed.dock',timeout=33000)
     t=p.evaluate('elapsed')
     print('timers',t,errors,flush=True)
     assert 14.6<t['close']<16.2 and 29.6<t['dock']<31.2,t
+    assert t['spider'],t
+    p.locator(HANDLE+'[data-edge-motion]').wait_for(timeout=1500)
     assert not errors,errors
     p.context.close()
 

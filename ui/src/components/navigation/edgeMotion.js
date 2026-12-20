@@ -5,7 +5,7 @@ import './edgeMotion.css';
 // Koordinat menggunakan detik dan piksel CSS. Posisi dapat dihitung pada laju bingkai apa pun.
 function makeTrip(start,bounds,dir,friend){
   const radius=12,top=bounds.top+28,base=bounds.bottom-28,floor=bounds.bottom-radius;
-  start=Math.max(top,Math.min(bounds.bottom-(friend?24:28),start));
+  start=Math.max(top+1,Math.min(bounds.bottom-(friend?24:28),start));
   const drop=floor-top;
   const fall=Math.max(.54,Math.min(1.55,Math.sqrt(2*drop/1470)));
   const distance=Math.min(124,bounds.width*.235,bounds.width/2-46);
@@ -22,24 +22,22 @@ function makeTrip(start,bounds,dir,friend){
   const speed=friend?11:12, stride=mobile?16:18;
   const climbTime=d=>d>0?d/speed+1.18:0;
   const rise=climbTime(base-top),firstRise=climbTime(start-top);
-  const delay=friend ? 1.1 : .4;
   const hold=.76,release=.48,settle=.48,rollTime=.78+distance/245;
   const length=hold+release+end+rollTime+settle;
   return {start,dir,friend,top,base,floor,radius,drop,fall,distance,hops,end,rise,firstRise,
-    stride,size,ledge,hold,release,settle,rollTime,delay,firstEnd:delay+firstRise+length,period:rise+length};
+    stride,size,ledge,hold,release,settle,rollTime,firstEnd:firstRise+length,period:rise+length};
 }
 function tripPose(p,elapsed){
   const {start,dir,top,base,floor,radius,drop,fall,distance,hops,end,rise,rollTime,hold,release,settle}=p;
   const clamp=t=>Math.min(1,Math.max(0,t)), smooth=t=>t*t*(3-2*t);
   const pose=(x,y,shape,roll,press,phase)=>({x:dir*x,y,shape,roll:dir*roll,press,phase});
-  let t=elapsed-p.delay,origin=start,duration=p.firstRise;
-  if(t<0)return pose(0,start,0,0,0,'rest');
+  let t=elapsed,origin=start,duration=p.firstRise;
   if(elapsed>=p.firstEnd){
     t=(elapsed-p.firstEnd)%p.period;origin=base;duration=rise;
   }
   const ledge=p.ledge;
-  if(t<duration+hold&&duration>0){
-    const walk=softStep(t/.86),spread=clamp(t/.86)*(1-clamp((t-duration)/hold));
+  if(t<duration+hold){
+    const spread=1-clamp((t-duration)/hold);
     const span=duration-.46,u=clamp((t-.46)/span);
     const travel=origin-top,d=travel*glide(u,Math.min(.50,.72/span));
     // Gerak badan mengikuti pijakan kaki depan dan kaki belakang yang berseberangan.
@@ -53,21 +51,16 @@ function tripPose(p,elapsed){
     const advance=(p.stride/2)*weight*(.27*(pull-beat)+.21*(push-beat));
     const lean=-Math.cos(2*Math.PI*(phase-.155))*weight;
     const shift=-Math.cos(2*Math.PI*(phase-.219))*weight;
-    const x=walk*(ledge+p.size*.66*shift);
+    const x=ledge+p.size*.66*shift;
     const f=pose(x,origin-d-advance,0,.047*lean,0,t<duration?'climb':'top');
-    f.walk=walk;f.spread=spread;f.progress=progress;f.track=origin-d;
+    f.spread=spread;f.progress=progress;f.track=origin-d;
     return f;
   }
-  t-=duration;
-  if(t<hold)return pose(0,top,0,0,0,'top');
-  t-=hold;
+  t-=duration+hold;
   const launch=ledge+2;
   if(t<release){
-    const u=t/release,q=smooth(u),walk=duration>0?1-q:0;
-    const x=ledge*walk+launch*q;
-    const f=pose(x,top-1.65*Math.sin(q*Math.PI),q,0,0,'release');
-    f.walk=walk;
-    return f;
+    const q=smooth(t/release);
+    return pose(ledge+2*q,top-1.65*Math.sin(q*Math.PI),q,0,0,'release');
   }
   t-=release;
   if(t<end){
@@ -96,7 +89,10 @@ function tripPose(p,elapsed){
     return pose(x,floor,1,0,0,'roll');
   }
   const q=smooth(clamp((t-rollTime)/settle));
-  return pose(launch*(1-q),floor+(base-floor)*q,1-q,0,0,'settle');
+  // Bola kembali langsung ke bentuk laba-laba untuk langkah selanjutnya.
+  const f=pose(launch-2*q,floor+(base-floor)*q,1-q,0,0,'settle');
+  f.spread=q;f.progress=0;f.track=f.y;
+  return f;
 }
 // Percepatan nol di kedua ujung. Bagian tengah berpindah dengan laju hampir tetap.
 function softStep(v){
@@ -155,7 +151,7 @@ function spiderFeet(p,f){
     // Kaki depan mengayun keluar sebelum mengait. Kaki belakang terangkat ke arah pinggul.
     const arc=front?2.95-.86*u:rear?-2.45:-(1.9+.22*sign);
     const reach=softStep((f.spread-row*.067)/.799);
-    const foothold=9+p.ledge*mix(f.walk,1,reach);
+    const foothold=9+p.ledge;
     const toeX=(foothold-cx)/k+side*(mix(x0,x1,swing)+arc*lift);
     const toeY=(mix(y0,y1,swing)-cy)/k;
     const rx=side*7.85,ry=sign*(long?13.55:3.4);
@@ -215,6 +211,22 @@ function drawSpider(g,p,f){
   g.lineWidth=.8;g.strokeStyle='rgba(54,54,54,.49)';g.stroke();
   g.fillStyle='#ffffff';g.fill();
   g.restore();
+}
+// Pose yang sama tetap terlihat saat kontrol lain aktif atau gerak dinonaktifkan.
+// Kanvas ini mengikuti tombol asli tanpa menjalankan animasi di latar.
+export function attachSpider(button,friend){
+  const legs=document.createElement('canvas');
+  legs.className='pv-spider-rest';
+  legs.setAttribute('aria-hidden','true');
+  legs.width=128;legs.height=160;
+  const ctx=legs.getContext('2d');
+  if(ctx){
+    ctx.scale(2,2);
+    drawSpider(ctx,{top:28,base:52,dir:1,friend,stride:16,size:.7,ledge:23},
+      {x:23,y:40,track:40,progress:0,roll:0,spread:1});
+  }
+  button.prepend(legs);
+  return legs;
 }
 function drawMotion(g,p,f){
   if(f.spread>0)drawSpider(g,p,f);
@@ -304,12 +316,11 @@ function traveler(node,button,friend,box){
   function draw(dt,blocks){
     elapsed+=dt;
     const f=tripPose(plan,elapsed);
-    if(f.phase==='rest')return;
     if(previous!==f.phase){
       button.dataset.edgeMotion=f.phase;
       previous=f.phase;
     }
-    const walk=f.walk||0,shape=f.shape,blend=walk+shape;
+    const shape=f.shape,walk=1-shape;
     // Batas menyempit secara bertahap sebelum melintasi tulisan.
     let space=box.width/2-12;
     for(const block of blocks){
@@ -320,11 +331,10 @@ function traveler(node,button,friend,box){
     }
     // Diameter maksimum 24 px. Di tepi yang padat beri ruang bagi teks.
     const diameter=Math.min(plan.radius*2,Math.max(18,space));
-    const w=r.width*(1-blend)+21*plan.size*walk+diameter*shape;
-    const h=r.height*(1-blend)+(friend?40:44)*plan.size*walk+diameter*shape*(1-f.press);
+    const w=21*plan.size*walk+diameter*shape;
+    const h=(friend?40:44)*plan.size*walk+diameter*shape*(1-f.press);
     const desired=9+Math.abs(f.x);
-    const center=Math.max(w/2,Math.min(desired,space-w/2));
-    const travel=r.width/2*(1-blend)+center*blend;
+    const travel=Math.max(w/2,Math.min(desired,space-w/2));
     const y=f.y+(plan.radius-diameter/2)*shape*Math.max(0,1-(plan.floor-f.y)/38)*(1-f.press);
     const dx=dir*(travel-r.width/2);
     node.style.translate=dx.toFixed(2)+'px '+(y-origin).toFixed(2)+'px';
@@ -333,12 +343,11 @@ function traveler(node,button,friend,box){
     const roll=f.roll+dir*(travel-9-plan.ledge-2)/plan.radius*shape;
     if(lastRoll!==roll){set('turn',roll.toFixed(4)+'rad');lastRoll=roll}
     const hit=Math.min(44,Math.max(24,space));
-    const size=[w,h,hit,blend,shape].map(n=>n.toFixed(3)).join('/');
+    const size=[w,h,hit,shape].map(n=>n.toFixed(3)).join('/');
     if(lastSize!==size){
       set('w',w.toFixed(2)+'px');set('h',h.toFixed(2)+'px');
       set('hit',hit.toFixed(2)+'px');
-      set('icon',(Math.min(21,r.width*.75)*(1-blend)+20*plan.size*walk+diameter*.76*shape).toFixed(2)+'px');
-      set('blend',blend.toFixed(3));
+      set('icon',(20*plan.size*walk+diameter*.76*shape).toFixed(2)+'px');
       lastSize=size;
     }
     fx.paint(plan,f,edge,blocks);
@@ -347,7 +356,7 @@ function traveler(node,button,friend,box){
     fx.canvas.remove();
     node.style.removeProperty('translate');
     delete button.dataset.edgeMotion;
-    for(const prop of ['w','h','icon','turn','hit','blend'])style.removeProperty('--edge-'+prop);
+    for(const prop of ['w','h','icon','turn','hit'])style.removeProperty('--edge-'+prop);
   }
   return {node,draw,stop,hoverUntil:0};
 }
@@ -355,7 +364,7 @@ function traveler(node,button,friend,box){
 // Satu penjadwal untuk dua kontrol. Tidak ada animasi saat dialog, formulir,
 // menu, atau SiGesit aktif. Saat disentuh, bekukan posisi untuk drag asli.
 export function edgeMotion({rail,handle,root,pet,available,motionQuery}){
-  let running=[],timer=0,frame=0,last=0,held=null,dirty=true,blocks=[],box,measureAfter=0;
+  let running=[],frame=0,last=0,held=null,dirty=true,blocks=[],box,measureAfter=0;
   const forced=matchMedia('(forced-colors: active)');
   const safe=document.createElement('div');
   safe.className='pv-edge-bounds no-print';
@@ -373,8 +382,8 @@ export function edgeMotion({rail,handle,root,pet,available,motionQuery}){
       (!window.visualViewport||window.visualViewport.scale===1);
   }
   function stop(){
-    clearTimeout(timer);cancelAnimationFrame(frame);
-    timer=frame=last=0;
+    cancelAnimationFrame(frame);
+    frame=last=0;
     for(const item of running)item.stop();
     running=[];blocks=[];measureAfter=0;
   }
@@ -390,7 +399,7 @@ export function edgeMotion({rail,handle,root,pet,available,motionQuery}){
     frame=requestAnimationFrame(tick);
   }
   function start(){
-    timer=0;
+    frame=0;
     if(held!==null||!ready())return;
     box=safe.getBoundingClientRect();
     if(box.width<208||box.height<165)return;
@@ -404,7 +413,7 @@ export function edgeMotion({rail,handle,root,pet,available,motionQuery}){
     if(!ready()){stop();return}
     if(running.some(i=>!i.node.isConnected))stop();
     if(running.length){dirty=true;return}
-    if(!timer)timer=setTimeout(start,2200);
+    if(!frame)frame=requestAnimationFrame(start);
   }
   function restart(){stop();update()}
   function hover(e){
@@ -439,7 +448,7 @@ export function edgeMotion({rail,handle,root,pet,available,motionQuery}){
   document.addEventListener('scroll',()=>{dirty=true},{capture:true,passive:true});
   const changed=new MutationObserver(changes=>{
     dirty=true;
-    if(!running.length&&!timer&&changes.some(c=>c.type==='attributes'))update();
+    if(!running.length&&!frame&&changes.some(c=>c.type==='attributes'))update();
   });
   changed.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,
     attributeFilter:['hidden','open','aria-modal']});

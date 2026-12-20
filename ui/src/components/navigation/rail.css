@@ -315,45 +315,18 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
   }
 }
 
-/* Menu tertutup menempel di tepi. Tinggi konten tidak bergantung pada logo. */
+/* Saat idle, logo dan kaki selalu tampil utuh. Kotak ini hanya untuk posisi. */
 :root{
-  --dock-width:clamp(26px,4vw,36px);
   --edge-l:env(safe-area-inset-left,0px);
   --edge-r:env(safe-area-inset-right,0px);
 }
-@media(max-width:999px){
-  .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]){
-    --dock-width:16px;
-  }
-  .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand{
-    --dock-art:12px;--dock-radius:9px;
-  }
-  .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand .pv-hit{
-    width:24px;left:0;transform:translateY(-50%)
-  }
-  .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand .pv-face::after{
-    width:9px;bottom:15px;
-  }
-}
 .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]){
-  --dock-height:56px;
+  --dock-width:26px;--dock-height:48px;
   top:calc(var(--visible-y,0px) + clamp(var(--top-limit),
     (var(--usable-h) - var(--dock-height))*var(--dock-y,.5),
     var(--usable-h) - var(--btm-limit) - var(--dock-height)));
   left:calc(var(--visible-x) + var(--edge-l));width:var(--dock-width);height:var(--dock-height);
 }
-.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand{
-  --art:var(--dock-art,clamp(17px,2vw,21px));width:100%;height:100%;border-radius:0 var(--dock-radius,13px) var(--dock-radius,13px) 0;
-  background-color:#f7fbffba;box-shadow:var(--rim),1px 3px 9px #1c477437
-}
-.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-hit{width:100%}
-.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-face{padding-bottom:13px}
-.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-face::after{
-  content:"";position:absolute;left:50%;bottom:13px;transform:translateX(-50%);
-  width:12px;height:1.5px;border-radius:3px;color:#9c1830;background:currentColor;
-  box-shadow:0 -3.5px currentColor,0 3.5px currentColor
-}
-.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-face-crimson::after{color:white}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
 
 
@@ -400,15 +373,6 @@ sicepat-pet[data-spm-edge]{--pet-z-index:85!important}
 .pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]){
   left:calc(var(--visible-x) + var(--visible-w) - var(--dock-width) - var(--edge-r))
 }
-.pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]) .pv-rail-brand{
-  border-radius:var(--dock-radius,13px) 0 0 var(--dock-radius,13px)
-}
-@media(max-width:999px){
-  .pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]) .pv-rail-brand .pv-hit{
-    left:auto;right:0
-  }
-}
-
 
 /* The settings drawer uses the browser's modal layer and keyboard focus trap. */
 .portal-settings {
