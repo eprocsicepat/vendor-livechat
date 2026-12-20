@@ -122,7 +122,7 @@ export default function DashboardPage(props: Props) {
       '30d':new Date(midnight-29*86400000).toISOString().slice(0,10),month:today.slice(0,7)+'-01',year:today.slice(0,4)+'-01-01'};
     setPreset(next);setFrom(first[next]);setTo(next==='all'?'':today);setTab('all');
   }
-  function reset(){applyPreset('all');setPic('');setVendor('');setPoSearch('');setShipping('');setSlaStatus('');}
+  function reset(){applyPreset('all');setPic('');setVendor('');setPoSearch('');setSearch('');setShipping('');setSlaStatus('');}
   const scoped = rows.filter(r=>(!staff || !pic || r.pic_id===pic) && (!staff || !vendor || r.vendor_id===vendor));
   const bidRows = scoped.filter(r=>r.period_count>0).map(r=>({...r,
     amount:r.period_amount ?? r.amount,rank:r.period_rank ?? r.rank
