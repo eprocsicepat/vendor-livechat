@@ -51,6 +51,43 @@ def fixtures(p):
             updates=[dict(date='2026-12-01',title='Pengadaan',description='Informasi pengadaan')])))
 
 
+def summary(browser):
+    p,errors = setup(browser,'admin',1366,900)
+    try:
+        fixtures(p)
+        p.route('**/api/auctions/qa/summary-pdf*',lambda r:r.fulfill(content_type='text/html',body='QA'))
+        p.evaluate("location.hash='/reverse-auction'")
+        p.locator('section.no-print button').filter(has_text='RFQ-001').first.click()
+        actions=p.locator('.rfq-summary-actions button')
+        actions.first.wait_for()
+        assert actions.count()==2
+        assert actions.evaluate_all("""buttons=>buttons.every(b=>{
+          const s=getComputedStyle(b)
+          return s.backgroundColor==='rgb(255, 255, 255)' && s.color==='rgb(0, 0, 0)'
+        })""")
+        actions.first.click()
+        dialog=p.locator('#rfq-summary[open]')
+        dialog.wait_for()
+        for w,h in [(1366,900),(768,1024),(390,844),(844,390),(320,568)]:
+            p.set_viewport_size(dict(width=w,height=h))
+            assert dialog.evaluate("""d=>{
+              const box=d.getBoundingClientRect(),f=d.querySelector('iframe').getBoundingClientRect()
+              return d.matches(':modal') && box.x===0 && box.y===0 &&
+                box.width===innerWidth && box.height===innerHeight && f.width===innerWidth &&
+                f.height>innerHeight/2 && d.scrollWidth<=d.clientWidth+1 &&
+                [...d.querySelectorAll('button')].every(b=>{
+                  const r=b.getBoundingClientRect()
+                  return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth
+                })
+            }"""),(w,h)
+        p.keyboard.press('Escape')
+        dialog.wait_for(state='hidden')
+        assert not errors,errors
+        print('PASS fullscreen RFQ summary',flush=True)
+    finally:
+        p.context.close()
+
+
 def public(browser,w,h):
     p,errors = setup(browser,'guest',w,h)
     try:
@@ -71,7 +108,7 @@ def routes(browser,w,h):
     p,errors = setup(browser,'admin',w,h)
     try:
         fixtures(p)
-        assert 'portal-sky-v2.svg' in p.evaluate("getComputedStyle(document.body,'::before').backgroundImage")
+        assert 'langit-sicepat-4k.webp' in p.evaluate("getComputedStyle(document.body,'::before').backgroundImage")
         assert set(PANEL) == set(MENUS['admin'])
         for key,selector in PANEL.items():
             tap(p,HANDLE)
@@ -153,4 +190,5 @@ if __name__ == '__main__':
         for width,height in [(360,740),(1366,900)]:
             public(browser,width,height)
             routes(browser,width,height)
+        summary(browser)
         browser.close()

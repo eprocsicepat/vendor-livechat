@@ -1,8 +1,9 @@
 import AuctionInvitations from './AuctionInvitations';
 import AuctionExtension from './AuctionExtension';
+import './auctionSummary.css';
 import { bidTotals, formatAuctionMoney, lowestBidTotal, parseBidPrice } from '../auctionMoney';
 import { formatAuctionCountdown } from '../auctionTime';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
@@ -897,6 +898,15 @@ export default function ReverseAuctionPage({
   );
 
   const printFrame = useRef<HTMLIFrameElement>(null);
+  const printDialog = useRef<HTMLDialogElement>(null);
+  const summaryVisible = printModalOpen && !!selectedAuction;
+  useLayoutEffect(() => {
+    const dialog = printDialog.current;
+    if (!summaryVisible || !dialog) return;
+    // Native modal keeps floating controls outside the preview and restores focus on close.
+    dialog.showModal();
+    return () => dialog.close();
+  }, [summaryVisible]);
   const [draftBusy, setDraftBusy] = useState(false);
   const handlePrintNow = () => {
     if (summaryPdfUrl) {
@@ -2533,18 +2543,18 @@ export default function ReverseAuctionPage({
 
                     {/* Tabel / Kartu Peringkat Penawaran */}
                     <div className="border-t border-slate-200 pt-4 sm:pt-5 overflow-hidden">
-                      <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                      <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-col flex-wrap sm:flex-row sm:items-center sm:justify-between gap-2.5">
                         <h3 className="text-sm font-bold text-slate-900 m-0">
                           Peringkat Penawaran
                         </h3>
-                        <div className="flex flex-wrap gap-2 no-print">
+                        <div className="rfq-summary-actions no-print">
                           {simulationRole !== 'vendor' && (
                             <button
                               type="button"
                               onClick={() => setPrintModalOpen(true)}
-                              className="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 border-0 rounded-lg cursor-pointer whitespace-nowrap"
+                              className="rfq-summary-button"
                             >
-                              Cetak Ringkasan
+                              <i className="bi bi-printer" aria-hidden="true" /> Cetak Ringkasan
                             </button>
                           )}
                           {simulationRole === 'procurement' && (
@@ -2558,8 +2568,9 @@ export default function ReverseAuctionPage({
                                 catch (error) { showToast(error instanceof Error ? error.message : 'Gagal membuat draft email.'); }
                                 finally { setDraftBusy(false); }
                               }}
-                              className="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 border-0 rounded-lg cursor-pointer whitespace-nowrap"
+                              className="rfq-summary-button"
                             >
+                              <i className="bi bi-file-earmark-arrow-down" aria-hidden="true" />
                               {draftBusy ? 'Menyiapkan draf…' : 'Unduh Semua PDF'}
                             </button>
                           )}
@@ -3231,65 +3242,46 @@ export default function ReverseAuctionPage({
 
       {/* MODAL CETAK RINGKASAN */}
       {printModalOpen && selectedAuction && (
-        <div
-          onClick={() => setPrintModalOpen(false)}
-          className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50"
+        <dialog
+          id="rfq-summary"
+          ref={printDialog}
+          aria-labelledby="rfq-summary-title"
+          onCancel={(event) => { event.preventDefault(); setPrintModalOpen(false); }}
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full max-h-[92dvh] overflow-hidden p-5 space-y-3 shadow-2xl flex flex-col"
-          >
-            <div className="flex justify-between items-center border-b border-slate-200 pb-3 shrink-0">
-              <div>
-                <p className="text-[11px] uppercase tracking-wider text-[#d01f3c] font-bold m-0">
-                  Ringkasan Submit Penawaran
-                </p>
-                <h3 className="font-bold text-slate-900 m-0 text-base">
-                  {selectedAuction.title} ({selectedAuction.id})
-                </h3>
-              </div>
-              <button
-                type="button"
-                aria-label="Tutup ringkasan cetak"
-                onClick={() => setPrintModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer text-base no-print"
-              >
-                <i className="bi bi-x-lg" />
-              </button>
+          <header>
+            <div>
+              <p>Ringkasan Submit Penawaran</p>
+              <h3 id="rfq-summary-title" title={selectedAuction.title}>
+                <span>{selectedAuction.title}</span> <small>({selectedAuction.id})</small>
+              </h3>
             </div>
-
-            <iframe
-              ref={printFrame} src={summaryPdfUrl} srcDoc={summaryPdfUrl ? undefined : summaryHtml}
-              title="Pratinjau ringkasan cetak"
-              className="w-full flex-1 min-h-[60dvh] border border-slate-200 rounded-lg bg-white"
-            />
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100 shrink-0 no-print">
-              <button
-                type="button"
-                onClick={() => setPrintModalOpen(false)}
-                className="px-4 py-2 text-xs rounded-lg border border-slate-300 bg-white cursor-pointer"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadSummaryText}
-                className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 cursor-pointer"
-              >
-                Unduh Ringkasan (.txt)
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintNow}
-                className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg border-0 cursor-pointer flex items-center gap-1.5"
-              >
-                <i className="bi bi-printer" />
-                Cetak Sekarang
-              </button>
-            </div>
-          </div>
-        </div>
+            <button
+              type="button"
+              aria-label="Tutup ringkasan cetak"
+              onClick={() => setPrintModalOpen(false)}
+              className="rfq-summary-close no-print"
+            >
+              <i className="bi bi-x-lg" aria-hidden="true" />
+            </button>
+          </header>
+          <iframe
+            ref={printFrame} src={summaryPdfUrl} srcDoc={summaryPdfUrl ? undefined : summaryHtml}
+            title="Pratinjau ringkasan cetak"
+          />
+          <footer className="no-print">
+            <button type="button" onClick={() => setPrintModalOpen(false)} className="rfq-summary-button">
+              Tutup
+            </button>
+            <button type="button" onClick={handleDownloadSummaryText} className="rfq-summary-button" aria-label="Unduh Ringkasan (.txt)">
+              <i className="bi bi-download" aria-hidden="true" />
+              <span>Unduh <span className="rfq-long">Ringkasan </span>(.txt)</span>
+            </button>
+            <button type="button" onClick={handlePrintNow} className="rfq-summary-button" aria-label="Cetak Sekarang">
+              <i className="bi bi-printer" aria-hidden="true" />
+              <span>Cetak<span className="rfq-long"> Sekarang</span></span>
+            </button>
+          </footer>
+        </dialog>
       )}
 
       {/* MODAL SEND ALL ATTACHMENTS */}

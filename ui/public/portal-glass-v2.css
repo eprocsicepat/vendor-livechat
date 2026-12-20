@@ -19,7 +19,7 @@
   --spm-hover:#ffffff70;
   --spm-current:linear-gradient(148deg,#fff9fbec,#ffe7edf5);
   --spm-accent:#ad1533;
-  --spm-sky:url('/portal-sky-v2.svg');
+  --spm-sky:url('/langit-sicepat-4k.webp');
 }
 :root:is([data-theme=dark],[data-portal-theme=dark]){
   --spm-pane:linear-gradient(160deg,#444e5be6,#323d4bd9);
@@ -37,7 +37,7 @@
   --spm-hover:#697e973d;
   --spm-current:linear-gradient(160deg,#5b3347,#3b3041);
   --spm-accent:#ffb7c6;
-  --spm-sky:linear-gradient(168deg,#131f32,#2c415e 58%,#162536);
+  --spm-sky:linear-gradient(168deg,#131f32e8,#2c415ec9 58%,#162536ed),url('/langit-sicepat-4k.webp');
   --spm-rim:none;
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
@@ -61,8 +61,11 @@
 body:has(>#root) { background:var(--spm-solid) }
 body:has(>#root)::before {
   content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
-  background:var(--spm-sky) center / 100% 100% no-repeat;
+  background-image:var(--spm-sky);
+  background-position:center bottom;background-size:cover;background-repeat:no-repeat;
 }
+/* Sisakan ruang untuk ikon di kiri atas tanpa mempersempit isi dashboard. */
+#root .pv-dashboard .dash-heading h1 {padding-inline-start:56px}
 #root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),div:has(>main>section[aria-label="Pengadaan aktif"])>main>section,.partner-login,
     main:has(>div>[aria-label="Filter Periodik Dashboard"]),main:has(>div.space-y-4>section.bg-white),div:has(>section+main,>aside+section),.stage-workspace),
 #root>:is(.h-dvh,.min-h-dvh),#root>.relative>.h-dvh {

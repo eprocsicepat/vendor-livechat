@@ -244,7 +244,7 @@ export default function AppSidebar({
         else setSettingsOpen(false);
       }}
       onClick={e => {
-        if (e.target === e.currentTarget && e.clientX >= e.currentTarget.getBoundingClientRect().right) {
+        if (e.target === e.currentTarget) {
           setSettingsOpen(false);
         }
       }}>
