@@ -1,3 +1,7 @@
+// Update dirender lewat srcdoc. Ikuti tema portal saat halaman dibuka.
+const portalTheme = window.frameElement?.ownerDocument.documentElement.dataset.portalTheme;
+if (portalTheme === "dark" || portalTheme === "light") document.documentElement.dataset.theme = portalTheme;
+
 const timeline = document.getElementById("timeline");
 const track = timeline.querySelector(".track");
 const trackFill = document.getElementById("trackFill");
