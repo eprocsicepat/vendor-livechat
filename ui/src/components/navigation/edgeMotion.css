@@ -1,0 +1,28 @@
+/* Lapisan efek tidak mengubah lebar, tinggi, atau area ketuk konten. */
+.pv-edge-fx {
+  position:fixed;left:0;top:0;width:64px;height:100px;
+  z-index:79;pointer-events:none;contain:strict
+}
+.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand[data-edge-motion] {
+  position:absolute;top:50%;left:50%;translate:-50% -50%;
+  width:var(--edge-w);height:var(--edge-h);--art:var(--edge-icon);
+  border-radius:calc(9px + 7px * var(--edge-blend));
+  --lip:6px;box-shadow:var(--rim),0 2px 4px #1c477431;
+}
+.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand[data-edge-motion] .pv-hit {
+  left:50%;top:50%;width:var(--edge-hit);height:44px;
+  transform:translate(-50%,-50%)
+}
+.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand[data-edge-motion] .pv-face {
+  padding-bottom:calc(13px * (1 - var(--edge-blend)))
+}
+.pv-rail .pv-rail-brand[data-edge-motion] .pv-face::after {opacity:calc(1 - var(--edge-blend))}
+.pv-edge-bounds {
+  position:fixed;pointer-events:none;visibility:hidden;
+  top:max(12px,env(safe-area-inset-top));bottom:max(12px,env(safe-area-inset-bottom));
+  left:env(safe-area-inset-left);right:env(safe-area-inset-right)
+}
+
+.pv-rail-brand[data-edge-motion] :is(.pv-mark-red,.pv-mark-white) {
+  rotate:var(--edge-turn,0rad)
+}
