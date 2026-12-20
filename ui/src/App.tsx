@@ -12,6 +12,7 @@ import LiveChatReal from './components/LiveChatReal';
 import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
 import AppSidebar from './components/AppSidebar';
+import {MenuGuide} from './components/navigation/MenuGuide';
 import {useAuctionBadge} from './auctionBadge';
 import {useNativeNotifications} from './nativeNotifications';
 import {setBadgeAccount} from './unread';
@@ -236,7 +237,9 @@ export default function App() {
       onOpenLiveChat={page==='notifications' && person.role==='vendor' ? ()=>navigate('live-chat') : undefined}/>
   </main></div>;
   };
-  return content();
+  // Mount only for the signed-in portal. The login route redirects to its real destination.
+  if(page==='login')return content();
+  return <MenuGuide key={person.id} accountId={person.id}>{content()}</MenuGuide>;
   };
   const verified=ready&&!restricted&&petSession!=='guest'?person:null;
   return <>{renderRoute()}

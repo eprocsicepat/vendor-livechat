@@ -3,6 +3,7 @@ import './dashboard.css';
 const ProcurementPoCards=lazy(()=>import('../procurement/DashboardOrders').then(m=>({default:m.ProcurementPoCards})));
 import DeliveryPanel, {type DeliverySample, type DeliveryCounts} from './DeliveryPanel';
 import {useEffect, useMemo, useState} from 'react';
+import {useMenuGuide} from './navigation/MenuGuide';
 import AppSidebar, {type AppSidebarProps} from './AppSidebar';
 import {reoRequest} from '../procurement/reo-api';
 import type {PurchaseOrderItem, ReverseAuction} from '../types/chat';
@@ -36,6 +37,7 @@ function choices(rows: Entry[], key: 'pic' | 'vendor') {
 }
 
 export default function DashboardPage(props: Props) {
+  const showGuide = useMenuGuide();
   const staff = props.simulationRole === 'procurement';
   const [preset,setPreset] = useState('all');
   const [from,setFrom] = useState('');
@@ -181,6 +183,12 @@ export default function DashboardPage(props: Props) {
   return <div className="pv-dashboard min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row">
     <AppSidebar {...props} activePage="dashboard"/>
     <main className="flex-1 min-w-0"><div className="dash-content">
+      <div className="dash-heading no-print">
+        <h1>Dashboard</h1>
+        <button type="button" aria-haspopup="dialog" onClick={showGuide}>
+          <i className="bi bi-question-circle" aria-hidden="true"/> Panduan menu
+        </button>
+      </div>
       <section aria-busy={!ready&&!rangeError} aria-label="Filter Periodik Dashboard" className="dash-filters" data-filter={poMode ? detail : staff ? 'activity' : 'period'}>
           <label className="dash-date">Dari Tanggal
             <input className={inputClass+' mt-1 font-normal'} type="date" id="dash-start-date" value={from} max={to||undefined} onChange={e=>{setPreset('custom');setFrom(e.target.value);}}/></label>

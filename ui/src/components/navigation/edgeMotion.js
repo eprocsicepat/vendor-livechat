@@ -214,14 +214,14 @@ function drawSpider(g,p,f){
 }
 // Pose yang sama tetap terlihat saat kontrol lain aktif atau gerak dinonaktifkan.
 // Kanvas ini mengikuti tombol asli tanpa menjalankan animasi di latar.
-export function attachSpider(button,friend){
+export function attachSpider(button,friend,scale=2){
   const legs=document.createElement('canvas');
   legs.className='pv-spider-rest';
   legs.setAttribute('aria-hidden','true');
-  legs.width=128;legs.height=160;
+  legs.width=64*scale;legs.height=80*scale;
   const ctx=legs.getContext('2d');
   if(ctx){
-    ctx.scale(2,2);
+    ctx.scale(scale,scale);
     drawSpider(ctx,{top:28,base:52,dir:1,friend,stride:16,size:.7,ledge:23},
       {x:23,y:40,track:40,progress:0,roll:0,spread:1});
   }
