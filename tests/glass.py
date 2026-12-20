@@ -117,6 +117,15 @@ def routes(browser,w,h):
         p.evaluate("localStorage.setItem('vdp-theme','dark'); location.hash='/dashboard'")
         p.reload()
         glass(p,KPI)
+        assert p.locator('html').get_attribute('data-portal-theme') == 'light'
+        p.evaluate("location.hash='/notifications'")
+        controls=p.frame_locator('#root main iframe')
+        controls.locator('#stage-settings [data-setting=theme]').click()
+        p.wait_for_function("()=>document.documentElement.dataset.portalTheme==='dark'")
+        assert p.evaluate("localStorage.getItem('vdp-theme:v2:qa-admin')") == 'dark'
+        p.evaluate("location.hash='/dashboard'")
+        p.reload()
+        glass(p,KPI)
         assert p.locator(KPI+' > span:nth-child(2)').first.evaluate('e=>getComputedStyle(e).color') == 'rgb(244, 248, 255)'
         p.evaluate("location.hash='/timeline'")
         frame = p.frame_locator('iframe[title="Update Pengadaan"]')

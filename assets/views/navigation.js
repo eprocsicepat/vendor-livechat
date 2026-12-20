@@ -66,7 +66,8 @@
             const button=document.createElement('button');
             button.dataset.setting=action;
             const sync=()=>{
-              button.textContent=control.querySelector('#portal-theme-label')?.textContent ?? control.textContent;
+              const themeLabel=control.querySelector('#portal-theme-label')?.textContent;
+              button.textContent=themeLabel ? 'Beralih ke '+themeLabel.toLowerCase() : control.textContent;
               button.disabled=control.disabled;
             };
             sync();

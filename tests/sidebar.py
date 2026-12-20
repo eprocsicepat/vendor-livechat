@@ -12,7 +12,7 @@ HANDLE = RAIL+' .pv-rail-brand'
 PUBLIC = ['dashboard','reverse-auction','timeline','workspace','live-chat']
 MENUS = {
  'vendor': PUBLIC+['notifications'],
- 'procurement': PUBLIC+['saving','users','barang','alamat'],
+ 'procurement': PUBLIC+['saving','notifications','users','barang','alamat'],
  'admin': PUBLIC+['saving','projects','notifications','announcement','users','categories','barang','alamat'],
 }
 def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, start_logged_out=False, route_name=None):
@@ -106,7 +106,14 @@ def sweep(browser,role,w,h):
             assert not errors,(key,errors[:3])
         tap(p,HANDLE)
         tap(p,RAIL+' .pv-rail-profile')
-        p.locator('dialog[open]').wait_for()
+        drawer=p.locator('#portal-settings[open]')
+        drawer.wait_for()
+        drawer.get_by_role('button',name='Notifikasi',exact=False).filter(has_text='perangkat').wait_for()
+        assert drawer.evaluate("""d=>{
+          const row=getComputedStyle(d.querySelector('.settings-tile'))
+          return d.matches(':modal') && row.backgroundImage.includes('gradient') &&
+            row.boxShadow!=='none' && d.scrollWidth<=d.clientWidth+1
+        }""")
         p.keyboard.press('Escape')
         p.locator('dialog[open]').wait_for(state='hidden')
         check(p,role,False)

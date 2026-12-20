@@ -10,7 +10,7 @@ const adminOnly = new Set<string>(['categories']);
 
 const hiddenForVendor = new Set<string>(['announcement','projects','users']);
 
-const hiddenForProcurement = new Set<string>(['projects','notifications','announcement']);
+const hiddenForProcurement = new Set<string>(['projects','announcement']);
 
 export function availableLinks(role:string){
   return portalLinks.filter(([key])=>{
