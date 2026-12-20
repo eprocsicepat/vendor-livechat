@@ -15,8 +15,8 @@ MENUS = {
  'procurement': PUBLIC+['saving','users','barang','alamat'],
  'admin': PUBLIC+['saving','projects','notifications','announcement','users','categories','barang','alamat'],
 }
-def setup(browser, role, w, h, motion='reduce'):
-    ctx=browser.new_context(viewport={'width':w,'height':h},is_mobile=w<993,has_touch=w<993,
+def setup(browser, role, w, h, motion='reduce', touch_desktop=False):
+    ctx=browser.new_context(viewport={'width':w,'height':h},is_mobile=w<993,has_touch=w<993 or touch_desktop,
                             reduced_motion=motion, service_workers='block')
     person={'role':role,'name':'QA '+role,'id':'qa-'+role} if role!='guest' else None
     def route(r):
@@ -78,13 +78,10 @@ def check(p,role,opened):
     assert not status['labels'],status
     assert set(status['keys'])==set(MENUS[role]),status
     x,y,w,h=status['main']
-    if status['w']>=1000:
-        assert w>status['w']*.6 and y==0 and h>=status['h']-1,status
-    if status['w']<993:
-        assert abs(x)<=1 and abs(y)<=1 and abs(w-status['w'])<=1 and h>=status['h']-1,status
-        assert status['inert']==opened,status
-        assert status['sw']<=status['w']+1,status
-        if status.get('frame'):assert abs(status['frame']-status['h'])<=1,status
+    assert abs(x)<=1 and abs(y)<=1 and abs(w-status['w'])<=1 and h>=status['h']-1,status
+    assert status['inert']==opened,status
+    assert status['sw']<=status['w']+1,status
+    if status.get('frame'):assert abs(status['frame']-status['h'])<=1,status
     return status['main']
 
 def sweep(browser,role,w,h):
@@ -95,7 +92,7 @@ def sweep(browser,role,w,h):
             before=check(p,role,False)
             tap(p,HANDLE)
             after=check(p,role,True)
-            if w<993:assert before==after,(before,after)
+            assert before==after,(before,after)
             tap(p,RAIL+' [data-menu="'+key+'"]')
             p.wait_for_function("key=>location.hash==='#/'+key",arg=key)
             p.locator(RAIL+' [data-menu="'+key+'"][aria-current=page]').wait_for(state='attached')
@@ -115,6 +112,71 @@ def sweep(browser,role,w,h):
     except Exception:
         print('FAIL',role,w,p.url,errors[:3],flush=True)
         raise
+    finally:p.context.close()
+
+def touch_desktop(b):
+    # A 980 CSS-pixel desktop layout at 80% zoom has 1225 CSS pixels available.
+    p,errors=setup(b,'admin',1225,2240,'no-preference',touch_desktop=True)
+    rows=[dict(name='Vendor percobaan '+str(i),id='u'+str(i),username='vendor'+str(i),
+               role='vendor',status='active',created_at=1797553120000) for i in range(135)]
+    p.route('**/api/admin/users*',lambda r:r.fulfill(json=dict(users=rows,vendorTotal=len(rows))))
+    frame=p.frame_locator('iframe[title="Fitur portal"]')
+    def center(locator):
+        r=locator.bounding_box()
+        return r['x']+r['width']/2,r['y']+r['height']/2
+
+    def check_open():
+        # Measure the labels only after the existing staggered entrance has finished.
+        p.wait_for_function("""()=>[...document.querySelectorAll('.pv-rail .pv-tile-face')].every(
+              tile=>!tile.getAnimations().some(a=>a.playState==='running'&&a.effect.getTiming().iterations!==Infinity))""")
+        check(p,'admin',True)
+
+    def reading():
+        return p.evaluate("""()=>{
+          const frame=document.querySelector('iframe[title="Fitur portal"]')
+          const d=frame.contentDocument, t=d.querySelector('.user-table')
+          const rows=[...t.querySelectorAll('tbody tr')]
+          return [frame.getBoundingClientRect().x,frame.clientWidth,d.scrollingElement.scrollTop,
+                  t.scrollLeft,rows.findIndex(row=>row.getBoundingClientRect().bottom>0),
+                  d.defaultView.getComputedStyle(rows[0]).display]
+        }""")
+
+    try:
+        p.evaluate("location.hash='/users'")
+        table=frame.locator('.user-table')
+        table.locator('tbody tr').first.wait_for()
+        table.evaluate("el=>el.ownerDocument.fonts.ready")
+        field=frame.locator('#user-search')
+        handle=p.locator(HANDLE)
+        p.touchscreen.tap(*center(handle))
+        check_open()
+        p.touchscreen.tap(*center(field))
+        check(p,'admin',False)
+        assert not field.evaluate('el=>el.ownerDocument.activeElement===el')
+        table.evaluate("el=>{el.ownerDocument.scrollingElement.scrollTop=2500; el.scrollLeft=290}")
+        before=reading()
+        assert before[0:2]==[0,1225] and before[2]>0 and before[3]>0 and before[5]=='table-row',before
+        for x in [586,850]:
+            p.mouse.move(*center(handle))
+            p.mouse.down()
+            p.mouse.move(x,1031,steps=6)
+            p.mouse.up()
+            assert reading()==before
+            p.touchscreen.tap(*center(handle))
+            p.wait_for_timeout(430)
+            assert reading()==before,(before,reading())
+            check_open()
+            assert reading()==before,(before,reading())
+            p.touchscreen.tap(95,520)
+            p.wait_for_timeout(380)
+            check(p,'admin',False)
+            assert reading()==before,(before,reading())
+        # A second tap after dismissal can use the page normally.
+        table.evaluate("el=>{el.ownerDocument.scrollingElement.scrollTop=0}")
+        p.touchscreen.tap(*center(field))
+        assert field.evaluate('el=>el.ownerDocument.activeElement===el')
+        assert not errors,errors
+        print('PASS desktop touch overlay, outside tap, unchanged table and scroll',before,flush=True)
     finally:p.context.close()
 
 def timing(b):
@@ -179,9 +241,11 @@ if __name__=='__main__':
     with sync_playwright() as pw:
         b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         if 'time' in sys.argv:timing(b)
+        elif 'overlay' in sys.argv:touch_desktop(b)
         elif 'switch' in sys.argv:switches(b)
         else:
-            for role,w,h in [('admin',390,844),('vendor',360,640),('procurement',375,667),('admin',320,568),('admin',740,360),('admin',1366,900)]:
+            for role,w,h in [('admin',390,844),('vendor',360,640),('procurement',375,667),('admin',320,568),('admin',740,360),('admin',1225,2240),('admin',1366,900)]:
                 sweep(b,role,w,h)
             switches(b)
+            touch_desktop(b)
         b.close()
