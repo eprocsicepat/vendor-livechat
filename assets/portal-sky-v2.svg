@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f7fafc"/><stop offset=".27" stop-color="#eaf2fc"/>
+      <stop offset=".72" stop-color="#bed6f3"/><stop offset="1" stop-color="#daeafb"/>
+    </linearGradient>
+    <radialGradient id="blue">
+      <stop stop-color="#709ce3" stop-opacity=".89"/><stop offset=".55" stop-color="#82a6eb" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#90b9f8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#f7fcff" stop-opacity=".83"/><stop offset="1" stop-color="#f7fcff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave" x2="0" y2="1">
+      <stop stop-color="#a7deff"/><stop offset=".24" stop-color="#73b5ff"/>
+      <stop offset=".5" stop-color="#437cd6"/><stop offset="1" stop-color="#a4d0fe" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="aqua" x2="0" y2="1">
+      <stop stop-color="#caf8ff" stop-opacity=".85"/><stop offset=".28" stop-color="#8ce6ff" stop-opacity=".88"/>
+      <stop offset=".56" stop-color="#62c4f3" stop-opacity=".72"/><stop offset="1" stop-color="#b8e9fd" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#e4f8ff" stop-opacity=".83"/><stop offset="1" stop-color="#d1f1ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1000V1000H0Z"/>
+  <ellipse cx="90" cy="268" rx="750" ry="488" fill="url(#haze)"/>
+  <ellipse cx="540" cy="709" rx="960" ry="402" fill="url(#blue)"/>
+  <ellipse cx="1050" cy="525" rx="540" ry="350" fill="url(#haze)"/>
+  <path d="M-20 685C260 795 660 385 1050 619V1090H-20Z" fill="url(#wave)" opacity=".32"/>
+  <path d="M-30 927C460 880 560 451 1060 654V1090H-30Z" fill="url(#wave)"/>
+  <path d="M-50 752C290 498 530 701 780 763S980 814 1100 806V1000H-50Z" fill="url(#aqua)"/>
+  <ellipse cx="930" cy="705" rx="510" ry="310" fill="url(#glow)"/>
+  <ellipse cx="280" cy="724" rx="520" ry="132" fill="url(#glow)"/>
+  <ellipse cx="510" cy="1100" rx="860" ry="270" fill="url(#haze)"/>
+</svg>

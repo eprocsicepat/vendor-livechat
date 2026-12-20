@@ -1,0 +1,238 @@
+/* Material yang sama untuk portal dan dokumen di dalam iframe. */
+:root{
+  --spm-pane:linear-gradient(172deg,#ffffff6b,#f6faff50 53%,#f3faff5c);
+  --spm-surface:linear-gradient(155deg,#ffffffa1,#f5faff70 55%,#f5fbff8c);
+  --spm-dialog:linear-gradient(154deg,#ffffffef,#eff7ffe0 58%,#f9fcffea);
+  --spm-depth:inset 0 1px 1px #ffffffe8,inset 1px 0 1px #ffffff85,inset -1px -1px 1px #f9fdffac,
+              0 2px 4px -1px #244e761c,0 6px 11px -4px #224c8033,0 15px 28px -14px #17498754;
+  --spm-raised:var(--spm-depth),0 20px 52px #122c5436;
+  --spm-blur:blur(4px) saturate(109%);
+  --spm-frost:blur(16px) saturate(115%);
+  --spm-border:#ffffffaf;
+  --spm-rim:var(--glass-light,none) 96 / 18px stretch;
+  --spm-compact:inset 0 1px 1px #ffffffde,inset 0 -1px 1px #ffffff82,0 2px 6px #17498718;
+  --spm-control:#ffffffac;
+  --spm-solid:#eef6ff;
+  --spm-ink:#15283f;
+  --spm-muted:#394c64;
+  --spm-rule:#7798bb55;
+  --spm-hover:#ffffff70;
+  --spm-current:linear-gradient(148deg,#fff9fbec,#ffe7edf5);
+  --spm-accent:#ad1533;
+  --spm-sky:url('/portal-sky-v2.svg');
+}
+:root:is([data-theme=dark],[data-portal-theme=dark]){
+  --spm-pane:linear-gradient(160deg,#444e5be6,#323d4bd9);
+  --spm-surface:linear-gradient(160deg,#3f4854ed,#303a46e6);
+  --spm-dialog:linear-gradient(160deg,#384351fa,#272f3bf7);
+  --spm-border:#c7dcf640;
+  --spm-depth:inset 0 1px 1px #ffffff47,inset 1px 0 1px #d9ebff1f,
+              inset -1px -1px 2px #cae3ff26,0 6px 16px #08111c38;
+  --spm-compact:inset 0 1px 1px #ffffff1f,0 2px 6px #08111c38;
+  --spm-control:#414e5dde;
+  --spm-solid:#343a40;
+  --spm-ink:#f4f8ff;
+  --spm-muted:#d1ddeb;
+  --spm-rule:#c7dcf640;
+  --spm-hover:#697e973d;
+  --spm-current:linear-gradient(160deg,#5b3347,#3b3041);
+  --spm-accent:#ffb7c6;
+  --spm-sky:linear-gradient(168deg,#131f32,#2c415e 58%,#162536);
+  --spm-rim:none;
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  :root,:root:is([data-theme=dark],[data-portal-theme=dark]){
+    --spm-pane:var(--spm-solid);--spm-surface:var(--spm-solid);--spm-dialog:var(--spm-solid)
+  }
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  :root,:root:is([data-theme=dark],[data-portal-theme=dark]){
+    --spm-pane:var(--spm-solid);--spm-surface:var(--spm-solid);--spm-dialog:var(--spm-solid);
+    --spm-blur:none;--spm-frost:none;--spm-sky:none;--spm-current:var(--spm-solid);--spm-control:var(--spm-solid);--spm-rim:none
+  }
+}
+@media(forced-colors:active){
+  :root,:root:is([data-theme=dark],[data-portal-theme=dark]){
+    --spm-solid:Canvas;--spm-ink:CanvasText;--spm-muted:CanvasText;--spm-accent:Highlight;--spm-border:CanvasText;--spm-depth:none;--spm-raised:none;--spm-compact:none
+  }
+}
+
+/* Satu latar tetap untuk portal. Dokumen di dalam iframe tetap transparan. */
+body:has(>#root) { background:var(--spm-solid) }
+body:has(>#root)::before {
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:var(--spm-sky) center / 100% 100% no-repeat;
+}
+#root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),div:has(>main>section[aria-label="Pengadaan aktif"])>main>section,.partner-login,
+    main:has(>div>[aria-label="Filter Periodik Dashboard"]),main:has(>div.space-y-4>section.bg-white),div:has(>section+main,>aside+section),.stage-workspace),
+#root>:is(.h-dvh,.min-h-dvh),#root>.relative>.h-dvh {
+  background:transparent;
+}
+#root div:has(>main>section[aria-label="Pengadaan aktif"])>header, #root main:has(>div.space-y-4>section.bg-white)>div:first-child {
+  background:var(--spm-control);border-color:var(--spm-rule)
+}
+#root div:has(>main>section[aria-label="Pengadaan aktif"])>main>section{border-color:var(--spm-rule)}
+#root .partner-form {
+  min-width:0;max-width:100%;padding:clamp(16px,2vw,26px);
+  width:min(100%,clamp(370px,30vw,450px));
+}
+#root .partner-login {--spm-ink:#192036;--spm-muted:#4a566f}
+#root .partner-login .login-center{min-width:0;grid-template-columns:minmax(0,1fr);padding-inline:clamp(14px,3vw,46px)}
+#root .partner-login .login-field input{background-color:#ffffffdf}
+#root .partner-login .login-field input:focus{background-color:#fff}
+#root .partner-login .project-back{overflow-wrap:anywhere}
+#root .login-column {min-width:0}
+#root div:has(>main>section[aria-label="Pengadaan aktif"]) article {min-width:0;overflow-wrap:anywhere}
+
+/* Panel dipilih dari struktur portal supaya kode aplikasi tetap sama.
+   Daftar RFQ dan topik memakai section + main, chat memakai aside + section.
+   Efek tepi tidak menangkap klik atau menambah lebar panel. */
+#root :where(div:has(>main>section[aria-label="Pengadaan aktif"]) article,.partner-form,
+    main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Filter Periodik Dashboard"],
+    main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Ringkasan KPI Pengadaan"]>button,
+    main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Panel Rincian KPI"],
+    section[aria-labelledby="saving-title"]>div.bg-white,section[aria-labelledby="saving-title"]>section>div.bg-white,section[aria-labelledby="saving-title"] article,
+    main:has(>div.space-y-4>section.bg-white)>div>section.bg-white,
+    div:has(>section+main,>aside+section)>:is(aside,section,main),
+    div:has(>section.no-print+main)>main>div:where(.bg-white.border-b),div:has(>section.no-print+main)>main :where(.max-w-5xl.space-y-4)>div,
+    div:has(>section.no-print+main)>main>div:has(>form.overflow-y-auto)) {
+  border:1px solid var(--spm-border);border-radius:18px;
+  background:var(--spm-surface);box-shadow:var(--spm-depth);
+  border-image:var(--spm-rim);
+  -webkit-backdrop-filter:var(--spm-blur);backdrop-filter:var(--spm-blur);
+}
+#root :where(div:has(>main>section[aria-label="Pengadaan aktif"]) article,main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Ringkasan KPI Pengadaan"]>button,
+    section[aria-labelledby="saving-title"] article,div:has(>section.no-print+main)>main :where(.max-w-5xl.space-y-4)>div) {
+  position:relative; background:var(--spm-pane); border-image:none;
+}
+#root :where(div:has(>main>section[aria-label="Pengadaan aktif"]) article,main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Ringkasan KPI Pengadaan"]>button,
+    section[aria-labelledby="saving-title"] article,div:has(>section.no-print+main)>main :where(.max-w-5xl.space-y-4)>div)::before {
+  content:"";position:absolute;inset:0;border:18px solid transparent;
+  border-radius:inherit;border-image:var(--spm-rim);pointer-events:none;opacity:.65;
+}
+#root :is(main:has(>div>[aria-label="Filter Periodik Dashboard"]),
+    main:has(>div.space-y-4>section.bg-white),section[aria-labelledby="saving-title"],
+    div:has(>main>section[aria-label="Pengadaan aktif"]),div:has(>section+main,>aside+section)) {
+  color:var(--spm-ink);
+}
+#root :is(main:has(>div>[aria-label="Filter Periodik Dashboard"]),
+    main:has(>div.space-y-4>section.bg-white),section[aria-labelledby="saving-title"],
+    div:has(>main>section[aria-label="Pengadaan aktif"]),div:has(>section+main,>aside+section))
+    :is(.text-slate-400,.text-slate-500,.text-slate-600,.text-\[\#6c757d\],.text-\[\#495057\]) {
+  color:var(--spm-muted);
+}
+#root :is(div:has(>main>section[aria-label="Pengadaan aktif"]) article,main:has(>div>[aria-label="Filter Periodik Dashboard"]) button[aria-expanded],section[aria-labelledby="saving-title"] article):hover {
+  background-color:var(--spm-hover);border-color:var(--spm-border);
+}
+#root main:has(>div>[aria-label="Filter Periodik Dashboard"]) section[aria-label="Ringkasan KPI Pengadaan"]>button[aria-expanded=true] {
+  border-color:var(--spm-accent);background:var(--spm-current);
+  box-shadow:inset 0 0 0 .5px var(--spm-accent),0 5px 13px -4px #7e14352b;
+}
+#root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Filter Periodik Dashboard"]{padding:12px 16px}
+#root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Ringkasan KPI Pengadaan"]>button{min-width:0;overflow-wrap:anywhere}
+#root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Panel Rincian KPI"] article {
+  background:var(--spm-pane);border:1px solid var(--spm-border);border-radius:14px;box-shadow:var(--spm-compact)
+}
+#root :is(section[aria-labelledby="saving-title"],main:has(>div>[aria-label="Filter Periodik Dashboard"]),main:has(>div.space-y-4>section.bg-white),div:has(>section.no-print+main)) :is(thead,th) {
+  background:var(--spm-control)
+}
+#root :is(section[aria-labelledby="saving-title"],main:has(>div>[aria-label="Filter Periodik Dashboard"]),main:has(>div.space-y-4>section.bg-white),div:has(>section.no-print+main)) table{background:transparent}
+#root section[aria-labelledby="saving-title"]>div:has(details[open]) {position:relative;z-index:3}
+#root main:has(>div.space-y-4>section.bg-white)>div>section.bg-white:has([aria-expanded=true]) {position:relative;z-index:3}
+#root div:has(>section+main,>aside+section) {
+  gap:clamp(8px,1vw,16px);padding:clamp(8px,1vw,16px);min-width:0;
+}
+#root div:has(>section+main,>aside+section)>:is(main,section,aside) {min-width:0}
+#root div:has(>section+main,>aside+section)>:is(main,section,aside)>:is(header,form.border-t,.border-t.bg-white),
+#root div:has(>section+main)>section>div:first-child {
+  background:var(--spm-control);border-color:var(--spm-rule);
+}
+#root div:has(>section+main,>aside+section) :is(main,section)>div.flex-1.bg-\[\#f8f9fa\],
+#root div:has(>section+main,>aside+section) button.text-inherit:not(:hover).bg-transparent,
+#root div:has(>section:not(.no-print)+main) [aria-labelledby=create-topic-title] {background:transparent}
+#root div:has(>section+main,>aside+section) button.text-inherit {border-bottom:1px solid var(--spm-rule)}
+#root div:has(>section+main,>aside+section) button.text-inherit:hover {background:var(--spm-control)}
+#root div:has(>section+main,>aside+section) button.text-inherit.bg-\[\#e9ecef\] {background:var(--spm-current)}
+#root div:has(>section+main)>section>div:last-child {padding:8px}
+#root div:has(>section+main)>section>div:last-child>button {
+  margin-bottom:7px;background:var(--spm-pane);border:1px solid var(--spm-border);
+  border-radius:13px;box-shadow:var(--spm-compact);
+}
+#root div:has(>section+main)>section>div:last-child>button:hover {background-color:var(--spm-control)}
+#root div:has(>section+main)>section>div:last-child>button.bg-red-50\/70 {
+  background:var(--spm-current);border-color:var(--spm-accent);
+}
+#root div:has(>section.no-print+main)>main.flex-1 {background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+#root div:has(>section.no-print+main)>main>div:only-child:not(:has(>form.overflow-y-auto)) {
+  background:var(--spm-surface);border:1px solid var(--spm-border);
+  border-radius:18px;box-shadow:var(--spm-depth);
+}
+#root div:has(>section.no-print+main)>main :where(.max-w-5xl.space-y-4)>div {padding:clamp(12px,1.5vw,20px)}
+#root div:has(>section.no-print+main)>main>div:where(.bg-white.border-b) {margin-bottom:8px}
+#root div:has(>section.no-print+main)>main>div:where(.bg-white.border-b)+div {border-radius:18px;background:var(--spm-pane)}
+#root div:has(>section.no-print+main) main>div>div.bg-\[\#f8f9fa\] {background:transparent}
+#root div.grid:has(>aside+section) aside>.absolute.inset-0.bg-white,
+#root div:has(>section+main,>aside+section) :is(aside,main,section)>div.absolute.bg-white {
+  background:var(--spm-dialog);
+}
+#root :is(dialog:not(.portal-settings),.fixed.inset-0>.bg-white,.login-dialog) {
+  color:var(--spm-ink);border-radius:18px;border:1px solid var(--spm-border);
+  background:var(--spm-dialog);box-shadow:var(--spm-raised);
+  -webkit-backdrop-filter:var(--spm-frost);backdrop-filter:var(--spm-frost);
+}
+#root .portal-settings {
+  background:linear-gradient(160deg,#243348f7,#17293dee);
+  -webkit-backdrop-filter:var(--spm-frost);backdrop-filter:var(--spm-frost);
+  box-shadow:var(--spm-raised);border-right:1px solid #ffffff69;
+}
+#root .portal-settings li button {background-color:#ffffff0a;box-shadow:inset 0 1px #ffffff12}
+#root .portal-settings li button:hover{background-color:#ffffff18}
+#root .fixed.inset-0:has(>.bg-white) {z-index:95}
+#root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),main:has(>div>[aria-label="Filter Periodik Dashboard"]),section[aria-labelledby="saving-title"],main:has(>div.space-y-4>section.bg-white),div:has(>section+main,>aside+section))
+    :is(button,a,summary):focus-visible {outline:2px solid var(--spm-accent);outline-offset:-3px}
+@media(max-width:767px){
+  #root :is(main:has(>div>[aria-label="Filter Periodik Dashboard"]),
+    section[aria-labelledby="saving-title"],main:has(>div.space-y-4>section.bg-white)>div.space-y-4){padding:10px}
+  #root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Filter Periodik Dashboard"]{padding:10px}
+  #root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Filter Periodik Dashboard"] label {min-width:0;overflow-wrap:anywhere}
+  #root div:has(>section+main,>aside+section){padding:8px;gap:0}
+}
+@media(max-height:520px){
+  #root div:has(>section+main,>aside+section){padding:5px}
+  #root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Filter Periodik Dashboard"]{padding:6px 9px}
+}
+:root[data-portal-theme=dark] #root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),main:has(>div>[aria-label="Filter Periodik Dashboard"]),section[aria-labelledby="saving-title"],main:has(>div.space-y-4>section.bg-white),div:has(>section+main,>aside+section))
+    :is(.text-slate-700,.text-slate-800,.text-slate-900,.text-\[\#212529\]) {color:var(--spm-ink)}
+:root[data-portal-theme=dark] #root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),main:has(>div>[aria-label="Filter Periodik Dashboard"]),section[aria-labelledby="saving-title"],main:has(>div.space-y-4>section.bg-white),div:has(>section+main,>aside+section))
+    :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+  background-color:var(--spm-solid);color:var(--spm-ink);color-scheme:dark
+}
+:root[data-portal-theme=dark] #root .partner-form {
+  --spm-surface:linear-gradient(155deg,#ffffffea,#f5faffd6);color:#192036
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  #root .portal-settings {background:#243348}
+  :root[data-portal-theme=dark] #root .partner-form {--spm-surface:#eef6ff}
+}
+
+/* Samakan kontras tombol filter dan isi kartu di mode gelap. */
+#root main:has(>div>[aria-label="Filter Periodik Dashboard"]) [aria-label="Ringkasan KPI Pengadaan"]>button>span:last-child {
+  color:var(--spm-accent)
+}
+:root[data-portal-theme=dark] #root :is(main:has(>div>[aria-label="Filter Periodik Dashboard"]),
+    div:has(>section+main,>aside+section),main:has(>div.space-y-4>section.bg-white),section[aria-labelledby="saving-title"],
+    div:has(>main>section[aria-label="Pengadaan aktif"]))
+    :is(.bg-\[\#f1f3f5\],.bg-\[\#e9ecef\]:not(button.text-inherit),.hover\:bg-white:hover,
+        .hover\:bg-\[\#e9ecef\]:hover,.hover\:bg-\[\#f8f9fa\]:hover,.hover\:bg-slate-50:hover) {
+  background-color:var(--spm-control);
+}
+:root[data-portal-theme=dark] #root :is(main:has(>div>[aria-label="Filter Periodik Dashboard"]),
+    div:has(>section+main,>aside+section),main:has(>div.space-y-4>section.bg-white),section[aria-labelledby="saving-title"],
+    div:has(>main>section[aria-label="Pengadaan aktif"]))
+    :is(.text-\[\#d01f3c\],.text-\[\#842029\],.text-\[\#a51934\]):not([class*="bg-red"],[class*="bg-[#f"]) {
+  color:var(--spm-accent)
+}
+:root[data-portal-theme=dark] #root .partner-header {background:#eef6ff}
+:root[data-portal-theme=dark] #root .partner-login .login-field input {color:#192036;color-scheme:light}
+:root[data-portal-theme=dark] #root div:has(>main>section[aria-label="Pengadaan aktif"])>header {background:#eef6ff}
+:root[data-portal-theme=dark] #root div:has(>section+main,>aside+section) .bg-red-50\/70 {background:var(--spm-current)}
