@@ -55,9 +55,9 @@ type AuctionRow = {
   created_at: number;
 };
 
-type BidRow = { bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
+type BidRow = { canCorrect?: boolean; bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null; active?: boolean };
-type EventRow = { actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
+type EventRow = { excluded?: number; actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { alias?: string; id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
 type DiscussionRow = { alias?: string; id: string; actor_id: string; actor_name: string | null; actor_role: string | null; created_at: number; detail: string };
 type RoomDetail = { auction: AuctionRow; bids: BidRow[]; bidItemSpecifications: { code: string; spec: string | null }[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
@@ -194,6 +194,10 @@ function describeEvent(e: EventRow, currency: string, vendorNames: ReadonlyMap<s
     detail = {};
   }
   switch (e.type) {
+    case 'vendor_post_removed':
+      return 'Postingan vendor dihapus dari Diskusi';
+    case 'bid_excluded':
+      return 'Penawaran dikeluarkan dari peringkat dan perhitungan RFQ';
     case 'created':
       return 'Sesi Submit Penawaran dibuat';
     case 'restricted_extension': {
@@ -207,7 +211,7 @@ function describeEvent(e: EventRow, currency: string, vendorNames: ReadonlyMap<s
     }
     case 'bid': {
       const amount = typeof detail.amount === 'number' ? formatAuctionMoney(detail.amount, currency) : '';
-      return `Penawaran ${amount}`;
+      return e.excluded ? `Penawaran ${amount} · Dikeluarkan dari peringkat` : `Penawaran ${amount}`;
     }
     case 'ack':
       return 'Konfirmasi penerimaan RFQ';
@@ -419,7 +423,7 @@ export default function ReverseAuctionReal({
     if (!detail || detail.auction.id !== selectedUuid) return undefined;
     const fileByVendor: Record<string, string> = {};
     for (const e of detail.events) {
-      if (e.type === 'bid' && e.filename && e.actor_name) fileByVendor[e.actor_name] = e.filename;
+      if (e.type === 'bid' && !e.excluded && e.filename && e.actor_name) fileByVendor[e.actor_name] = e.filename;
     }
     const bidVendorIds = new Set(detail.bids.map((b) => b.vendor_id));
     const bids: AuctionBid[] = detail.bids.map((b) => {
@@ -449,6 +453,7 @@ export default function ReverseAuctionReal({
         time: formatDateTimeWIB(b.created_at),
         file: fileByVendor[b.vendor_name] ?? 'Penawaran_Vendor.pdf',
         bidId: b.bid_id,
+        canCorrect: b.canCorrect,
         ...(items ? { items } : {}),
       };
     });
@@ -480,8 +485,9 @@ export default function ReverseAuctionReal({
     for (const q of questions) {
       const vendorKey = q.vendor_id ?? (isVendor ? person.id : q.vendor_name);
       const parts = splitVendorName(q.vendor_name);
-      discussions.push({
+      if (q.question) discussions.push({
         id: q.id,
+        source: 'question',
         senderRole: 'vendor',
         vendorId: vendorKey,
         alias: q.alias ?? getVendorAliasForAuction(detail.auction.reference, vendorKey),
@@ -518,6 +524,7 @@ export default function ReverseAuctionReal({
         const parts = splitVendorName(name);
         discussions.push({
           id: d.id,
+          source: 'event',
           senderRole: 'vendor',
           vendorId: vendorKey,
           alias: d.alias ?? getVendorAliasForAuction(detail.auction.reference, vendorKey),
@@ -773,6 +780,30 @@ export default function ReverseAuctionReal({
         onChangeAuctionStatus={handleChangeAuctionStatus}
         onSubmitAuctionBid={handleSubmitAuctionBid}
         onSendAuctionDiscussion={handleSendAuctionDiscussion}
+        onRemoveVendorPost={!isVendor ? async (auction, msg) => {
+          const uuid = requireUuid(auction);
+          await apiJson('/api/auctions/' + encodeURIComponent(uuid) + '/remove-post', {
+            messageId: msg.id, source: msg.source,
+          });
+          if (selectedUuidRef.current !== uuid) return;
+          if (msg.source === 'question') {
+            setQuestions(old => old.map(q => q.id === msg.id ? {...q, question: ''} : q)
+              .filter(q => q.question || q.answered_at));
+          } else {
+            setDiscussionRows(old => old.filter(d => d.id !== msg.id));
+          }
+          revisionRef.current = null;
+          await refreshRef.current();
+        } : undefined}
+        onCorrectBid={!isVendor ? async (auction, bidId) => {
+          const uuid = requireUuid(auction);
+          await apiJson('/api/auctions/' + encodeURIComponent(uuid) + '/correct-bid', {
+            bidId, reference: auction.id,
+          });
+          listRevisionRef.current = null;
+          revisionRef.current = null;
+          await refreshRef.current();
+        } : undefined}
         onExtendAuction={person.role === 'admin' ? async (auction, vendorIds, deadline) => {
           const uuid = requireUuid(auction);
           await apiJson('/api/auctions/' + encodeURIComponent(uuid) + '/extend', { vendorIds, deadline });

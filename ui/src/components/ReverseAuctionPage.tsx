@@ -1,6 +1,7 @@
 import AuctionInvitations from './AuctionInvitations';
 import AuctionExtension from './AuctionExtension';
 import './auctionSummary.css';
+import AuctionConfirmation from './AuctionConfirmation';
 import { bidTotals, formatAuctionMoney, lowestBidTotal, parseBidPrice } from '../auctionMoney';
 import { formatAuctionCountdown } from '../auctionTime';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
@@ -63,6 +64,8 @@ interface ReverseAuctionPageProps {
     auction: ReverseAuction,
     msg: AuctionDiscussionMessage
   ) => Promise<void>;
+  onRemoveVendorPost?: (auction: ReverseAuction, msg: AuctionDiscussionMessage) => Promise<void>;
+  onCorrectBid?: (auction: ReverseAuction, bidId: string) => Promise<void>;
   onDeleteAuction?: (auction: ReverseAuction) => Promise<void>;
   onExtendAuction?: (auction: ReverseAuction, vendorIds: string[], deadline: number) => Promise<void>;
   onChangeInvitation?: (auction: ReverseAuction, ids: string[], invite: boolean) => Promise<void>;
@@ -473,6 +476,8 @@ export default function ReverseAuctionPage({
   onSubmitAuctionBid,
   onSendAuctionDiscussion,
   onDeleteAuction,
+  onRemoveVendorPost,
+  onCorrectBid,
   onExtendAuction,
   onChangeInvitation,
   onLogAttachmentsSent, summaryPdfUrl, onDownloadDraft,
@@ -2577,6 +2582,23 @@ export default function ReverseAuctionPage({
                         </div>
                       </div>
 
+                      {simulationRole === 'procurement' && onCorrectBid && selectedAuction.bids.map(b =>
+                        b.canCorrect && b.bidId && (
+                          <div className="no-print flex items-center justify-between flex-wrap gap-2 p-4 text-sm" key={b.bidId}>
+                            <strong>{b.vendor} · {b.incl}</strong>
+                            <AuctionConfirmation label="Keluarkan dari peringkat" title="Keluarkan satu penawaran ini?" confirm="Ya, keluarkan"
+                              onConfirm={async () => {
+                                await onCorrectBid(selectedAuction, b.bidId!);
+                                showToast('Penawaran dikeluarkan. Riwayat dan PDF tetap tersedia.');
+                              }}>
+                              <p className="mt-3">{selectedAuction.title} · {selectedAuction.id}</p>
+                              <p className="my-3 font-semibold">{b.vendor} · {b.incl}</p>
+                              <p>Peringkat dan perhitungan RFQ akan diperbarui. Riwayat dan PDF tetap tersimpan.</p>
+                            </AuctionConfirmation>
+                          </div>
+                        )
+                      )}
+
                       {/* Versi Mobile: Kartu Key-Value Bertema Terang */}
                       <div className="md:hidden p-3 space-y-3 bg-slate-50/50">
                         {selectedAuction.bids.length === 0 ? (
@@ -2949,8 +2971,7 @@ export default function ReverseAuctionPage({
                       {selectedAuction.discussions.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center text-center text-[#6c757d] px-4 py-10">
                           <p className="text-[0.9rem] m-0">
-                            Belum ada pesan diskusi pada lelang ini. Ketik pesan di bawah untuk
-                            memulai.
+                            Belum ada pesan diskusi pada lelang ini.{!isClosed && ' Ketik pesan di bawah untuk memulai.'}
                           </p>
                         </div>
                       ) : (
@@ -2986,6 +3007,20 @@ export default function ReverseAuctionPage({
                                 }`}
                               >
                                 <div>{msg.text}</div>
+                                {!isProcurementMsg && simulationRole === 'procurement' && msg.source && onRemoveVendorPost && (
+                                  <div className="no-print mt-2 flex justify-end">
+                                    <AuctionConfirmation key={selectedAuction.id + ':' + msg.source + ':' + msg.id}
+                                      label="Hapus postingan" title="Hapus postingan vendor?" confirm="Ya, hapus"
+                                      onConfirm={async () => {
+                                        await onRemoveVendorPost(selectedAuction, msg);
+                                        showToast('Postingan vendor dihapus dari Diskusi.');
+                                      }}>
+                                      <p className="mt-2 font-semibold">RFQ {selectedAuction.id} · {senderLabel}</p>
+                                      <blockquote className="my-3 max-h-28 overflow-auto border-l-2 pl-3 whitespace-pre-wrap">{msg.text}</blockquote>
+                                      <p>Postingan ini akan hilang dari Diskusi untuk semua pengguna. Balasan Procurement tetap terlihat. Tindakan ini tercatat di Riwayat.</p>
+                                    </AuctionConfirmation>
+                                  </div>
+                                )}
 
                                 <div
                                   className={`flex items-center justify-between gap-4 mt-[0.3rem] pt-[0.2rem] border-t text-[0.68rem] ${

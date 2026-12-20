@@ -1,6 +1,6 @@
 import { LOGOUT_CRON, nextLogout, sessionWindow, sessionDeadline, socketExpired, expireOlderSessions } from "./daily-logout.mjs";
 import { serveReoDashboard } from "./reo-dashboard.mjs";
-import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
+import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity, countedBid } from "./dashboard-query.mjs";
 import { readAuctionSaving, savingPeriod } from "./auction-saving.mjs";
 import { savingWorkbook } from "./saving-workbook.mjs";
 import { getVendorAliasForAuction } from "./auction-alias.mjs";
@@ -482,9 +482,13 @@ async function roomDetails(db, auction, user, staff) {
     (u.status='active' AND u.removal_batch IS NULL) AS active
     FROM auction_current_assignments av JOIN users u ON u.id=av.vendor_id
     WHERE av.auction_id=? ${staff ? "" : "AND av.vendor_id=?"} ORDER BY u.name,av.vendor_id`).bind(...visible);
-  const events = db.prepare(`SELECT e.*,u.name AS actor_name,d.filename FROM auction_events e LEFT JOIN users u ON e.actor_id=u.id
+  const events = db.prepare(`SELECT e.*,u.name AS actor_name,d.filename,
+    EXISTS(SELECT 1 FROM auction_events x WHERE x.id='excluded-bid:'||e.id AND x.type='bid_excluded') AS excluded
+    FROM auction_events e LEFT JOIN users u ON e.actor_id=u.id
     LEFT JOIN auction_bid_documents d ON d.bid_id=e.id
-    WHERE e.auction_id=? ${staff ? "" : "AND (e.actor_id=? OR e.type='lifecycle')"} ORDER BY e.created_at,e.rowid`).bind(...visible);
+    WHERE e.auction_id=? AND (e.type<>'discussion' OR NOT EXISTS(
+      SELECT 1 FROM auction_events m WHERE m.id='removed:event:'||e.id AND m.type='vendor_post_removed'))
+    ${staff ? "" : "AND (e.actor_id=? OR e.type='lifecycle')"} ORDER BY e.created_at,e.rowid`).bind(...visible);
   const result = await db.batch([bids, assignments, events]);
   if (!staff && !result[1].results.length) return null;
   const marker = "\n%%RA-DATA%%";
@@ -505,6 +509,7 @@ async function roomDetails(db, auction, user, staff) {
       auction = { ...auction, specification: auction.specification.slice(0, at) + marker + JSON.stringify(data) };
     }
   }
+  if (staff && await canCorrectBid(auction, result[0].results[0])) result[0].results[0].canCorrect = true;
   const audit2 = staff ? (await db.prepare(`SELECT t.*,u.name AS vendor_name FROM auction_audit t JOIN users u ON u.id=t.vendor_id
     WHERE t.auction_id=? ORDER BY t.created_at,t.rowid`).bind(auction.id).all()).results : [];
   return {
@@ -734,7 +739,7 @@ async function auctionApi(request, env, user, ctx) {
   if (!staff && user.role !== "vendor") return deny();
   const [, , id, action, extra] = new URL(request.url).pathname.split("/").filter(Boolean);
   const db = env.DB, timestamp = Date.now(), method = request.method;
-  if (action === "summary-pdf" && !staff || action === "extend" && user.role !== "admin") return deny();
+  if (["summary-pdf", "correct-bid"].includes(action) && !staff || action === "extend" && user.role !== "admin") return deny();
   if (extra) return missing();
   if (id === "saving" && (!action || action === "export")) {
     if (!staff) return deny();
@@ -808,7 +813,7 @@ async function auctionApi(request, env, user, ctx) {
             WHERE h.auction_id=a.id AND h.type='restricted_extension') AS was_extended
         ${auctionSource} JOIN auction_list_totals totals ON totals.auction_id=a.id`
       : `SELECT ${auctionColumns},
-          (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=?) AS bid_count,
+          (SELECT count(*) FROM auction_bids b WHERE b.auction_id=a.id AND b.vendor_id=? AND ${countedBid}) AS bid_count,
           1 AS vendor_count, v.acknowledged_at AS my_acknowledged_at,
           totals.bid_count AS list_bid_count, totals.vendor_count AS list_vendor_count, rev.revision AS room_revision
         ${auctionSource} JOIN auction_bidding_assignments v ON v.auction_id=a.id
@@ -856,6 +861,7 @@ async function auctionApi(request, env, user, ctx) {
     if (!auction) return missing();
   }
   auction = auctionForViewer(auction, staff);
+  if (method === "POST" && action === "correct-bid") return correctApprovedBid(db,user,auction,body,timestamp);
   if (method === "POST" && action === "extend") return extendClosedAuction(db, auction, user, body, timestamp);
   if (method === "POST" && action === "vendors") {
     if (!staff || (auction.extension && (user.role !== "admin" || body?.add?.length))) return deny();
@@ -885,10 +891,14 @@ async function auctionApi(request, env, user, ctx) {
     const statements = [
       db.prepare("SELECT * FROM auction_reports WHERE auction_id=?").bind(id),
       db.prepare(`WITH accessible AS (SELECT ?1 AS id), ${rankedAuctionBids}
-        SELECT s.vendor_id,s.vendor_name,b.bid_id,COALESCE(b.position,s.rank) AS rank,s.amount,s.bid_count,s.acknowledged_at
+        SELECT s.vendor_id,s.vendor_name,b.bid_id,CASE WHEN x.id IS NULL THEN COALESCE(b.position,s.rank) ELSE b.position END AS rank,
+          CASE WHEN x.id IS NULL THEN s.amount ELSE b.amount END AS amount,
+          CASE WHEN x.id IS NULL THEN s.bid_count ELSE COALESCE(b.bid_count,0) END AS bid_count,s.acknowledged_at
         FROM auction_report_results s LEFT JOIN ranked b ON b.auction_id=s.auction_id AND b.vendor_id=s.vendor_id
+        LEFT JOIN auction_events x ON x.auction_id=s.auction_id AND x.type='bid_excluded'
+          AND json_extract(x.detail,'$.vendorId')=s.vendor_id
         WHERE s.auction_id=?1 ${staff ? "" : "AND s.vendor_id=?2"}
-        ORDER BY COALESCE(b.position,s.rank) IS NULL,rank,s.vendor_name,s.vendor_id`).bind(...staff ? [id] : [id, user.id])
+        ORDER BY CASE WHEN x.id IS NULL THEN COALESCE(b.position,s.rank) ELSE b.position END IS NULL,rank,s.vendor_name,s.vendor_id`).bind(...staff ? [id] : [id, user.id])
     ];
     if (!staff) statements.push(db.prepare("SELECT 1 FROM auction_current_assignments WHERE auction_id=? AND vendor_id=?").bind(id, user.id));
     const [summary, rows, invitation] = await db.batch(statements);
@@ -997,10 +1007,67 @@ function withinRfqEditLimit(proposed, stored) {
   }
   return countedLength <= 4000;
 }
+// A removal is an audit event, never a physical delete. Message IDs are unique
+// within each source. A reply belongs to Procurement and stays visible.
+async function removeVendorMessage(db, user, auctionId, body, at) {
+  if (!["procurement", "admin"].includes(user.role)) return problem("Akses ditolak.", 403);
+  const source = body?.source;
+  const id = field(body?.messageId, 256);
+  if (!id || !["question","event"].includes(source)) return problem("Pilih pesan vendor.", 400);
+  const target = source === "question"
+    ? "SELECT q.auction_id,q.id,q.vendor_id FROM auction_questions q WHERE q.auction_id=?1 AND q.id=?2"
+    : `SELECT e.auction_id,e.id,e.actor_id FROM auction_events e
+       WHERE e.auction_id=?1 AND e.id=?2 AND e.type='discussion'
+       AND json_extract(CASE WHEN json_valid(e.detail) THEN e.detail END,'$.role')='vendor'`;
+  const result = await db.prepare(`WITH target(auction_id,id,vendor_id) AS (${target})
+    INSERT INTO auction_events (id,auction_id,actor_id,type,created_at,detail)
+    SELECT 'removed:'||?3||':'||t.id,t.auction_id,?4,'vendor_post_removed',?5,
+      json_object('source',?3,'messageId',t.id,'vendorId',t.vendor_id)
+    FROM target t JOIN visible_auctions a ON a.id=t.auction_id
+    JOIN users u ON u.id=t.vendor_id WHERE u.role='vendor'
+    ON CONFLICT(id) DO NOTHING`).bind(auctionId,id,source,user.id,at).run();
+  return result.meta.changes ? respond({ok:true}) : problem("Pesan vendor tidak ditemukan atau sudah dihapus.",404);
+}
+
+// Reviewed one-off correction. No blanket permission to change other bids.
+// Fingerprint binds the room, reference, full bid ID and original amount.
+// Keep identifiers and commercial data out of the public repository.
+const approvedCorrection = "ciWnNiZUcdL/1fhxCVwDdfJPe+Ara/J1TOyt/lTlKD4=";
+async function canCorrectBid(auction, bid) {
+  if (auction.status !== "closed" || auction.extension || !bid || bid.rank !== 1 || bid.bid_count !== 1) return false;
+  return (await sha256([auction.id,auction.reference,bid.bid_id,bid.amount].join("|"))) === approvedCorrection;
+}
+async function correctApprovedBid(db, user, auction, body, at) {
+  if (!["procurement","admin"].includes(user.role)) return deny();
+  const id = field(body?.bidId, 256);
+  if (!id || body?.reference !== auction.reference) return invalid("Konfirmasi RFQ tidak sesuai.",409);
+  const bid = await db.prepare(`WITH accessible AS (SELECT ?1 AS id), ${rankedAuctionBids}
+    SELECT bid_id,amount,bid_count,position AS rank FROM ranked WHERE bid_id=?2`).bind(auction.id,id).first();
+  if (!await canCorrectBid(auction,bid)) return invalid("Koreksi tidak tersedia untuk penawaran ini.",409);
+  // Recheck the target inside the write transaction. Keep the original bid,
+  // the signed-off report snapshot and the attachment intact for history.
+  const [saved] = await db.batch([
+    db.prepare(`WITH accessible AS (SELECT a.id FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
+        WHERE a.id=?1 AND a.status='closed' AND r.reference=?2 AND a.rfq_version=?3
+        AND NOT EXISTS(SELECT 1 FROM auction_extensions x WHERE x.auction_id=a.id)), ${rankedAuctionBids}
+      INSERT INTO auction_events(id,auction_id,actor_id,type,created_at,detail)
+      SELECT 'excluded-bid:'||bid_id,auction_id,?4,'bid_excluded',?5,
+        json_object('bidId',bid_id,'vendorId',vendor_id,'amount',amount)
+      FROM ranked WHERE position=1 AND bid_count=1 AND bid_id=?6 AND amount=?7
+      ON CONFLICT(id) DO NOTHING`).bind(auction.id,auction.reference,auction.rfq_version,user.id,at,id,bid.amount),
+    db.prepare(`UPDATE auction_list_totals SET bid_count=(
+        SELECT count(*) FROM auction_bids b WHERE b.auction_id=?1 AND ${countedBid})
+      WHERE auction_id=?1 AND EXISTS (SELECT 1 FROM auction_events WHERE id='excluded-bid:'||?2 AND auction_id=?1
+        AND type='bid_excluded' AND actor_id=?3 AND created_at=?4)`).bind(auction.id,id,user.id,at)
+  ]);
+  return saved.meta.changes ? reply({ok:true}) : invalid("Data telah berubah. Muat ulang RFQ.",409);
+}
+
 async function auctionOperations(request, db, user, id, action) {
   if (!user) return problem("Silakan masuk.", 401);
   const staff = user.role === "procurement" || user.role === "admin";
   if (!staff && user.role !== "vendor") return problem("Akses ditolak.", 403);
+  if (action === "remove-post" && !staff) return problem("Akses ditolak.",403);
   const accessibleAuction = db.prepare(`SELECT a.status,a.deadline,r.reference FROM visible_auctions a
     JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=?
     ${staff ? "" : "AND " + vendorRoomScope(request.method) + " AND (a.status<>'live' OR a.deadline>?)"}`)
@@ -1010,15 +1077,19 @@ async function auctionOperations(request, db, user, id, action) {
     if (!access) return problem("Auction tidak ditemukan.", 404);
     const [revisions, questions, discussionEvents] = await db.batch([
       db.prepare("SELECT version,specification,reason,created_at FROM auction_revisions WHERE auction_id=? ORDER BY version DESC").bind(id),
-      db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,q.question,q.created_at,q.answer,q.answered_at
+      db.prepare(`SELECT q.id,q.vendor_id,u.name AS vendor_name,
+          CASE WHEN m.id IS NULL THEN q.question ELSE '' END AS question,q.created_at,q.answer,q.answered_at
         FROM auction_questions q JOIN users u ON u.id=q.vendor_id
-        WHERE q.auction_id=? ORDER BY q.created_at DESC,q.id`).bind(id),
+        LEFT JOIN auction_events m ON m.id='removed:question:'||q.id AND m.type='vendor_post_removed'
+        WHERE q.auction_id=? AND (m.id IS NULL OR q.answered_at IS NOT NULL) ORDER BY q.created_at DESC,q.id`).bind(id),
       db.prepare(`SELECT e.id,e.actor_id,e.created_at,
         ${staff ? "e.detail" : `CASE WHEN u.role='vendor' AND e.actor_id<>? THEN
           CASE WHEN json_valid(e.detail) THEN json_object('role','vendor','text',json_extract(e.detail,'$.text')) END
           ELSE e.detail END`} AS detail,u.name AS actor_name,u.role AS actor_role
         FROM auction_events e LEFT JOIN users u ON u.id=e.actor_id
-        WHERE e.auction_id=? AND e.type='discussion' ORDER BY e.created_at ASC,e.id`).bind(...staff ? [id] : [user.id,id])
+        WHERE e.auction_id=? AND e.type='discussion' AND NOT EXISTS (
+          SELECT 1 FROM auction_events m WHERE m.id='removed:event:'||e.id AND m.type='vendor_post_removed')
+          ORDER BY e.created_at ASC,e.id`).bind(...staff ? [id] : [user.id,id])
     ]);
     const canAsk = !staff && (access.status === "paused" || ["draft", "live"].includes(access.status) && access.deadline > Date.now());
     const discussion = questions.results.map(row => {
@@ -1038,6 +1109,7 @@ async function auctionOperations(request, db, user, id, action) {
   if (request.method !== "POST") return problem("Metode tidak tersedia.", 405);
   const body = await request.json().catch(() => null);
   const now2 = Date.now();
+  if (action === "remove-post") return removeVendorMessage(db,user,id,body,now2);
   if (action === "revise" && staff) {
     const spec = field(body?.specification, 4e3), reason = field(body?.reason, 1e3);
     if (!spec || !reason || !Number.isSafeInteger(body?.rfqVersion)) return problem("Isi spesifikasi, alasan, dan versi RFQ.", 400);
@@ -1093,7 +1165,8 @@ async function auctionOperations(request, db, user, id, action) {
     const answer = field(body?.answer, 4e3), questionId = field(body?.questionId, 100);
     if (!answer || !questionId) return problem("Isi jawaban dan pilih pertanyaannya.", 400);
     const result = await db.prepare(`UPDATE auction_questions SET answer=?,answered_by=?,answered_at=?
-      WHERE id=? AND auction_id=? AND answered_at IS NULL`).bind(answer, user.id, now2, questionId, id).run();
+      WHERE id=? AND auction_id=? AND answered_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM auction_events m WHERE m.id='removed:question:'||auction_questions.id AND m.type='vendor_post_removed')`).bind(answer, user.id, now2, questionId, id).run();
     return result.meta.changes ? respond({ ok: true }) : problem("Pertanyaan tidak tersedia atau sudah dijawab.", 409);
   }
   if (action === "discussion") {
@@ -4144,7 +4217,7 @@ async function routeApi(request, env, executionContext) {
   }
   if (path === "/api/auctions" || path.startsWith("/api/auctions/")) {
     const user = (await getSession(request, env))?.user;
-    const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|edit|questions|answer|discussion)$/.exec(path);
+    const operation = /^\/api\/auctions\/([^/]+)\/(operations|revise|edit|questions|answer|discussion|remove-post)$/.exec(path);
     if (operation) return auctionOperations(request, env.DB, user, operation[1], operation[2]);
     return auctionApi(request, env, user, executionContext);
   }

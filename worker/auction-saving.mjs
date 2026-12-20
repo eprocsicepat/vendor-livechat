@@ -1,4 +1,4 @@
-import { rankedAuctionBids } from './dashboard-query.mjs';
+import { rankedAuctionBids, countedBid } from './dashboard-query.mjs';
 
 const dayMs = 86_400_000;
 function startOfWibDay(value) {
@@ -46,7 +46,7 @@ export async function readAuctionSaving(db, filters, limit, offset) {
   // when the user selects a creator, searches, or moves to another page.
   const creatorDirectory = filters.grouped ? `eligibleCreators AS (
     SELECT DISTINCT r.created_by AS id FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id
-    WHERE a.currency='IDR' AND EXISTS (SELECT 1 FROM auction_bids b WHERE b.auction_id=a.id)
+    WHERE a.currency='IDR' AND EXISTS (SELECT 1 FROM auction_bids b WHERE b.auction_id=a.id AND ${countedBid})
   ), creatorOptions AS (
     SELECT c.id,trim(c.name) || CASE WHEN count(*) OVER (PARTITION BY lower(trim(c.name))) > 1
       THEN ' (@' || c.username || ')' ELSE '' END AS name
@@ -62,15 +62,15 @@ export async function readAuctionSaving(db, filters, limit, offset) {
       ${needsRanking ? 'b.position' : 'NULL'} AS position
     FROM accessible a JOIN ${needsRanking ? 'ranked' : 'auction_bids'} b ON b.auction_id=a.id
     JOIN users v ON v.id=b.vendor_id
-    WHERE ${filters.rank1 ? 'b.position=1' : '1'}
+    WHERE ${filters.rank1 ? 'b.position=1' : needsRanking ? '1' : countedBid}
     GROUP BY a.id,b.vendor_id
   ), endpoints AS (
     SELECT s.auctionId,s.vendorId,'first' AS side,(SELECT b.id FROM auction_bids b
-      WHERE b.auction_id=s.auctionId AND b.vendor_id=s.vendorId ORDER BY b.created_at,b.rowid LIMIT 1) AS bidId
+      WHERE b.auction_id=s.auctionId AND b.vendor_id=s.vendorId AND ${countedBid} ORDER BY b.created_at,b.rowid LIMIT 1) AS bidId
     FROM submissions s
     UNION ALL
     SELECT s.auctionId,s.vendorId,'last',(SELECT b.id FROM auction_bids b
-      WHERE b.auction_id=s.auctionId AND b.vendor_id=s.vendorId ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1)
+      WHERE b.auction_id=s.auctionId AND b.vendor_id=s.vendorId AND ${countedBid} ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1)
     FROM submissions s
   ), lines AS (
     SELECT ep.auctionId,ep.vendorId,ep.side,
