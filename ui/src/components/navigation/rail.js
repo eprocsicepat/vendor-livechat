@@ -55,7 +55,9 @@ function createRail(){
   // Dua tombol berbagi tepi layar. Hanya satu yang dapat dibuka atau digeser.
   // Kedua jeda sidebar dihitung dari interaksi terakhir. SiGesit punya waktu sendiri.
   const menuIdleDelay=15000,menuDockDelay=30000,petDockDelay=10000;
-  let dock={x:0,y:.5},dockTimer=0,companion=null;
+  // Titik awal menu dan laba-laba selalu di kiri atas, terlepas dari posisi terakhir.
+  const dock={x:0,y:0};
+  let dockTimer=0,companion=null;
   // Touch ditangani oleh pointerup. Hentikan klik kompatibilitas pada sumbernya,
   // termasuk jika kontrol sudah berpindah dan titik lama kini berada di iframe.
   function ownTouch(node,signal){
@@ -108,13 +110,11 @@ function createRail(){
     companion?.align();
     travel.update();
   }
-  // Simpan kedua posisi sebelum melepas transformasi lintasan. Tombol pasif
-  // tetap pada ketinggian terakhir ketika pasangannya dibuka.
+  // Pertahankan ketinggian SiGesit ketika lintasan terhenti.
   function rememberTrip(){
     if(!handle.dataset.edgeMotion)return;
     const view=screenBox();
     const fraction=el=>clamp01((rectCenter(el.getBoundingClientRect()).y-view.y-24)/Math.max(1,view.h-48));
-    dock={x:right()?1:0,y:fraction(handle)};
     if(companion?.launcher.dataset.edgeMotion)companion.remember(fraction(companion.launcher));
   }
   function useMenu(){
@@ -125,10 +125,6 @@ function createRail(){
     if(anchor||isOpen()||ghost){
       clearTimeout(dockTimer);
       const from=handle.getBoundingClientRect();
-      const view=screenBox();
-      // Saat beralih ke SiGesit, lanjutkan dari lokasi logo yang terlihat,
-      // termasuk jika menu masih dalam animasi pembukaan.
-      dock={x:right()?1:0,y:clamp01((rectCenter(from).y-view.y-24)/Math.max(1,view.h-48))};
       anchor=null;
       setOpen(false);
       transfer(handle,from);
@@ -140,7 +136,6 @@ function createRail(){
     dockTimer=setTimeout(()=>{
       if(!session||!anchor||isOpen()||pressed.size||drag||document.hidden)return;
       const from=handle.getBoundingClientRect();
-      dock={x:anchor.x>.5?1:0,y:anchor.y};
       anchor=null;
       layout();
       transfer(handle,from);
@@ -659,12 +654,18 @@ function createRail(){
     const moving=animate&&!reduced&&!!rail.animate&&open!==isOpen();
     const from=origin||rectCenter(logo.getBoundingClientRect());
     const spider=open&&!rail.hasAttribute('data-floating')?handle.getBoundingClientRect():null;
+    // Saat diseret daftar hanya dilipat sementara. Pertahankan posisi saat dilepas.
+    const returning=!open&&isOpen()&&!drag&&anchor&&!automatic;
+    const previous=returning?handle.getBoundingClientRect():null;
     const partner=companion?.launcher.dataset.edgeMotion?companion.launcher.getBoundingClientRect():null;
     cancelChange(handle);
     travel.stop();
     const exit=moving&&!open?prepareExit(automatic):null;
     if(!exit)stopSequence();
     for(const item of [handle,...menus,profile,...nav.querySelectorAll('span')])animations.get(item)?.cancel();
+    if(open&&!anchor)anchor=dock;
+    // Saat idle, logo tetap terlihat sampai timer 30 detik mengubahnya ke laba-laba.
+    if(!open&&isOpen()&&!drag&&anchor)anchor=automatic?dock:null;
     rail.dataset.pvMenu=open?'open':'icon';
     if(!open)pressed.clear();
     if(!automatic)resetIdle();
@@ -681,7 +682,7 @@ function createRail(){
         const moved=Math.hypot(target.x-from.x,target.y-from.y);
         enterTiles(moved>4?240:0);
       }
-      if(spider)transfer(handle,spider);
+      if(spider||previous)transfer(handle,spider||previous);
       else if(anchor)moveHandle(from,open);
       if(partner)transfer(companion.launcher,partner);
     }
@@ -742,11 +743,6 @@ function createRail(){
   },true);
   motionQuery.addEventListener('change',()=>{if(reduced)clearChanges();resetLight();coordinate()});
   function toggle(origin){
-    if(!isOpen()&&!anchor){
-      // Buka dari posisi laba-laba saat disentuh, tanpa singgah di posisi awal.
-      const view=screenBox(),center=origin||rectCenter(handle.getBoundingClientRect());
-      anchor={x:right()?1:0,y:clamp01((center.y-view.y)/view.h)};
-    }
     setOpen(!isOpen(),true,false,origin);
   }
   for(const item of menus)item.addEventListener('click',()=>{
@@ -811,7 +807,7 @@ function createRail(){
     if(type==='pointercancel'){anchor=last.previous;suppressClick=false}
     else{
       const view=screenBox();
-      if(anchor.x*(view.w-handle.offsetWidth)<33&&anchor.y*(view.h-handle.offsetWidth)<33)anchor=null;
+      if(anchor.x*(view.w-handle.offsetWidth)<33&&anchor.y*(view.h-handle.offsetWidth)<33)anchor=last.open?dock:null;
     }
     rail.removeAttribute('data-dragging');
     layout();
@@ -921,7 +917,7 @@ function createRail(){
       stopSequence();setOpen(false,false);clearTimeout(idleTimer);
       session=owner=anchor=drag=null;
       travel.stop();
-      clearTimeout(dockTimer);dock={x:0,y:.5};
+      clearTimeout(dockTimer);
       rail.hidden=true;rail.removeAttribute('data-ready');rail.removeAttribute('data-dragging');
       content.classList.remove('spm-view');
       avatar.replaceChildren();profile.removeAttribute('aria-label');

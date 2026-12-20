@@ -4,17 +4,20 @@
   --tile:linear-gradient(155deg,#ffffffde,#f5faffb8 55%,#f5fbffd0);
   --cast:inset 0 1px 1px #ffffffe8,inset 1px 0 1px #ffffff85,inset -1px -1px 1px #f9fdffac,
     0 1px 2px #21446b19,0 4px 7px -3px #1a456f38,0 11px 21px -9px #164d872e;
-  position:fixed;inset:0 auto 0 0;margin:0;border:0;border-right:1px solid var(--spm-border);
+  position:fixed;inset:0 auto 0 0;margin:0;border:0;
   width:min(364px,100vw);max-width:100vw;height:100vh;max-height:100vh;height:100dvh;max-height:100dvh;
   padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right))
           max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
-  color:var(--spm-ink);background:linear-gradient(162deg,#f6fbffe0,#d8ecffbc 66%,#bfdffbd9);
-  box-shadow:var(--spm-raised);gap:12px;overflow:hidden;overscroll-behavior:contain;
-  -webkit-backdrop-filter:var(--spm-frost);backdrop-filter:var(--spm-frost);
+  color:var(--spm-ink);background:transparent;
+  box-shadow:none;gap:12px;overflow:hidden;overscroll-behavior:contain;
   color-scheme:light;font-size:16px;line-height:1.35;
 }
 #portal-settings[open]{display:flex;flex-direction:column}
-#portal-settings::backdrop{background:rgb(23 56 97 / 20%);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+#portal-settings::backdrop{background:#17386132;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+@media(min-width:1000px){
+  #portal-settings::backdrop{background:#1738611a;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+}
+body:has(#portal-settings[open]) .pv-rail{opacity:0}
 body:has(#portal-settings[open]){overflow:hidden}
 #portal-settings :is(button,input){font-family:inherit;color:inherit}
 #portal-settings button{cursor:pointer;border:0}
@@ -22,9 +25,9 @@ body:has(#portal-settings[open]){overflow:hidden}
 #portal-settings .settings-head,.settings-search,.settings-tile {
   display:flex;align-items:center;gap:12px;flex:none;
 }
-.settings-head {min-height:50px;padding:1px 0}
+.settings-head {min-height:52px;padding:8px 12px 8px 6px}
 .settings-head>button {
-  width:44px;height:44px;background:var(--tile);box-shadow:var(--cast);border-radius:14px;
+  width:44px;height:44px;background:transparent;border-radius:12px;
   font-size:20px;flex:none;
 }
 .settings-head strong{font-size:18px;line-height:1.2}
@@ -41,11 +44,12 @@ body:has(#portal-settings[open]){overflow:hidden}
   color:var(--spm-accent);
 }
 .settings-avatar img{width:100%;height:100%;object-fit:cover}
-.settings-search,.settings-field {
-  padding:0 14px;background:var(--spm-control);min-height:44px;
+.settings-field {
+  display:block;width:100%;min-height:44px;margin-top:5px;padding:0 14px;font-size:16px;
+  background:var(--spm-control);
   border-radius:14px;border:1px solid var(--spm-rule);box-shadow:inset 0 1px 4px #264f7912;
 }
-.settings-search{color:var(--spm-muted)}
+.settings-search{color:var(--spm-muted);padding:0 14px;min-height:44px}
 .settings-search:focus-within{outline:2px solid var(--spm-accent);outline-offset:1px}
 #portal-settings .settings-search input {
   min-width:0;flex:1;min-height:42px;font-size:16px;border:0;outline:0;background:transparent;color:var(--spm-ink);
@@ -60,11 +64,12 @@ body:has(#portal-settings[open]){overflow:hidden}
   display:flex;flex-direction:column;gap:8px;
 }
 .settings-list li{flex:none}
-.settings-tile,.settings-detail{
+/* Hanya isi panel yang memakai kaca. Latar dan celah antar kartu tetap bening. */
+.settings-head,.settings-search,.settings-tile,.settings-empty,.settings-detail{
   position:relative;border-radius:15px;box-shadow:var(--cast);background:var(--tile);
   -webkit-backdrop-filter:blur(11px) saturate(120%);backdrop-filter:blur(11px) saturate(120%);
 }
-.settings-tile::before{
+:is(.settings-head,.settings-search,.settings-tile,.settings-empty,.settings-detail)::before{
   content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
   border:14px solid transparent;border-image:var(--spm-rim);opacity:.48;
 }
@@ -90,15 +95,14 @@ body:has(#portal-settings[open]){overflow:hidden}
 .settings-detail :is(.text-xs,dt){font-size:14px}
 .settings-detail :is(label,button){min-height:44px}
 .settings-detail input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:#bf1232;vertical-align:middle}
-.settings-field{display:block;width:100%;font-size:16px;margin-top:5px}
 #portal-settings .settings-action{border-radius:12px;padding:9px 15px;font-weight:600;background:#bd1534;color:white}
 .settings-action:disabled{opacity:.7}
 @media(max-width:480px){
-  #root #portal-settings{width:100vw;border-right:none}
+  #root #portal-settings{width:100vw}
 }
 @media(max-height:480px){
   #root #portal-settings{gap:8px;padding-block:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-bottom))}
-  .settings-head{min-height:44px}
+  .settings-head{min-height:44px;padding-block:2px}
   .settings-identity strong{-webkit-line-clamp:1}
   .settings-avatar{width:40px;height:40px}
   .settings-tile{padding-block:7px}
@@ -108,14 +112,14 @@ body:has(#portal-settings[open]){overflow:hidden}
   .settings-list,.settings-detail{overflow:visible;flex:none}
 }
 html[data-portal-theme=dark] #root #portal-settings{
-  --tile:var(--spm-surface);--cast:var(--spm-depth);background:var(--spm-dialog);color-scheme:dark;
+  --tile:var(--spm-surface);--cast:var(--spm-depth);color-scheme:dark;
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  #root #portal-settings{--tile:var(--spm-surface);background:var(--spm-solid)}
+  #root #portal-settings{--tile:var(--spm-solid)}
 }
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
-  #root #portal-settings{--tile:var(--spm-solid);--cast:none;background:var(--spm-solid)}
-  #portal-settings::backdrop,.settings-tile,.settings-detail{-webkit-backdrop-filter:none;backdrop-filter:none}
-  #portal-settings :is(.settings-tile,.settings-head button,.settings-detail){border:1px solid var(--spm-rule)}
+  #root #portal-settings{--tile:var(--spm-solid);--cast:none}
+  #portal-settings::backdrop,.settings-head,.settings-search,.settings-tile,.settings-empty,.settings-detail{-webkit-backdrop-filter:none;backdrop-filter:none}
+  #portal-settings :is(.settings-head,.settings-search,.settings-tile,.settings-empty,.settings-detail){border:1px solid var(--spm-rule)}
 }
 }

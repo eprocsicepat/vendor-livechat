@@ -95,6 +95,8 @@ def sweep(browser,role,w,h):
             tap(p,HANDLE)
             after=check(p,role,True)
             assert before==after,(before,after)
+            opened=p.locator(RAIL).bounding_box()
+            assert 0<=opened['x']<=32 and 0<=opened['y']<=32,opened
             tap(p,RAIL+' [data-menu="'+key+'"]')
             p.wait_for_function("key=>location.hash==='#/'+key",arg=key)
             p.locator(RAIL+' [data-menu="'+key+'"][aria-current=page]').wait_for(state='attached')
@@ -103,6 +105,8 @@ def sweep(browser,role,w,h):
             p.wait_for_function("()=>document.querySelector('#root .portal-settings + *')?.tagName!=='P'")
             p.wait_for_timeout(130)
             check(p,role,False)
+            closed=p.locator(RAIL+':not([data-floating])').bounding_box()
+            assert 0<=closed['x']<=32 and 0<=closed['y']<=32,closed
             assert not errors,(key,errors[:3])
         tap(p,HANDLE)
         tap(p,RAIL+' .pv-rail-profile')
@@ -111,7 +115,9 @@ def sweep(browser,role,w,h):
         drawer.get_by_role('button',name='Notifikasi',exact=False).filter(has_text='perangkat').wait_for()
         assert drawer.evaluate("""d=>{
           const row=getComputedStyle(d.querySelector('.settings-tile'))
-          return d.matches(':modal') && row.backgroundImage.includes('gradient') &&
+          const panel=getComputedStyle(d)
+          return panel.backgroundImage==='none' && panel.backgroundColor==='rgba(0, 0, 0, 0)' &&
+            panel.boxShadow==='none' && d.matches(':modal') && row.backgroundImage.includes('gradient') &&
             row.boxShadow!=='none' && d.scrollWidth<=d.clientWidth+1
         }""")
         p.keyboard.press('Escape')
@@ -269,6 +275,8 @@ def timing(b):
     print('timers',t,errors,flush=True)
     assert 14.6<t['close']<16.2 and 29.6<t['dock']<31.2,t
     assert t['spider'],t
+    home=p.locator(RAIL).bounding_box()
+    assert abs(home['x'])<=10 and 0<=home['y']<=32,home
     p.locator(HANDLE+'[data-edge-motion]').wait_for(timeout=1500)
     assert not errors,errors
     p.context.close()
