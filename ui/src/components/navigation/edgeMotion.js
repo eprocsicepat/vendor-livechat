@@ -437,7 +437,9 @@ export function edgeMotion({rail,handle,root,pet,available,motionQuery}){
     cancelAnimationFrame(frame);frame=0;
   },true);
   for(const kind of ['pointerup','pointercancel','lostpointercapture'])
-    document.addEventListener(kind,release,true);
+    // Lepas pembekuan setelah tombol memproses pointerup. Pada fase capture,
+    // posisi bisa berubah sebelum pengguna selesai mengetuk.
+    document.addEventListener(kind,release);
   window.addEventListener('blur',()=>{held=null;stop()});
   window.addEventListener('focus',update);
   document.addEventListener('visibilitychange',restart);
