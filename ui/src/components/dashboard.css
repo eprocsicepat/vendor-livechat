@@ -217,3 +217,8 @@ html[data-portal-theme=dark] .pv-dashboard {
 @media (prefers-reduced-transparency:reduce),(forced-colors:active) {
   #root .pv-dashboard {--dash-control:var(--spm-solid);--dash-track:var(--spm-solid)}
 }
+
+/* Keep the filter controls clear of the moving menu on narrow and short screens. */
+@media screen and (max-width:767px), screen and (max-height:520px) {
+  #root .pv-dashboard .dash-content .dash-filters {padding-inline:12px}
+}
