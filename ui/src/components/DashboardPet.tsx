@@ -320,7 +320,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       window.addEventListener('resize',relayout,{signal});window.addEventListener('pageshow',relayout,{signal});
       window.visualViewport?.addEventListener('resize',relayout,{signal});
       update.current=sync;
-      if(storageKey)navigation().bindPet(el,signal,relayout,preferred);
+      // Resolve the destination before the first frame of the launcher transition.
+      if(storageKey)navigation().bindPet(el,signal,()=>{placePending=true;sync()},preferred);
       sync();
     }).catch(()=>{if(!signal.aborted){stop();setFailed(true)}});
     return stop;

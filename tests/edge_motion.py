@@ -36,6 +36,9 @@ def still(p):
 
 def resting_spider(p,selector):
     button=p.locator(selector)
+    # Let the direct handoff finish before measuring the final resting spider.
+    button.evaluate("""b=>Promise.allSettled(b.getAnimations().filter(a=>
+        a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))""")
     assert button.locator('.pv-spider-rest').is_visible()
     assert button.evaluate("""b=>{
         const r=b.getBoundingClientRect()
@@ -89,6 +92,49 @@ def exercise(b,w,h):
         print('PASS motion, switch, original SiGesit, reduced motion',w,h,flush=True)
     finally:
         p.context.close()
+
+
+def moving_taps(b):
+    # Use raw touch coordinates. Locator.tap would wait for the target to stop.
+    cases=[(HANDLE,'dashboard',360),(ICON,'dashboard',568),(HANDLE,'projects',375)]
+    for selector,page,y in cases:
+        p,errors=setup(b,'admin',390,844,'no-preference')
+        try:
+            if page=='projects':
+                p.evaluate("location.hash='/projects'")
+                p.frame_locator('#root main iframe').get_by_text('Simpan tampilan',exact=True).first.wait_for()
+            wait_moving(p)
+            p.evaluate("""()=>{
+              window.leaks=[]
+              for(const doc of [document,document.querySelector('#root main iframe')?.contentDocument]){
+                if(!doc)continue
+                for(const type of ['mousedown','click'])doc.addEventListener(type,e=>{
+                  if(!e.target.closest('.pv-rail,sicepat-pet'))leaks.push([type,e.target.localName])
+                },true)
+              }
+            }""")
+            target=p.locator(selector)
+            p.wait_for_function("""([b,y])=>{
+              const r=b.getBoundingClientRect()
+              return b.dataset.edgeMotion==='climb'&&r.top+r.height/2<=y
+            }""",arg=[target.element_handle(),y],timeout=14000)
+            x,y=point(p,selector)
+            behind=p.evaluate("""([x,y])=>{
+              const doc=document.querySelector('#root main iframe')?.contentDocument||document
+              const btn=doc.elementsFromPoint(x,y).find(n=>n.matches('button:not(.pv-rail-brand)'))
+              return btn?.dataset.card||btn?.innerText.trim()
+            }""",[x,y])
+            assert behind in ('sla','wins','Simpan tampilan'),(page,x,y,behind)
+            p.touchscreen.tap(x,y)
+            p.wait_for_timeout(520)
+            assert p.evaluate('leaks')==[],(page,p.evaluate('leaks'))
+            assert p.locator(HANDLE).get_attribute('aria-expanded')==('true' if selector==HANDLE else 'false')
+            assert p.locator(PET).get_attribute('data-mode')==('expanded' if selector==ICON else 'minimized')
+            if page=='dashboard':assert p.locator('#dash-detail').get_attribute('data-kpi')=='po'
+            assert not errors,errors
+            print('PASS moving tap over',behind,flush=True)
+        finally:
+            p.context.close()
 
 
 def pet_idle(b):
@@ -173,6 +219,8 @@ if __name__=='__main__':
         browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
         if 'cycle' in sys.argv:
             cycle(browser)
+        elif 'taps' in sys.argv:
+            moving_taps(browser)
         elif 'idle' in sys.argv:
             pet_idle(browser)
         else:

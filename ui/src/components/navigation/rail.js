@@ -56,15 +56,66 @@ function createRail(){
   // Kedua jeda sidebar dihitung dari interaksi terakhir. SiGesit punya waktu sendiri.
   const menuIdleDelay=15000,menuDockDelay=30000,petDockDelay=10000;
   let dock={x:0,y:.5},dockTimer=0,companion=null;
+  // Touch ditangani oleh pointerup. Hentikan klik kompatibilitas pada sumbernya,
+  // termasuk jika kontrol sudah berpindah dan titik lama kini berada di iframe.
+  function ownTouch(node,signal){
+    const cancel=e=>{if(e.cancelable)e.preventDefault()};
+    for(const type of ['touchstart','touchend'])
+      node.addEventListener(type,cancel,{passive:false,signal});
+  }
+  ownTouch(handle);
+  // Animasi hanya pada pembungkus kontrol. Gerak kaki dan karakter tetap asli.
+  const changes=new Map();
+  function cancelChange(node){
+    const a=changes.get(node);
+    if(a){changes.delete(node);a.motion.cancel();a.art?.cancel()}
+  }
+  function transfer(node,from){
+    cancelChange(node);
+    if(!from?.width||!from.height||reduced||!node.animate)return;
+    const to=node.getBoundingClientRect();
+    if(!to.width||!to.height)return;
+    const a=rectCenter(from),b=rectCenter(to),x=a.x-b.x,y=a.y-b.y;
+    const scale=Math.max(.22,Math.min(1.5,Math.sqrt(from.width*from.height/(to.width*to.height))));
+    const distance=Math.hypot(x,y);
+    if(distance<2&&Math.abs(scale-1)<.05)return;
+    const timing={duration:Math.min(440,255+distance*.38),easing:'cubic-bezier(.34,0,.19,1)'};
+    // Jangan skala bidang sentuh yang dipakai SiGesit untuk menghitung ukuran.
+    const stage=node.querySelector('.stage svg');
+    const art=stage?.animate([{scale:String(scale)},{scale:'1'}],timing);
+    const motion=node.animate([
+      {transform:'translate3d('+x+'px,'+y+'px,0) scale('+(stage?1:scale)+')',opacity:stage ? .6 : 1},
+      {transform:'translate3d(0,0,0) scale(1)',opacity:1}
+    ],timing);
+    changes.set(node,{motion,art});
+    const done=()=>{
+      if(changes.get(node)?.motion!==motion)return;
+      changes.delete(node);
+      coordinate();
+    };
+    motion.finished.then(done,done);
+  }
+  function clearChanges(){
+    for(const node of changes.keys())cancelChange(node);
+  }
   attachSpider(handle,false);
   const travel=edgeMotion({
     rail,handle,root:content,pet:()=>companion,motionQuery,
-    available:()=>session&&!rail.hidden&&!isOpen()&&!anchor&&!drag&&!ghost
+    available:()=>session&&!rail.hidden&&!isOpen()&&!anchor&&!drag&&!ghost&&!changes.size
   });
   // Kontrol pasif tetap bisa diketuk. Hanya panelnya yang ditutup.
   function coordinate(){
     companion?.align();
     travel.update();
+  }
+  // Simpan kedua posisi sebelum melepas transformasi lintasan. Tombol pasif
+  // tetap pada ketinggian terakhir ketika pasangannya dibuka.
+  function rememberTrip(){
+    if(!handle.dataset.edgeMotion)return;
+    const view=screenBox();
+    const fraction=el=>clamp01((rectCenter(el.getBoundingClientRect()).y-view.y-24)/Math.max(1,view.h-48));
+    dock={x:right()?1:0,y:fraction(handle)};
+    if(companion?.launcher.dataset.edgeMotion)companion.remember(fraction(companion.launcher));
   }
   function useMenu(){
     if(companion?.active)companion.stow();
@@ -73,9 +124,14 @@ function createRail(){
     if(!session||drag)return;
     if(anchor||isOpen()||ghost){
       clearTimeout(dockTimer);
-      if(anchor)dock={x:anchor.x>.5?1:0,y:anchor.y};
+      const from=handle.getBoundingClientRect();
+      const view=screenBox();
+      // Saat beralih ke SiGesit, lanjutkan dari lokasi logo yang terlihat,
+      // termasuk jika menu masih dalam animasi pembukaan.
+      dock={x:right()?1:0,y:clamp01((rectCenter(from).y-view.y-24)/Math.max(1,view.h-48))};
       anchor=null;
-      setOpen(false,false);
+      setOpen(false);
+      transfer(handle,from);
     }
   }
   function armDock(){
@@ -83,9 +139,11 @@ function createRail(){
     if(!session||!anchor||drag||pressed.size||document.hidden)return;
     dockTimer=setTimeout(()=>{
       if(!session||!anchor||isOpen()||pressed.size||drag||document.hidden)return;
+      const from=handle.getBoundingClientRect();
       dock={x:anchor.x>.5?1:0,y:anchor.y};
       anchor=null;
       layout();
+      transfer(handle,from);
     },menuDockDelay);
   }
   function bindPet(el,signal,positionPet,saved){
@@ -114,13 +172,20 @@ function createRail(){
       :host([data-spm-edge]) .launcher:focus-visible{outline:2px solid #9c1630;outline-offset:-2px}
     `;
     root.append(style);
-    let timer=0,press=null;
+    let timer=0,press=null,source=null;
     let rest=saved?{x:saved[0]>.5?1:0,y:clamp01(saved[1])}:{x:1,y:.78};
     const minimized=()=>el.dataset.mode==='minimized';
     const parked=()=>el.hasAttribute('data-spm-edge');
     const launcher=root.querySelector('.launcher'),bubble=root.querySelector('.bubble');
     const legs=attachSpider(launcher,true);
-    const self={el,active:false,align,launcher,stow};
+    const panel=root.querySelector('.panel');
+    ownTouch(launcher,signal);
+    ownTouch(root.querySelector('.character'),signal);
+    const self={el,active:false,align,launcher,stow,remember:y=>{rest.y=y}};
+    // Tombol minus mengubah mode sebelum MutationObserver berjalan.
+    root.querySelector('.reduce')?.addEventListener('click',()=>{
+      source=panel.getBoundingClientRect();
+    },{capture:true,signal});
     function stow(){
       press=null;
       park();
@@ -155,7 +220,7 @@ function createRail(){
     function align(){
       if(el.hidden||!el.isConnected)return;
       if(!parked()){if(self.active)alignMenu();return}
-      if(press)return;
+      if(press||launcher.dataset.edgeMotion)return;
       const view=window.visualViewport;
       const w=view?.width||innerWidth,h=view?.height||innerHeight;
       const x0=view?.offsetLeft||0,y0=view?.offsetTop||0;
@@ -176,7 +241,10 @@ function createRail(){
     }
     function park(initial=false){
       clearTimeout(timer);
-      const from=el.getBoundingClientRect();
+      const from=source||(minimized()?launcher:panel).getBoundingClientRect();
+      source=null;
+      cancelChange(panel);
+      cancelChange(launcher);
       if(!initial&&!parked()&&from.width&&from.height){
         const view=window.visualViewport;
         rest={x:from.left+from.width/2>(view?.offsetLeft||0)+(view?.width||innerWidth)/2?1:0,
@@ -187,6 +255,7 @@ function createRail(){
       if(!minimized())el.minimize();
       self.active=false;
       coordinate();
+      if(!initial&&!el.hidden)transfer(launcher,from);
     }
     function timeout(){
       if(press||!self.active||document.hidden||signal.aborted)return;
@@ -208,14 +277,22 @@ function createRail(){
       self.active=true;usePet();coordinate();arm();
     }
     function wake(){
+      const other=handle.dataset.edgeMotion?handle.getBoundingClientRect():null;
+      cancelChange(launcher);
       travel.stop();
       el.removeAttribute('data-spm-edge');
       el.style.removeProperty('--spm-x');el.style.removeProperty('--spm-y');
       activate();
+      if(other)transfer(handle,other);
     }
     const observe=new MutationObserver(changes=>{
       if(changes.some(c=>c.attributeName==='data-mode')){
-        if(!minimized()){wake();positionPet()}
+        if(!minimized()){
+          const from=source;
+          source=null;
+          wake();positionPet();
+          if(!el.hidden)transfer(panel,from);
+        }
         else if(!parked()&&!press)park();
       }
       coordinate();
@@ -233,19 +310,29 @@ function createRail(){
     const on=(target,type,fn)=>target.addEventListener(type,fn,{capture:true,signal});
     on(el,'pointerdown',e=>{
       if(!e.isPrimary||e.button!==0)return;
+      rememberTrip();
+      if(e.composedPath().includes(launcher))source=launcher.getBoundingClientRect();
       press={id:e.pointerId,x:e.clientX,y:e.clientY};activate();
     });
     on(el,'pointermove',e=>{
-      if(press&&press.id===e.pointerId&&parked()&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>=7)wake();
+      if(!press||press.id!==e.pointerId||Math.hypot(e.clientX-press.x,e.clientY-press.y)<7)return;
+      source=null;
+      cancelChange(panel);
+      if(parked())wake();
     });
     function release(){
       if(!press)return;
       press=null;
-      if(parked()&&minimized()){self.active=false;coordinate()}
+      if(minimized())source=null;
+      if(parked()&&minimized()){
+        self.active=false;
+        if(!isOpen()&&!anchor&&!drag)place();
+        coordinate();
+      }
       else arm();
     }
     for(const type of ['pointerup','pointercancel','lostpointercapture']){
-      on(document,type,e=>{if(press?.id===e.pointerId)queueMicrotask(release)});
+      document.addEventListener(type,e=>{if(press?.id===e.pointerId)release()},{signal});
     }
     // Moving focus from the menu to the launcher must not end a drag.
     on(window,'blur',event=>{if(event.target===window)release()});
@@ -257,6 +344,7 @@ function createRail(){
     on(el,'click',()=>{if(!parked())arm()});
     on(document,'visibilitychange',()=>{if(document.hidden)release();arm()});
     signal.addEventListener('abort',()=>{
+      cancelChange(panel);cancelChange(launcher);
       observe.disconnect();placement.disconnect();sizes.disconnect();clearTimeout(timer);legs.remove();style.remove();
       if(companion===self){travel.stop();companion=null;coordinate()}
     },{once:true});
@@ -433,7 +521,7 @@ function createRail(){
     if(Math.abs(dx)+Math.abs(dy)<.5)return;
     animateTile(handle,[
       {transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}
-    ],{duration:opening?275:195});
+    ],{duration:Math.min(415,(opening?245:215)+Math.hypot(dx,dy)*.26),easing:'cubic-bezier(.34,0,.19,1)'});
   }
   // Satu lintasan untuk kedua arah. Saat membuka, putar balik gerak auto-hide.
   function animateFlight(tile,box,icon,dest,index,opening=false,wait=0){
@@ -566,10 +654,13 @@ function createRail(){
   }
   pager.querySelector('.pv-prev').addEventListener('click',()=>changePage(-1));
   pager.querySelector('.pv-next').addEventListener('click',()=>changePage(1));
-  function setOpen(open,animate=true,automatic=false){
+  function setOpen(open,animate=true,automatic=false,origin=null){
     if(open)useMenu();
     const moving=animate&&!reduced&&!!rail.animate&&open!==isOpen();
-    const from=rectCenter(logo.getBoundingClientRect());
+    const from=origin||rectCenter(logo.getBoundingClientRect());
+    const spider=open&&!rail.hasAttribute('data-floating')?handle.getBoundingClientRect():null;
+    const partner=companion?.launcher.dataset.edgeMotion?companion.launcher.getBoundingClientRect():null;
+    cancelChange(handle);
     travel.stop();
     const exit=moving&&!open?prepareExit(automatic):null;
     if(!exit)stopSequence();
@@ -590,7 +681,9 @@ function createRail(){
         const moved=Math.hypot(target.x-from.x,target.y-from.y);
         enterTiles(moved>4?240:0);
       }
-      moveHandle(from,open);
+      if(spider)transfer(handle,spider);
+      else if(anchor)moveHandle(from,open);
+      if(partner)transfer(companion.launcher,partner);
     }
   }
   // Sorotan mengikuti jari. Tetangga ikut terangkat sedikit, tanpa menggeser tata letak.
@@ -647,14 +740,14 @@ function createRail(){
     if(swiped&&e.detail){e.preventDefault();e.stopPropagation()}
     swiped=false;
   },true);
-  motionQuery.addEventListener('change',()=>{resetLight();coordinate()});
-  function toggle(){
+  motionQuery.addEventListener('change',()=>{if(reduced)clearChanges();resetLight();coordinate()});
+  function toggle(origin){
     if(!isOpen()&&!anchor){
       // Buka dari posisi laba-laba saat disentuh, tanpa singgah di posisi awal.
-      const view=screenBox(),center=rectCenter(handle.getBoundingClientRect());
+      const view=screenBox(),center=origin||rectCenter(handle.getBoundingClientRect());
       anchor={x:right()?1:0,y:clamp01((center.y-view.y)/view.h)};
     }
-    setOpen(!isOpen());
+    setOpen(!isOpen(),true,false,origin);
   }
   for(const item of menus)item.addEventListener('click',()=>{
     const key=item.dataset.menu;
@@ -675,10 +768,16 @@ function createRail(){
       reveal(e.target);
     }
   });
-  handle.addEventListener('click',event=>{if(!suppressClick||!event.detail)toggle();suppressClick=false});
+  handle.addEventListener('click',event=>{
+    // Mouse dan aktivasi lewat keyboard tetap menggunakan click.
+    if(event.detail&&(event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents))return;
+    if(!suppressClick||!event.detail)toggle();
+    suppressClick=false;
+  });
   handle.addEventListener('pointerdown',event=>{
     if(!event.isPrimary||event.button!==0)return;
     const c=rectCenter(logo.getBoundingClientRect());
+    rememberTrip();
     suppressClick=false;
     drag={id:event.pointerId,x:event.clientX,y:event.clientY,cx:c.x,cy:c.y,open:isOpen(),previous:anchor};
     clearTimeout(dockTimer);useMenu();coordinate();
@@ -689,6 +788,7 @@ function createRail(){
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!suppressClick){
       if(Math.hypot(dx,dy)<5)return;
+      cancelChange(handle);
       travel.stop();
       suppressClick=true;rail.setAttribute('data-dragging','');
       if(drag.open)setOpen(false,false);
@@ -703,7 +803,11 @@ function createRail(){
   function endDrag(type,event){
     if(!drag||event.pointerId!==drag.id)return;
     const last=drag;drag=null;
-    if(!suppressClick){coordinate();armDock();return}
+    if(!suppressClick){
+      if(type==='pointerup'&&event.pointerType==='touch')toggle({x:last.cx,y:last.cy});
+      else{coordinate();armDock()}
+      return;
+    }
     if(type==='pointercancel'){anchor=last.previous;suppressClick=false}
     else{
       const view=screenBox();
@@ -746,7 +850,7 @@ function createRail(){
   });
   function reflow(){
     if(!session)return;
-    travel.stop();
+    clearChanges();travel.stop();
     const before=[innerWidth,innerHeight].join('x');
     const focused=document.activeElement;
     const wasInside=rail.contains(focused);
