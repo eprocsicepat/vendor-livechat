@@ -1,4 +1,4 @@
-"""UI tests for the existing docked controls. No accounts or live API calls."""
+"""UI tests for the two spider controls. No accounts or live API calls."""
 import os
 import sys
 from playwright.sync_api import sync_playwright
@@ -26,13 +26,22 @@ def press(p,selector):
 
 def wait_moving(p):
     for selector in (HANDLE,ICON):
-        p.locator(selector+MOVING).wait_for(timeout=6500)
+        p.locator(selector+MOVING).wait_for(timeout=1500)
     assert p.locator(FX).count()==2
 
 
 def still(p):
     assert not p.locator(FX).count()
     assert not p.locator(MOVING).count()
+
+def resting_spider(p,selector):
+    button=p.locator(selector)
+    assert button.locator('.pv-spider-rest').is_visible()
+    assert button.evaluate("""b=>{
+        const r=b.getBoundingClientRect()
+        return r.left>=0 && r.right<=innerWidth && r.width<=24 && r.height<40 &&
+               b.contains(b.getRootNode().elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+    }"""),selector
 
 
 def exercise(b,w,h):
@@ -51,13 +60,14 @@ def exercise(b,w,h):
         p.wait_for_timeout(1520)
         check(p,'admin',True)
         still(p)
-        assert p.locator(ICON).is_visible()
+        resting_spider(p,ICON)
         tap(p,ICON)
         p.locator(PET+'[data-mode="expanded"]').wait_for()
         p.locator(PET+' .character').wait_for()
         assert p.locator(PET+' .reduce').is_visible()
         check(p,'admin',False)
         still(p)
+        resting_spider(p,HANDLE)
         tap(p,PET+' .reduce')
         p.locator(PET+'[data-spm-edge]').wait_for()
         wait_moving(p)
@@ -65,6 +75,7 @@ def exercise(b,w,h):
         p.locator(PET+'[data-mode="expanded"]').wait_for()
         check(p,'admin',False)
         still(p)
+        resting_spider(p,HANDLE)
         tap(p,HANDLE)
         p.locator(PET+'[data-spm-edge]').wait_for()
         assert p.locator(ICON+' img').get_attribute('src')==avatar
@@ -73,11 +84,31 @@ def exercise(b,w,h):
         p.wait_for_timeout(330)
         check(p,'admin',False)
         still(p)
+        resting_spider(p,ICON)
         assert not errors, errors
         print('PASS motion, switch, original SiGesit, reduced motion',w,h,flush=True)
     finally:
         p.context.close()
 
+
+def pet_idle(b):
+    p,errors=setup(b,'admin',390,844,'no-preference')
+    try:
+        # Project has no automatic story to postpone the 10s timeout.
+        p.evaluate("location.hash='/projects'")
+        p.locator('#root main iframe').wait_for()
+        wait_moving(p)
+        press(p,ICON)
+        p.locator(PET+'[data-mode="expanded"]').wait_for()
+        resting_spider(p,HANDLE)
+        p.wait_for_timeout(9000)
+        assert p.locator(PET+'[data-mode="expanded"]').is_visible()
+        p.locator(PET+'[data-spm-edge]').wait_for(timeout=2300)
+        wait_moving(p)
+        assert not errors,errors
+        print('PASS SiGesit idle to spider and no slide',flush=True)
+    finally:
+        p.context.close()
 
 def dragging(b):
     for selector in (ICON,HANDLE):
@@ -142,6 +173,8 @@ if __name__=='__main__':
         browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
         if 'cycle' in sys.argv:
             cycle(browser)
+        elif 'idle' in sys.argv:
+            pet_idle(browser)
         else:
             for w,h in [(390,844),(320,568),(740,360),(1366,900)]:
                 exercise(browser,w,h)
