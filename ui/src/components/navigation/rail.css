@@ -1,26 +1,27 @@
-/* Navigation is outside the route tree so it never reserves a row on mobile. */
+/* Sidebar mengambang di atas semua rute tanpa mengubah lebar halaman. */
 @media screen {
 :root{
   --rail-width:clamp(248px,19.4vw,274px);
   --rail-edge:clamp(16px,1.65vw,26px);
   --rail-top:calc(var(--rail-edge) + env(safe-area-inset-top));
-  --rail-space:clamp(20px,2.15vw,36px);
   --rail-ease-out:cubic-bezier(.2,.78,.22,1);
   --glass-light:url("./glass-light.png");
 }
-.spm-view{
-  --reserve:calc(var(--dock-width) + 3px);
-  position:relative;
-  min-width:0;
-}
-@media not all and (max-width:999px){
-  .pv-rail:not([data-wide]):is([data-pv-menu=open],[data-returning]) ~ .spm-view{--reserve:calc(var(--rail-edge) + var(--rail-width) + var(--rail-space))}
+#root.spm-view{
+  position:relative;isolation:isolate;box-sizing:border-box;
+  width:100%;min-width:0;margin-inline:0;
+  padding-inline:var(--edge-l) var(--edge-r);
 }
 .rail-shade{
-  position:fixed;inset:0;z-index:70;cursor:pointer;
+  position:fixed;inset:0;z-index:70;cursor:pointer;touch-action:none;
   background:#17386132;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)
 }
+@media(min-width:1000px){
+  .rail-shade{background:#1738611a;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
 body:has(.rail-shade:not([hidden])){overflow:hidden}
+/* Sisakan hanya lebar scrollbar sistem yang sudah ada sebelum menu dibuka. */
+html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
 
 /* Sidebar SiCepat */
 .pv-rail[hidden],.pv-rail [hidden],.rail-shade[hidden]{display:none!important}
@@ -308,18 +309,8 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
   --dock-width:clamp(26px,4vw,36px);
   --edge-l:env(safe-area-inset-left,0px);
   --edge-r:env(safe-area-inset-right,0px);
-  --view-gap:clamp(6px,1.8vw,16px);
 }
-.spm-view{margin-inline:calc(var(--edge-l) + var(--reserve)) calc(var(--edge-r) + var(--view-gap))}
-.pv-rail[data-side=right] ~ .spm-view{
-  margin-inline:calc(var(--edge-l) + var(--view-gap)) calc(var(--edge-r) + var(--reserve))
-}
-/* Layar kecil memakai ukuran yang sama ketika menu dibuka, ditutup, dan digeser. */
 @media(max-width:999px){
-  #root.spm-view{
-    box-sizing:border-box;width:100%;margin-inline:0;
-    padding-inline:var(--edge-l) var(--edge-r);
-  }
   .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]){
     --dock-width:16px;
   }
@@ -386,11 +377,6 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
   .pv-rail[data-dragging] .pv-rail-brand{scale:1;transition:none}
   .rail-shade{animation:shade-in 200ms var(--rail-ease-out)}
   @keyframes shade-in{from{opacity:0}to{opacity:1}}
-
-
-  @media not all and (max-width:999px){
-    .pv-rail[data-ready]:not([data-dragging]) ~ .spm-view{transition:margin-inline 275ms var(--rail-ease-out)}
-  }
 }
 @media(prefers-reduced-motion:reduce){:is(.spm-view,.pv-rail,.pv-rail *){transition:none!important}}
 

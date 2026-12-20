@@ -43,7 +43,6 @@ function createRail(){
   const menus=[...nav.querySelectorAll('[data-menu]')];
   const avatar=profile.querySelector('.pv-rail-avatar');
   let session=null, allowed=new Set(), owner=null;
-  const compact=matchMedia('(max-width:999px)');
   // Posisi yang disimpan adalah pusat logo saat terlipat, relatif terhadap layar.
   // Dengan begitu, tinggi daftar dan jumlah menu tidak memengaruhi arah masuk.
   const clamp01=n=>Math.max(0,Math.min(1,n));
@@ -418,8 +417,13 @@ function createRail(){
   function layout(){
     rail.toggleAttribute('data-floating',!!anchor);
     fit();
-    shade.hidden=!(isOpen()&&(compact.matches||rail.hasAttribute('data-wide')));
-    content.inert=!shade.hidden;
+    // Menu selalu berada di atas halaman, termasuk dalam mode desktop di HP.
+    const open=isOpen();
+    if(open===shade.hidden){
+      shade.toggleAttribute('data-keep-gutter',open&&window.innerWidth>document.documentElement.clientWidth);
+      shade.hidden=!open;
+      content.inert=open;
+    }
     place();coordinate();
   }
   function enterTiles(wait=0){
@@ -759,7 +763,6 @@ function createRail(){
       }
     }
   });
-  compact.addEventListener('change',()=>{if(session)reflow()});
   function reflow(){
     if(!session)return;
     travel.stop();
