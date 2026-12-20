@@ -1,0 +1,834 @@
+import markup from './rail.html?raw';
+import redMark from './spm-red.png';
+import whiteMark from './spm-white.webp';
+import './rail.css';
+
+/* Animasi hanya untuk kontrol yang aktif dan baris yang terlihat. */
+const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+let reduced=motionQuery.matches;
+const easeOut='cubic-bezier(.2,.78,.22,1)';
+const animations=new WeakMap();
+function playMotion(el,frames,options={}){
+  if(!el||!el.animate||reduced)return;
+  animations.get(el)?.cancel();
+  const anim=el.animate(frames,{duration:250,easing:easeOut,fill:'backwards',...options});
+  animations.set(el,anim);
+  return anim;
+}
+motionQuery.addEventListener('change',e=>{reduced=e.matches});
+/* Pertahankan umpan balik pada ketukan yang sangat singkat, termasuk lewat papan ketik. */
+document.addEventListener('click',e=>{
+  const button=e.target.closest('.pv-rail button:not(:disabled)');
+  if(!button||reduced||button.closest('[data-dragging]'))return;
+  playMotion(button,[
+    {scale:'.96',easing:'ease-out'},
+    {scale:'1.009',offset:.58,easing:'ease-out'},
+    {scale:'.999',offset:.84},{scale:'1'}
+  ],{duration:260});
+},true);
+
+// Only static, bundled markup goes through the template. Account labels use textContent.
+function createRail(){
+  const template=document.createElement('template');
+  template.innerHTML=markup;
+  const content=document.getElementById('root');
+  const fragment=template.content;
+  fragment.querySelector('.pv-mark-red img').src=redMark;
+  fragment.querySelector('.pv-mark-white').src=whiteMark;
+  const shade=fragment.querySelector('.rail-shade');
+  const rail=fragment.querySelector('.pv-rail'), handle=rail.querySelector('.pv-rail-brand');
+  content.before(fragment);
+  const nav=rail.querySelector('nav'), profile=rail.querySelector('.pv-rail-profile');
+  const menus=[...nav.querySelectorAll('[data-menu]')];
+  const avatar=profile.querySelector('.pv-rail-avatar');
+  let session=null, allowed=new Set(), owner=null;
+  const compact=matchMedia('(max-width:999px)');
+  // Posisi yang disimpan adalah pusat logo saat terlipat, relatif terhadap layar.
+  // Dengan begitu, tinggi daftar dan jumlah menu tidak memengaruhi arah masuk.
+  const clamp01=n=>Math.max(0,Math.min(1,n));
+  const logo=handle.querySelector('img');
+  let anchor=null,drag=null,suppressClick=false,ghost=null;
+  const isOpen=()=>rail.dataset.pvMenu==='open';
+  const bottom=()=>rail.dataset.edge==='bottom';
+  const right=()=>rail.dataset.side==='right';
+  const rectCenter=r=>({x:r.left+r.width/2,y:r.top+r.height/2});
+  // Dua tombol berbagi tepi layar. Hanya satu yang dapat dibuka atau digeser.
+  // Kedua jeda sidebar dihitung dari interaksi terakhir. SiGesit punya waktu sendiri.
+  const menuIdleDelay=15000,menuDockDelay=30000,petDockDelay=10000;
+  let dock={x:0,y:.5},dockTimer=0,dockMotion=null,companion=null;
+  // Kontrol pasif tetap bisa diketuk. Hanya panelnya yang ditutup.
+  function coordinate(){
+    companion?.align();
+  }
+  function useMenu(){
+    if(companion?.active)companion.stow();
+  }
+  function usePet(){
+    if(!session||drag)return;
+    if(anchor||isOpen()||ghost||dockMotion){
+      clearTimeout(dockTimer);
+      dockMotion?.cancel?.();dockMotion=null;
+      if(anchor)dock={x:anchor.x>.5?1:0,y:anchor.y};
+      anchor=null;
+      setOpen(false,false);
+    }
+  }
+  function slide(el,from){
+    if(reduced||!el.animate||!from.width||!from.height)return null;
+    const dest=el.getBoundingClientRect();
+    if(!dest.width||!dest.height)return null;
+    const dx=from.left-dest.left+(from.width-dest.width)/2;
+    const dy=from.top-dest.top+(from.height-dest.height)/2;
+    const motion=playMotion(el,[{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}],
+      {duration:360,easing:'cubic-bezier(.22,.75,.3,1)'});
+    // Pelepasan tombol lain tidak perlu menunggu frame animasi yang tertunda.
+    if(motion){
+      const limit=setTimeout(()=>motion.cancel(),480);
+      const clear=()=>clearTimeout(limit);
+      motion.finished.then(clear,clear);
+    }
+    return motion;
+  }
+  function armDock(){
+    clearTimeout(dockTimer);
+    if(!session||!anchor||drag||pressed.size||document.hidden)return;
+    dockTimer=setTimeout(()=>{
+      if(!session||!anchor||isOpen()||pressed.size||drag||document.hidden)return;
+      const from=handle.getBoundingClientRect();
+      dock={x:anchor.x>.5?1:0,y:anchor.y};
+      anchor=null;
+      // Pertahankan jarak aman hingga animasi selesai.
+      dockMotion=true;
+      layout();
+      const motion=slide(handle,from);
+      dockMotion=motion;
+      const finish=()=>{if(dockMotion===motion){dockMotion=null;coordinate()}};
+      if(motion)motion.finished.then(finish,finish);
+      else coordinate();
+    },menuDockDelay);
+  }
+  function bindPet(el,signal,positionPet,saved){
+    const root=el.shadowRoot;
+    const style=document.createElement('style');
+    style.textContent=`
+      :host([data-spm-edge]){width:24px!important;height:48px!important;top:var(--spm-y)!important;
+        bottom:auto!important;left:var(--spm-x)!important;right:auto!important}
+      :host([data-spm-edge]) .launcher{width:24px;height:48px;position:relative;
+        background:none;box-shadow:none;border:0;border-radius:0;overflow:hidden;padding:0}
+      :host([data-spm-edge]) .launcher::before{content:"";position:absolute;inset:0 0 0 6px;
+        border:1px solid #fff;border-right:0;background:#cd1434;border-radius:15px 0 0 15px}
+      :host([data-spm-edge]) .launcher img{position:absolute;left:7px;width:24px;height:24px;max-width:none}
+      :host([data-spm-edge=left]) .launcher{transform:scaleX(-1)}
+      :host([data-spm-edge]) .launcher:focus-visible{outline:2px solid #9c1630;outline-offset:-2px}
+    `;
+    root.append(style);
+    let timer=0,press=null,returning=null;
+    let rest=saved?{x:saved[0]>.5?1:0,y:clamp01(saved[1])}:{x:1,y:.78};
+    const minimized=()=>el.dataset.mode==='minimized';
+    const parked=()=>el.hasAttribute('data-spm-edge');
+    const launcher=root.querySelector('.launcher'),bubble=root.querySelector('.bubble');
+    const self={el,active:false,align,launcher,stow};
+    function stow(){
+      if(returning){const current=returning;returning=null;current.cancel()}
+      press=null;
+      park(false);
+    }
+    companion=self;
+    function alignMenu(){
+      if(!session||isOpen()||drag||anchor||dockMotion||rail.hidden)return;
+      // Pindahkan pegangan menu jika badan SiGesit atau dialog mencapai tepi.
+      const view=window.visualViewport;
+      const w=view?.width||innerWidth,h=view?.height||innerHeight;
+      const x0=view?.offsetLeft||0,y0=view?.offsetTop||0;
+      const obstacles=[el.getBoundingClientRect()];
+      if(bubble&&!bubble.hidden&&getComputedStyle(bubble).visibility!=='hidden')
+        obstacles.push(bubble.getBoundingClientRect());
+      const width=Math.max(24,rail.offsetWidth),height=rail.offsetHeight;
+      const clear=(side,y)=>{
+        const x=x0+(side?w-width:0);
+        const top=y0+Math.max(12,Math.min(h-height-12,(h-height)*y));
+        return obstacles.every(r=>!r.width||!r.height||r.right+6<=x||r.left>=x+width+6||
+          r.bottom+6<=top||r.top>=top+height+6);
+      };
+      for(const y of [dock.y,.12,.88,.32,.68,0,1]){
+        for(const x of [dock.x,1-dock.x]){
+          if(!clear(x,y))continue;
+          const side=x?'right':'left';
+          if(rail.dataset.side!==side)rail.dataset.side=side;
+          if(rail.style.getPropertyValue('--dock-y')!==String(y))rail.style.setProperty('--dock-y',String(y));
+          return;
+        }
+      }
+    }
+    function align(){
+      if(el.hidden||!el.isConnected)return;
+      if(!parked()){if(self.active)alignMenu();return}
+      if(press)return;
+      const view=window.visualViewport;
+      const w=view?.width||innerWidth,h=view?.height||innerHeight;
+      const x0=view?.offsetLeft||0,y0=view?.offsetTop||0;
+      const top=Math.min(Math.max(8,h-56),Math.max(8,rest.y*(h-48)));
+      // Saat memilih tepi yang sama, sisakan jarak di atas dan bawah kedua area sentuh.
+      const rr=rail.getBoundingClientRect();
+      let side=rest.x;
+      if(isOpen()||anchor||drag||ghost||dockMotion){
+        side=right()?0:1;
+      }else if(top+y0<rr.bottom+16&&top+y0+48>rr.top-16&&
+          (side?rr.right>x0+w-32:rr.left<x0+32))side=1-side;
+      const edge=side?'right':'left';
+      if(el.dataset.spmEdge!==edge)el.dataset.spmEdge=edge;
+      el.style.setProperty('--spm-x',side?'calc('+Math.round(x0+w-24)+'px - env(safe-area-inset-right,0px))':
+        'calc('+Math.round(x0)+'px + env(safe-area-inset-left,0px))');
+      el.style.setProperty('--spm-y',Math.round(y0+top)+'px');
+    }
+    function park(animate,initial=false){
+      clearTimeout(timer);
+      const from=el.getBoundingClientRect();
+      if(!initial&&!parked()&&from.width&&from.height){
+        const view=window.visualViewport;
+        rest={x:from.left+from.width/2>(view?.offsetLeft||0)+(view?.width||innerWidth)/2?1:0,
+          y:clamp01((from.top+from.height/2-(view?.offsetTop||0)-24)/Math.max(1,(view?.height||innerHeight)-48))};
+      }
+      if(!isOpen()&&!drag&&!anchor&&!dockMotion)place();
+      el.dataset.spmEdge=rest.x?'right':'left';
+      if(!minimized())el.minimize();
+      align();
+      const motion=animate&&!el.hidden?slide(el,from):null;
+      returning=motion;
+      const finish=()=>{
+        if(companion!==self||returning!==motion)return;
+        returning=null;self.active=false;coordinate();
+      };
+      if(motion)motion.finished.then(finish,finish);
+      else finish();
+    }
+    function timeout(){
+      if(press||!self.active||document.hidden||signal.aborted)return;
+      const info=el.info();
+      // Biarkan dialog interaktif dan kalimat yang sedang disampaikan selesai.
+      if(!el.hidden&&!minimized()&&(info.companion.open||
+          (!info.suspended&&!el.hasAttribute('data-no-room')&&
+          !['idle','gap','waiting'].includes(info.story.phase)))){
+        timer=setTimeout(timeout,250);
+        return;
+      }
+      park(true);
+    }
+    function arm(){
+      clearTimeout(timer);
+      if(!press&&self.active&&!document.hidden)timer=setTimeout(timeout,petDockDelay);
+    }
+    function activate(){
+      if(returning){const motion=returning;returning=null;motion.cancel()}
+      self.active=true;usePet();coordinate();arm();
+    }
+    function wake(){
+      el.removeAttribute('data-spm-edge');
+      el.style.removeProperty('--spm-x');el.style.removeProperty('--spm-y');
+      activate();
+    }
+    const observe=new MutationObserver(changes=>{
+      if(changes.some(c=>c.attributeName==='data-mode')){
+        if(!minimized()){wake();positionPet()}
+        else if(!parked()&&!press)park(true);
+      }
+      coordinate();
+    });
+    observe.observe(el,{attributes:true,attributeFilter:['hidden','data-mode','data-no-room']});
+    // Ikuti gerakan maskot, termasuk saat panel percakapan berganti ukuran.
+    const placement=new MutationObserver(()=>{
+      if(self.active&&!parked())alignMenu();
+    });
+    placement.observe(el,{attributes:true,attributeFilter:['style']});
+    if(bubble)placement.observe(bubble,{attributes:true,attributeFilter:['style','hidden','data-side']});
+    const sizes=new ResizeObserver(()=>{if(self.active&&!parked())alignMenu()});
+    sizes.observe(el);
+    if(bubble)sizes.observe(bubble);
+    const on=(target,type,fn)=>target.addEventListener(type,fn,{capture:true,signal});
+    on(el,'pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      press={id:e.pointerId,x:e.clientX,y:e.clientY};activate();
+    });
+    on(el,'pointermove',e=>{
+      if(press&&press.id===e.pointerId&&parked()&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>=7)wake();
+    });
+    function release(){
+      if(!press)return;
+      press=null;
+      if(parked()&&minimized()){self.active=false;coordinate()}
+      else arm();
+    }
+    for(const type of ['pointerup','pointercancel','lostpointercapture']){
+      on(document,type,e=>{if(press?.id===e.pointerId)queueMicrotask(release)});
+    }
+    // Moving focus from the menu to the launcher must not end a drag.
+    on(window,'blur',event=>{if(event.target===window)release()});
+    on(el,'pet-position-change',()=>{if(parked())wake();else activate()});
+    on(el,'keydown',e=>{
+      if(parked()&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))wake();
+      else if(!parked())arm();
+    });
+    on(el,'click',()=>{if(!parked())arm()});
+    on(document,'visibilitychange',()=>{if(document.hidden)release();arm()});
+    signal.addEventListener('abort',()=>{
+      observe.disconnect();placement.disconnect();sizes.disconnect();clearTimeout(timer);returning?.cancel();style.remove();
+      if(companion===self){companion=null;coordinate()}
+    },{once:true});
+    // Mulai di tepi tanpa mengaktifkan percakapan saat membuka ulang portal.
+    park(false,true);
+  }
+
+  const track=new Set();
+  function stopSequence(){
+    for(const a of track)a.cancel();
+    track.clear();
+    ghost?.remove();ghost=null;rail.removeAttribute('data-returning');
+  }
+  function animateTile(node,frames,options){
+    const a=playMotion(node,frames,options);
+    if(a){
+      track.add(a);
+      const done=()=>track.delete(a);
+      a.finished.then(done,done);
+    }
+    return a;
+  }
+  motionQuery.addEventListener('change',()=>{if(reduced)stopSequence()});
+  function place(){
+    rail.dataset.side=(anchor||dock).x>.5?'right':'left';
+    rail.dataset.edge=anchor?.y>.5?'bottom':'top';
+    if(!anchor){
+      rail.removeAttribute('data-floating');
+      rail.style.setProperty('--dock-y',String(dock.y));
+      for(const key of ['--x','--y','--w','--h'])rail.style.removeProperty(key);
+      return;
+    }
+    rail.setAttribute('data-floating','');
+    const w=rail.offsetWidth,h=rail.offsetHeight;
+    const side=handle.offsetWidth,half=side/2;
+    const view=window.visualViewport;
+    const usable=view?.scale===1&&view.height>0?Math.min(innerHeight,view.height):innerHeight;
+    const cx=half+anchor.x*(innerWidth-side),cy=half+anchor.y*(usable-side);
+    rail.style.setProperty('--w',w+'px');
+    rail.style.setProperty('--h',h+'px');
+    rail.style.setProperty('--x',(cx-(right()?w-half:half))+'px');
+    rail.style.setProperty('--y',(cy-(bottom()?h-half:half))+'px');
+  }
+  // Kartu utama dan profil diberi ruang sebelum memperkecil huruf.
+  let pageIndex=0,totalPages=1,previousCapacity=0;
+  const pager=rail.querySelector('.pv-pager'), indicator=pager.querySelector('.pv-count');
+  function allowedMenus(){
+    return menus.filter(item=>allowed.has(item.dataset.menu));
+  }
+  function cards(){
+    return [...menus.filter(el=>!el.hidden),profile];
+  }
+  function sequence(){
+    const items=cards();
+    return bottom()?items.reverse():items;
+  }
+  function planMenu(height,width,count){
+    const capacity=Math.max(1,Math.floor(height)-2);
+    const maxCols=Math.max(1,Math.min(4,Math.floor((width+4)/136)));
+    const minRow=width<116?38:30;
+    const n=count;
+    for(let cols=1;cols<=maxCols;cols++){
+      const fullRows=Math.ceil(n/cols);
+      const limit=Math.floor((capacity-minRow)/(minRow+4));
+      if(fullRows>limit&&cols<maxCols)continue;
+      const rows=Math.min(fullRows,Math.max(Math.ceil(2/cols),limit));
+      const step=capacity/(rows+1);
+      const widthGap=cols===1?10:Math.floor((width-cols*132)/(cols-1));
+      const gap=Math.max(4,Math.min(10,widthGap,Math.floor(step*.155),Math.floor((capacity-minRow*(rows+1))/rows)));
+      const row=Math.max(1,Math.min(50,Math.floor(4*(capacity-rows*gap)/(rows+1))/4));
+      const tileWidth=Math.min(242,(width-gap*(cols-1))/cols);
+      const slim=tileWidth<215;
+      const size=slim ? Math.min(13,Math.max(11.5,tileWidth*.084),row*.39) : Math.min(15.5,Math.max(14,row*.44));
+      return {cols,rows,gap,row,slim,size,slots:rows*cols-1};
+    }
+  }
+  function fit(){
+    const viewport=window.visualViewport;
+    const visible=viewport&&viewport.scale===1&&viewport.height>0;
+    const px=(k,n)=>rail.style.setProperty(k,n+'px');
+    if(visible){
+      px('--visible-h',Math.min(innerHeight,viewport.height));
+      px('--visible-y',Math.max(0,viewport.offsetTop||0));
+    }else{
+      rail.style.removeProperty('--visible-h');rail.style.removeProperty('--visible-y');
+    }
+    const css=getComputedStyle(rail);
+    const inset=Math.max(14,Math.min(26,innerWidth*.0165));
+    const h=parseFloat(css.maxHeight)||((visible?viewport.height:innerHeight)-2*inset);
+    const w=parseFloat(css.maxWidth)||(innerWidth-2*inset);
+    const list=allowedMenus();
+    const p=planMenu(h,w,list.length+1);
+    const perPage=p.slots;
+    totalPages=Math.ceil(list.length/perPage);
+    const selected=list.findIndex(b=>b.hasAttribute('aria-current'));
+    if(previousCapacity!==perPage||pageIndex<0){
+      pageIndex=Math.floor(Math.max(0,selected)/perPage);
+    }
+    pageIndex=Math.max(0,Math.min(totalPages-1,pageIndex));
+    previousCapacity=perPage;
+    const shown=new Set(list.slice(pageIndex*perPage,(pageIndex+1)*perPage));
+    for(const item of menus)item.hidden=!shown.has(item);
+    pager.hidden=totalPages<2;
+    if(pager.hidden){
+      nav.style.removeProperty('min-height');
+    }else{
+      // Tombol halaman tidak berpindah saat halaman terakhir berisi lebih sedikit tab.
+      nav.style.setProperty('min-height',(p.rows*p.row+(p.rows-1)*p.gap)+'px');
+      const count=(pageIndex+1)+' / '+totalPages;
+      if(indicator.textContent!==count)indicator.textContent=count;
+      indicator.setAttribute('aria-label','Halaman '+(pageIndex+1)+' dari '+totalPages);
+    }
+    px('--gap',p.gap);px('--row',p.row);
+    px('--type',Math.floor(p.size*10)/10);
+    px('--lip',Math.min(15,Math.max(9,p.row*.307)));
+    px('--art',Math.min(p.slim?17:21,Math.floor(p.row*.55)));
+    px('--badge',Math.min(p.slim?16:20,Math.floor(p.row*.53)));
+    px('--avatar',Math.min(p.slim?21:30,Math.floor(p.row*.7)));
+    rail.style.setProperty('--cols',String(p.cols));
+    rail.style.setProperty('--deck',p.cols===1?'var(--rail-width)':(p.cols*236+(p.cols-1)*p.gap)+'px');
+    rail.toggleAttribute('data-slim',p.slim);
+    rail.toggleAttribute('data-narrow',w<144);
+    rail.toggleAttribute('data-wide',p.cols>1);
+    rail.toggleAttribute('data-dense',p.row<38);
+  }
+  function layout(){
+    rail.toggleAttribute('data-floating',!!anchor);
+    fit();
+    shade.hidden=!(isOpen()&&(compact.matches||rail.hasAttribute('data-wide')));
+    content.inert=!shade.hidden;
+    place();coordinate();
+  }
+  function enterTiles(wait=0){
+    if(reduced||!handle.animate)return;
+    const origin=rectCenter(logo.getBoundingClientRect());
+    // Ukur semua posisi akhir sebelum mulai memindahkan ikon.
+    const tiles=sequence().map(button=>{
+      const tile=button.querySelector(".pv-tile-face");
+      const mark=tile.querySelector('svg')||tile.querySelector('.pv-rail-avatar');
+      return {tile,box:tile.getBoundingClientRect(),icon:mark?.getBoundingClientRect()};
+    });
+    tiles.forEach(({tile,box,icon},i)=>{
+      const delay=wait+i*60;
+      if(icon){
+        animateFlight(tile,box,icon,origin,i,true,wait);
+      }else{
+        // Judul dan pilihan peran hanya berisi teks.
+        animateTile(tile,[{opacity:0,transform:'translateX('+(right()?18:-18)+'px)'},{opacity:1,transform:'none'}],
+          {duration:240,delay,fill:'backwards'});
+      }
+    });
+  }
+  function moveHandle(from,opening){
+    if(reduced||!handle.animate)return;
+    const to=rectCenter(logo.getBoundingClientRect());
+    const dx=from.x-to.x,dy=from.y-to.y;
+    if(Math.abs(dx)+Math.abs(dy)<.5)return;
+    animateTile(handle,[
+      {transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}
+    ],{duration:opening?275:195});
+  }
+  // Satu lintasan untuk kedua arah. Saat membuka, putar balik gerak auto-hide.
+  function animateFlight(tile,box,icon,dest,index,opening=false,wait=0){
+    const r=box.height/2;
+    const x=icon?Math.max(r,Math.min(box.width-r,icon.left+icon.width/2-box.left)):box.width/2;
+    const dx=dest.x-box.left-x,dy=dest.y-box.top-r;
+    const clipped='inset(0px '+Math.max(0,box.width-x-r)+'px 0px '+Math.max(0,x-r)+'px round '+r+'px)';
+    const pos=(a,b,k)=>'translate3d('+a.toFixed(2)+'px,'+b.toFixed(2)+'px,0) scale('+k+')';
+    const arc=(right()?-1:1)*Math.min(18,Math.abs(dy)*.06);
+    const duration=430,labelDuration=105,delay=wait+index*60;
+    const origin=x+'px 50%';
+    const timing=opening?{direction:'reverse',fill:'backwards'}:{direction:'normal',fill:'forwards'};
+    if(opening){
+      tile.style.setProperty('--shine-at',(delay+duration-labelDuration)+'ms');
+    }else{
+      tile.style.transformOrigin=origin;
+      tile.style.zIndex=String(20+index);
+      tile.removeAttribute('data-lit');tile.removeAttribute('data-near');
+    }
+    // Ikon sudah terlihat saat kartu masih bulat. Tulisan dan angka muncul paling akhir.
+    const labelDelay=opening?delay+duration-labelDuration:delay;
+    for(const label of tile.querySelectorAll('span')){
+      if(label.classList.contains('pv-rail-avatar'))continue;
+      animateTile(label,[{opacity:1},{opacity:0}],{delay:labelDelay,duration:labelDuration,...timing});
+    }
+    const frames=[
+      {opacity:1,clipPath:'inset(0px 0px 0px 0px round '+(r*.62)+'px)',transform:pos(0,0,1),easing:'cubic-bezier(.24,.02,.36,1)'},
+      {offset:.38,opacity:1,clipPath:clipped,transform:pos(dx*.7+arc,dy*.025,.92),easing:'cubic-bezier(.32,.03,.6,.53)'},
+      {offset:.74,opacity:.76,clipPath:clipped,transform:pos(dx*.96+arc*.6,dy*.56,.54),easing:'cubic-bezier(.19,.37,.32,1)'},
+      {offset:.93,opacity:.46,clipPath:clipped,transform:pos(dx,dy*.99,.24)},
+      {opacity:0,clipPath:clipped,transform:pos(dx,dy,.08)}
+    ];
+    if(opening)frames.forEach((frame,n)=>{
+      frame.transformOrigin=origin;
+      frame.zIndex=String(20+index);
+      frame.pointerEvents='none';
+    });
+    return animateTile(tile,frames,{duration,delay,easing:'linear',...timing});
+  }
+  function prepareExit(automatic){
+    // Simpan geometri sebelum sidebar ditutup. Logo boleh berpindah saat daftar menciut.
+    const bounds=rail.getBoundingClientRect();
+    const tiles=sequence().reverse().map(item=>item.querySelector(".pv-tile-face"));
+    const states=tiles.map(node=>{
+      if(automatic){
+        const icon=node.querySelector('svg')||node.querySelector('.pv-rail-avatar');
+        return {box:node.getBoundingClientRect(),icon:icon?.getBoundingClientRect()};
+      }
+      const style=getComputedStyle(node);
+      return {opacity:style.opacity,transform:style.transform,clipPath:style.clipPath,
+        transformOrigin:style.transformOrigin,labels:[...node.querySelectorAll('span')].map(el=>getComputedStyle(el).opacity)};
+    });
+    const copy=rail.cloneNode(true);
+    for(const node of copy.querySelectorAll('[id]'))node.removeAttribute('id');
+    copy.removeAttribute('aria-label');copy.setAttribute('aria-hidden','true');copy.inert=true;
+    Object.assign(copy.style,{position:'fixed',pointerEvents:'none',left:bounds.left+'px',top:bounds.top+'px',
+      width:bounds.width+'px',height:bounds.height+'px',zIndex:'79'});
+    copy.querySelector('.pv-rail-brand').style.visibility='hidden';
+    copy.dataset.screen=innerWidth+'x'+innerHeight;
+    document.body.appendChild(copy);ghost=copy;
+    const originals=[...rail.querySelectorAll('.pv-tile-face')];
+    const replicas=[...copy.querySelectorAll('.pv-tile-face')];
+    const clear=()=>{
+      copy.remove();
+      if(ghost!==copy)return;
+      ghost=null;rail.removeAttribute('data-returning');
+      coordinate();
+    };
+    if(automatic)rail.setAttribute('data-returning','');
+    return dest=>{
+      let last;
+      tiles.forEach((tile,i)=>{
+        const target=replicas[originals.indexOf(tile)];
+        const state=states[i];
+        if(automatic){
+          last=animateFlight(target,state.box,state.icon,dest,i);
+        }else{
+          // Tutup cepat tanpa memunculkan nama yang belum terlihat.
+          target.style.clipPath=state.clipPath;target.style.transformOrigin=state.transformOrigin;
+          [...target.querySelectorAll('span')].forEach((el,j)=>el.style.opacity=state.labels[j]);
+          last=animateTile(target,[{opacity:state.opacity,transform:state.transform},
+            {opacity:0,transform:'translateX('+(right()?40:-40)+'px)'}],
+            {duration:145,delay:9*i,easing:'cubic-bezier(.42,0,.74,.53)',fill:'both'});
+        }
+      });
+      if(last)last.finished.then(clear,clear);else clear();
+    };
+  }
+  const pressed=new Set();
+  let idleTimer=null;
+  function resetIdle(event){
+    // Mengembalikan fokus saat menu menutup otomatis tidak mengulang waktu ke tepi.
+    if(!event||event.type!=='focusin'||isOpen())armDock();
+    clearTimeout(idleTimer);
+    idleTimer=null;
+    if(!isOpen()||pressed.size||document.hidden)return;
+    idleTimer=setTimeout(()=>{
+      if(!isOpen()||pressed.size||document.hidden)return;
+      const restoreFocus=rail.contains(document.activeElement);
+      setOpen(false,true,true);
+      if(restoreFocus)handle.focus({preventScroll:true});
+    },menuIdleDelay);
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)pressed.clear();
+    resetIdle();
+  });
+  rail.addEventListener('pointerdown',e=>{
+    if(!isOpen())return;
+    pressed.add(e.pointerId);
+    resetIdle();
+  },true);
+  // Pelepasan bisa terjadi di luar kartu tempat sentuhan dimulai.
+  for(const type of ['pointerup','pointercancel']){
+    document.addEventListener(type,e=>{
+      if(pressed.delete(e.pointerId))resetIdle();
+    },true);
+  }
+  window.addEventListener('blur',()=>{
+    if(pressed.size){pressed.clear();resetIdle()}
+  });
+  for(const type of ['pointermove','click','wheel','keydown','focusin']){
+    rail.addEventListener(type,resetIdle,{capture:true,passive:true});
+  }
+  function changePage(step){
+    if(!isOpen()||pager.hidden)return;
+    stopSequence();resetLight();
+    pageIndex=(pageIndex+step+totalPages)%totalPages;
+    layout();enterTiles();resetIdle();
+  }
+  pager.querySelector('.pv-prev').addEventListener('click',()=>changePage(-1));
+  pager.querySelector('.pv-next').addEventListener('click',()=>changePage(1));
+  function setOpen(open,animate=true,automatic=false){
+    if(open)useMenu();
+    const moving=animate&&!reduced&&!!rail.animate&&open!==isOpen();
+    const from=rectCenter(logo.getBoundingClientRect());
+    const exit=moving&&!open?prepareExit(automatic):null;
+    if(!exit)stopSequence();
+    for(const item of [handle,...menus,profile,...nav.querySelectorAll('span')])animations.get(item)?.cancel();
+    rail.dataset.pvMenu=open?'open':'icon';
+    if(!open)pressed.clear();
+    if(!automatic)resetIdle();
+    handle.setAttribute('aria-expanded',String(open));
+    handle.setAttribute('aria-label',open?'Tutup menu SiCepat':'Buka menu SiCepat');
+    resetLight();
+    layout();
+    if(moving){
+      // Ukur posisi akhir sebelum animasi tombol dimulai.
+      const target=rectCenter(logo.getBoundingClientRect());
+      if(exit)exit(target);
+      if(open){
+        // Saat logo digeser ke tengah, beri waktu untuk menempati sisi daftar.
+        const moved=Math.hypot(target.x-from.x,target.y-from.y);
+        enterTiles(moved>4?240:0);
+      }
+      moveHandle(from,open);
+    }
+  }
+  // Sorotan mengikuti jari. Tetangga ikut terangkat sedikit, tanpa menggeser tata letak.
+  let touch=null,point=null,pulse=0,swiped=false;
+  function resetLight(){
+    point=null;
+    for(const tile of [...menus,profile]){
+      tile.removeAttribute('data-lit');tile.removeAttribute('data-near');
+    }
+  }
+  function light(){
+    pulse=0;
+    if(!point||!isOpen()||reduced)return;
+    const row=cards(),boxes=row.map(el=>el.getBoundingClientRect());
+    const {x,y}=point;
+    let closest=-1,best=Infinity;
+    boxes.forEach((b,i)=>{
+      const dx=Math.max(0,b.left-x,x-b.right),dy=Math.max(0,b.top-y,y-b.bottom);
+      const d=dx*dx+dy*dy;
+      if(d<=64&&d<best){best=d;closest=i}
+    });
+    row.forEach((tile,i)=>{
+      tile.toggleAttribute('data-near',closest>=0&&Math.abs(i-closest)===1);
+      tile.toggleAttribute('data-lit',i===closest);
+      if(i!==closest)return;
+      const b=boxes[i];
+      tile.style.setProperty('--hot-x',(clamp01((x-b.left)/b.width)*100).toFixed(1)+'%');
+      tile.style.setProperty('--hot-y',(clamp01((y-b.top)/b.height)*100).toFixed(1)+'%');
+    });
+  }
+  function follow(e){
+    if(!e.isPrimary||reduced||!isOpen())return;
+    point={x:e.clientX,y:e.clientY};
+    if(!pulse)pulse=requestAnimationFrame(light);
+  }
+  function reveal(button){
+    if(!button)return;
+    for(const layer of button.querySelectorAll('span'))animations.get(layer)?.cancel();
+  }
+  nav.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary)return;
+    reveal(e.target.closest('button'));
+    swiped=false;touch={x:e.clientX,y:e.clientY};
+    follow(e);
+  });
+  nav.addEventListener('pointermove',e=>{
+    if(touch&&Math.hypot(e.clientX-touch.x,e.clientY-touch.y)>12)swiped=true;
+    follow(e);
+  });
+  for(const type of ['pointerleave','pointercancel','pointerup']){
+    nav.addEventListener(type,()=>{touch=null;resetLight()});
+  }
+  nav.addEventListener('click',e=>{
+    if(swiped&&e.detail){e.preventDefault();e.stopPropagation()}
+    swiped=false;
+  },true);
+  motionQuery.addEventListener('change',resetLight);
+  function toggle(){
+    if(!isOpen()&&!anchor)anchor={x:right()?1:0,y:Number(rail.style.getPropertyValue('--dock-y')||dock.y)};
+    setOpen(!isOpen());
+  }
+  for(const item of menus)item.addEventListener('click',()=>{
+    const key=item.dataset.menu;
+    if(!session||!allowed.has(key)||item.hidden||!isOpen())return;
+    setOpen(false);handle.focus({preventScroll:true});
+    session.onNavigate(key);
+  });
+  shade.addEventListener('click',()=>{setOpen(false);handle.focus({preventScroll:true})});
+  profile.addEventListener('click',()=>{
+    if(!session||!isOpen())return;
+    setOpen(false);handle.focus({preventScroll:true});
+    session.onProfile();
+  });
+  // Bila pengguna berpindah lewat Tab, fokus tidak perlu menunggu giliran animasi.
+  rail.addEventListener('focusin',e=>{
+    if(e.target!==handle&&e.target.matches(':focus-visible')){
+      animations.get(e.target)?.cancel();
+      reveal(e.target);
+    }
+  });
+  handle.addEventListener('click',event=>{if(!suppressClick||!event.detail)toggle();suppressClick=false});
+  handle.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary||event.button!==0)return;
+    const c=rectCenter(logo.getBoundingClientRect());
+    suppressClick=false;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,cx:c.x,cy:c.y,open:isOpen(),previous:anchor};
+    dockMotion?.cancel?.();
+    clearTimeout(dockTimer);useMenu();coordinate();
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener('pointermove',event=>{
+    if(!drag||drag.id!==event.pointerId)return;
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+    if(!suppressClick){
+      if(Math.hypot(dx,dy)<5)return;
+      suppressClick=true;rail.setAttribute('data-dragging','');
+      if(drag.open)setOpen(false,false);
+      else{stopSequence();animations.get(handle)?.cancel()}
+    }
+    const side=handle.offsetWidth;
+    const view=window.visualViewport,visible=view?.scale===1&&view.height>0;
+    const usable=visible?Math.min(innerHeight,view.height):innerHeight;
+    anchor={x:clamp01((drag.cx+dx-side/2)/Math.max(1,innerWidth-side)),
+            y:clamp01((drag.cy+dy-side/2-(visible?view.offsetTop||0:0))/Math.max(1,usable-side))};
+    place();coordinate();
+  });
+  function endDrag(type,event){
+    if(!drag||event.pointerId!==drag.id)return;
+    const last=drag;drag=null;
+    if(!suppressClick){coordinate();armDock();return}
+    if(type==='pointercancel'){anchor=last.previous;suppressClick=false}
+    else{
+      const view=window.visualViewport;
+      const usable=view?.scale===1&&view.height>0?Math.min(innerHeight,view.height):innerHeight;
+      if(anchor.x*(innerWidth-handle.offsetWidth)<33&&anchor.y*(usable-handle.offsetWidth)<33)anchor=null;
+    }
+    rail.removeAttribute('data-dragging');
+    layout();
+    if(last.open)setOpen(true);else armDock();
+  }
+  for(const type of ['pointerup','pointercancel','lostpointercapture']){
+    handle.addEventListener(type,event=>endDrag(type,event));
+  }
+  window.addEventListener('blur',()=>{
+    touch=null;swiped=false;resetLight();
+    if(drag)endDrag('pointercancel',{pointerId:drag.id});
+  });
+  document.addEventListener('keydown',event=>{
+    if(!session||event.defaultPrevented||document.querySelector('dialog[open]'))return;
+    if(isOpen()&&!pager.hidden&&rail.contains(document.activeElement)&&['PageDown','PageUp'].includes(event.key)){
+      event.preventDefault();
+      changePage(event.key==='PageDown'?1:-1);
+      pager.querySelector(event.key==='PageDown'?'.pv-next':'.pv-prev').focus({preventScroll:true});
+      return;
+    }
+    if(event.key==='Escape'){
+      if(isOpen()){event.preventDefault();event.stopPropagation();setOpen(false);handle.focus({preventScroll:true})}
+    }
+    if(event.key==='Tab'&&!shade.hidden){
+      const other=companion?.launcher;
+      const reachable=other&&other.getClientRects().length&&!companion.el.hasAttribute('data-no-room');
+      const current=document.activeElement;
+      if(reachable&&current===companion.el){
+        event.preventDefault();(event.shiftKey?profile:handle).focus({preventScroll:true});
+      }else if(event.shiftKey&&current===handle){
+        event.preventDefault();(reachable?other:profile).focus({preventScroll:true});
+      }else if(!event.shiftKey&&current===profile){
+        event.preventDefault();(reachable?other:handle).focus({preventScroll:true});
+      }
+    }
+  });
+  compact.addEventListener('change',()=>{if(session)reflow()});
+  function reflow(){
+    if(!session)return;
+    const before=[innerWidth,innerHeight].join('x');
+    const focused=document.activeElement;
+    const wasInside=rail.contains(focused);
+    const geometry=()=>['--row','--gap','--art','--cols','--deck'].map(k=>rail.style.getPropertyValue?.(k)||rail.style[k]).join('/');
+    const previous=geometry();
+    layout();
+    if((ghost&&ghost.dataset.screen!==before)||previous!==geometry()){
+      stopSequence();resetLight();coordinate();
+    }
+    if(wasInside&&(focused.hidden||(!focused.getClientRects().length)))handle.focus({preventScroll:true});
+  }
+  window.visualViewport?.addEventListener('resize',reflow);
+  window.visualViewport?.addEventListener('scroll',()=>{
+    if(window.visualViewport.scale===1)reflow();
+  },{passive:true});
+  window.addEventListener('resize',reflow);
+  if(document.fonts)document.fonts.ready.then(reflow);
+  // Satu sidebar untuk semua rute. Penggantian komponen di React tidak mengatur ulang posisi logo.
+  function sync(token,props,permissions){
+    const first=!session;
+    const nextPage=props.activePage==='project'?'projects':props.activePage;
+    const changed=first||session.role!==props.role||session.activePage!==props.activePage||
+      permissions.length!==allowed.size||permissions.some(key=>!allowed.has(key));
+    const pictureChanged=first||session.userAvatarUrl!==props.userAvatarUrl||session.initials!==props.initials;
+    const refresh=changed||pictureChanged||session.userName!==props.userName||
+      session.profileOpen!==props.profileOpen||session.unread!==props.unread;
+    session=props;owner=token;
+    if(!refresh)return;
+    allowed=new Set(permissions);
+    if(first){
+      rail.hidden=false;content.classList.add('spm-view');
+    }
+    const unread={'reverse-auction':props.unread.auction,workspace:props.unread.topic,'live-chat':props.unread.chat};
+    for(const item of menus){
+      const key=item.dataset.menu;
+      if(key===nextPage)item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+      const badge=item.querySelector('.pv-rail-badge');
+      if(!badge)continue;
+      const n=Number(unread[key])||0;
+      badge.hidden=n<1;
+      badge.setAttribute('aria-label',n+' belum dibaca');
+      const label=n>99?'99+':String(n);
+      if(badge.textContent!==label)badge.textContent=label;
+    }
+    profile.setAttribute('aria-expanded',String(!!props.profileOpen));
+    profile.setAttribute('aria-label','Profil dan pengaturan '+props.userName);
+    if(pictureChanged){
+      avatar.textContent=props.initials;
+      if(props.userAvatarUrl){
+        const photo=new Image();
+        photo.alt='';photo.referrerPolicy='no-referrer';
+        photo.onerror=()=>{if(photo.parentElement===avatar)avatar.textContent=props.initials};
+        photo.src=props.userAvatarUrl;avatar.replaceChildren(photo);
+      }
+    }
+    if(changed)pageIndex=-1;
+    if(first){
+      setOpen(false,false);
+      requestAnimationFrame(()=>rail.setAttribute('data-ready',''));
+    }else if(changed)layout();
+  }
+  function detach(token){
+    queueMicrotask(()=>{
+      if(owner!==token)return;
+      stopSequence();setOpen(false,false);clearTimeout(idleTimer);
+      session=owner=anchor=drag=null;
+      clearTimeout(dockTimer);dock={x:0,y:.5};
+      dockMotion?.cancel?.();
+      dockMotion=null;
+      rail.hidden=true;rail.removeAttribute('data-ready');rail.removeAttribute('data-dragging');
+      content.classList.remove('spm-view');
+      avatar.replaceChildren();profile.removeAttribute('aria-label');
+      for(const item of menus){
+        item.removeAttribute('aria-current');
+        const badge=item.querySelector('.pv-rail-badge');
+        if(badge){badge.textContent='';badge.removeAttribute('aria-label');badge.hidden=true}
+      }
+      pageIndex=-1;allowed.clear();
+    });
+  }
+  return {sync,detach,bindPet};
+}
+
+
+// One controller per app. React can replace AppSidebar between pages without
+// losing the dragged position or restarting either timeout.
+let instance;
+export function navigation(){
+  return instance ??= createRail();
+}

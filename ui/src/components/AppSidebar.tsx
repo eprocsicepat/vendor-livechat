@@ -1,6 +1,7 @@
 import {getAuctionBadge} from '../auctionBadge';
-import {availableLinks,portalLinks} from '../portalLinks';
-import { useEffect, useRef, useState } from 'react';
+import {availableLinks} from '../portalLinks';
+import {navigation} from './navigation/rail';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   PageRoute,
   ProcurementMember,
@@ -31,41 +32,6 @@ interface SettingsMenuItem {
   title: string;
   subtitle: string;
   action: () => void;
-}
-
-const PAGE_LABELS: Partial<Record<PageRoute, string>> = {
-  dashboard: 'Dashboard',
-  vendor: 'Vendor',
-  barang: 'Barang',
-  alamat: 'Alamat',
-  'reverse-auction': 'Submit Penawaran',
-  'live-chat': 'Live Chat',
-  workspace: 'Topik',
-};
-
-function UnreadBadge({ count, active, collapsed }: { count: number; active: boolean; collapsed: boolean }) {
-  if (count <= 0) return null;
-  const label = count > 99 ? '99+' : String(count);
-  if (collapsed) {
-    return (
-      <span
-        className="absolute top-1 right-1 min-w-[1rem] h-4 px-1 rounded-full bg-[#d01f3c] text-white text-[0.6rem] font-bold flex items-center justify-center tabular-nums"
-        aria-label={`${count} belum dibaca`}
-      >
-        {label}
-      </span>
-    );
-  }
-  return (
-    <span
-      className={`ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[0.7rem] font-bold flex items-center justify-center tabular-nums ${
-        active ? 'bg-white text-[#d01f3c]' : 'bg-[#d01f3c] text-white'
-      }`}
-      aria-label={`${count} belum dibaca`}
-    >
-      {label}
-    </span>
-  );
 }
 
 function VendorProfile() {
@@ -142,11 +108,6 @@ export default function AppSidebar({
   onNavigate,
   onSignOut,
 }: AppSidebarProps) {
-  const [sidebarMini, setSidebarMini] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [isMobileRail, setIsMobileRail] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 992 : false
-  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [activeSettingTab, setActiveSettingTab] = useState<SettingDetailId | null>(null);
@@ -164,55 +125,6 @@ export default function AppSidebar({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [desktopNotif, setDesktopNotif] = useState(true);
 
-  useEffect(() => {
-    const syncRail = () => {
-      const narrow = window.innerWidth <= 992;
-      setIsMobileRail(narrow);
-      if (!narrow) {
-        setMobileOpen(false);
-      }
-    };
-    window.addEventListener('resize', syncRail);
-    syncRail();
-    return () => window.removeEventListener('resize', syncRail);
-  }, []);
-
-  // Auto-minimize the desktop sidebar after 5s without interaction.
-  const autoMinTimer = useRef<number | null>(null);
-  const clearAutoMin = () => {
-    if (autoMinTimer.current !== null) {
-      window.clearTimeout(autoMinTimer.current);
-      autoMinTimer.current = null;
-    }
-  };
-  const scheduleAutoMin = () => {
-    clearAutoMin();
-    if (isMobileRail || sidebarMini || settingsOpen || mobileOpen) return;
-    autoMinTimer.current = window.setTimeout(() => setSidebarMini(true), 5000);
-  };
-  useEffect(() => {
-    scheduleAutoMin();
-    return clearAutoMin;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sidebarMini, isMobileRail, settingsOpen, mobileOpen]);
-
-  useEffect(() => {
-    if (!settingsOpen && !mobileOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (activeSettingTab) {
-          setActiveSettingTab(null);
-        } else if (settingsOpen) {
-          setSettingsOpen(false);
-        } else if (mobileOpen) {
-          setMobileOpen(false);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, mobileOpen, activeSettingTab]);
-
   const initials =
     userName
       .split(/\s+/)
@@ -221,31 +133,32 @@ export default function AppSidebar({
       .map((part) => part[0].toUpperCase())
       .join('') || 'NP';
 
-  const collapsed = isMobileRail ? false : sidebarMini;
-  const menuLinks = [
-    ['dashboard', 'Dashboard', 'speedometer2'],
-    ['reverse-auction', 'Submit Penawaran', 'lightning-charge-fill'],
-    ...availableLinks(portalRole || (userRoleLabel === 'Super Admin' ? 'admin' : simulationRole)),
-  ] as const;
-  const menuButtonClass = (key: string) => [
-    'relative w-full flex items-center gap-2 rounded-md py-2 text-left',
-    collapsed ? 'justify-center px-0' : 'px-3',
-    activePage === key ? 'bg-[#d01f3c] text-white' : 'text-[#c2c7d0] hover:bg-white/10',
-  ].join(' ');
+  const role = portalRole || (userRoleLabel === 'Super Admin' ? 'admin' : simulationRole);
+  const owner = useRef({});
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const permissions: PageRoute[] = ['dashboard', 'reverse-auction', ...availableLinks(role).map(([key]) => key)];
+    if (simulationRole === 'procurement') permissions.push('barang', 'alamat');
+    navigation().sync(owner.current, {
+      role, activePage, userName, userAvatarUrl, initials, unread, onNavigate,
+      profileOpen: settingsOpen,
+      onProfile: () => { setActiveSettingTab(null); setSettingsOpen(true); },
+    }, permissions);
+  });
+  useLayoutEffect(() => {
+    const token = owner.current;
+    return () => navigation().detach(token);
+  }, []);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node || !settingsOpen) return;
+    node.showModal();
+    return () => node.close();
+  }, [settingsOpen]);
+
   const isVendor = portalRole === 'vendor' || (!portalRole && simulationRole === 'vendor');
 
-
-  const handleToggleSidebar = () => {
-    if (isMobileRail) {
-      setMobileOpen((prev) => !prev);
-      if (mobileOpen) {
-        setSettingsOpen(false);
-        setActiveSettingTab(null);
-      }
-    } else {
-      setSidebarMini((prev) => !prev);
-    }
-  };
 
   const settingsItems: SettingsMenuItem[] = [
     {
@@ -277,7 +190,6 @@ export default function AppSidebar({
       action: () => {
         setSettingsOpen(false);
         setActiveSettingTab(null);
-        setMobileOpen(false);
         onNavigate('live-chat');
       },
     },
@@ -314,199 +226,18 @@ export default function AppSidebar({
   const activeSettingMeta = settingsItems.find((item) => item.id === activeSettingTab);
 
   return (
-    <>
-      {/* Mobile / Tablet Top Header Bar (<= 992px) */}
-      {isMobileRail && (
-        <header className="h-[52px] shrink-0 w-full bg-[#343a40] text-white border-b border-white/10 px-3 flex items-center justify-between gap-3 z-20 no-print">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsOpen(false);
-                setActiveSettingTab(null);
-                setMobileOpen(true);
-              }}
-              aria-label="Buka menu navigasi"
-              className="w-10 h-10 -ml-1 flex items-center justify-center rounded-lg bg-transparent border-0 text-[#c2c7d0] hover:text-white hover:bg-white/10 text-[1.3rem] cursor-pointer shrink-0"
-            >
-              <i className="bi bi-list" />
-            </button>
-            <img
-              src="/assets/aistudio/sicepat-logo_7999c04c.png"
-              alt="SiCepat Ekspres"
-              className="h-7 w-auto object-contain shrink-0"
-            />
-            <span className="text-white/30 text-sm shrink-0" aria-hidden="true">
-              /
-            </span>
-            <span className="text-[0.875rem] font-semibold text-white truncate">
-              {PAGE_LABELS[activePage] || portalLinks.find(([key])=>key===activePage)?.[1] || 'Portal'}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            title="Profil & Pengaturan"
-            aria-label="Buka profil dan pengaturan"
-            onClick={() => {
-              setMobileOpen(true);
-              setActiveSettingTab(null);
-              setSettingsOpen(true);
-            }}
-            className="flex items-center gap-2 bg-transparent border-0 p-1 rounded-full hover:bg-white/10 cursor-pointer shrink-0"
-          >
-            <span className="w-8 h-8 rounded-full bg-[#f8d7da] text-[#b02a37] flex items-center justify-center font-semibold text-xs overflow-hidden">
-              {userAvatarUrl ? (
-                <img
-                  src={userAvatarUrl}
-                  alt={userName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover rounded-full"
-                />
-              ) : (
-                initials
-              )}
-            </span>
-          </button>
-        </header>
-      )}
-
-      {isMobileRail && mobileOpen && (
-        <div
-          onClick={() => {
-            setSettingsOpen(false);
-            setActiveSettingTab(null);
-            setMobileOpen(false);
-          }}
-          className="fixed inset-0 bg-black/45 z-30 no-print"
-          aria-hidden="true"
-        />
-      )}
-
-      <aside data-settings-open={settingsOpen}
-        onPointerMove={scheduleAutoMin}
-        onPointerDown={scheduleAutoMin}
-        onKeyDown={scheduleAutoMin}
-        onFocusCapture={scheduleAutoMin}
-        className={`fixed top-0 bottom-0 left-0 bg-[#343a40] text-[#c2c7d0] flex flex-col z-40 transition-all duration-200 ease-in-out no-print ${
-          isMobileRail
-            ? `w-[260px] ${
-                mobileOpen
-                  ? 'translate-x-0 shadow-[0_0_24px_rgba(0,0,0,0.4)]'
-                  : '-translate-x-full pointer-events-none'
-              }`
-            : collapsed
-            ? 'w-[60px]'
-            : 'w-[250px]'
-        }`}
-      >
-        <div className="h-[57px] flex-none flex items-center gap-2 px-3 border-b border-white/10 text-white text-[1.1rem] font-light">
-          {!collapsed && (
-            <img
-              src="/assets/aistudio/sicepat-logo_7999c04c.png"
-              alt="SiCepat Ekspres"
-              className="w-[160px] max-h-[45px] object-contain"
-            />
-          )}
-          <button
-            type="button"
-            onClick={handleToggleSidebar}
-            aria-label={isMobileRail ? 'Tutup menu' : collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-            className={`bg-transparent border-0 text-[#c2c7d0] hover:text-white text-[1.25rem] px-2 py-1 cursor-pointer ${
-              collapsed ? 'mx-auto' : 'ml-auto'
-            }`}
-          >
-            <i className={`bi ${isMobileRail ? 'bi-x-lg text-[1rem]' : 'bi-list'}`} />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto min-h-0 flex flex-col">
-          {!collapsed && (
-            <p className="px-4 pt-3 pb-1 m-0 text-[0.75rem] tracking-[1px] uppercase text-[#8b929a]">
-              Menu
-            </p>
-          )}
-
-          <nav aria-label="Fitur portal" className="mx-2 mt-1 mb-4">
-            {menuLinks.map(([key, label, icon]) => (
-              <button
-                key={key}
-                type="button"
-                aria-current={activePage === key ? 'page' : undefined}
-                aria-label={label}
-                title={label}
-                onClick={() => {
-                  setMobileOpen(false);
-                  onNavigate(key as PageRoute);
-                }}
-                className={menuButtonClass(key)}
-              >
-                <i className={'bi bi-' + icon} />
-                {!collapsed && label}
-                {(key === 'workspace' || key === 'live-chat' || key === 'reverse-auction') && (
-                  <UnreadBadge count={key === 'workspace' ? unread.topic : key === 'live-chat' ? unread.chat : unread.auction} active={activePage === key} collapsed={collapsed} />
-                )}
-              </button>
-            ))}
-          </nav>
-
-          {simulationRole === 'procurement' && (
-            <nav aria-label="Data Procurement" className="mx-2 mb-4">
-              {([['barang','Barang','box-seam'],['alamat','Alamat','geo-alt']] as const).map(([key,label,icon])=>(
-                <button key={key} aria-label={label} title={label} onClick={()=>{setMobileOpen(false);onNavigate(key as PageRoute)}} aria-current={activePage===key?'page':undefined}
-                  className={menuButtonClass(key)}>
-                  <i className={'bi bi-'+icon}/>{!collapsed&&label}
-                </button>
-              ))}
-            </nav>
-          )}
-
-        </div>
-
-        <button
-          type="button"
-          title="Buka pengaturan"
-          onClick={() => {
-            setActiveSettingTab(null);
-            setSettingsOpen(true);
-          }}
-          className={`flex items-center gap-2.5 border-0 border-t border-white/10 bg-transparent cursor-pointer text-[#c2c7d0] hover:bg-white/[0.08] text-[0.9rem] text-left w-full shrink-0 ${
-            collapsed ? 'justify-center py-3 px-0 mt-auto' : 'px-4 py-3'
-          }`}
-        >
-          <span className="w-8 h-8 rounded-full shrink-0 bg-[#f8d7da] text-[#b02a37] flex items-center justify-center font-semibold text-[0.8rem] overflow-hidden">
-            {userAvatarUrl ? (
-              <img
-                src={userAvatarUrl}
-                alt={userName}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover rounded-full"
-              />
-            ) : (
-              initials
-            )}
-          </span>
-          {!collapsed && (
-            <span className="block min-w-0 flex-1">
-              <span className="block truncate text-white text-[0.875rem] font-semibold">
-                {userName}
-              </span>
-              <span className="block truncate text-[0.72rem] text-[#8b929a]">
-                {simulationRole === 'procurement' ? 'Procurement' : 'Vendor'} · {userRoleLabel}
-              </span>
-            </span>
-          )}
-        </button>
-
-        <div
-          className={`absolute top-0 bottom-0 left-0 bg-[#343a40] text-[#c2c7d0] flex flex-col overflow-y-auto z-50 transition-transform duration-200 ease-in-out ${
-            isMobileRail ? 'w-[260px]' : 'w-[250px]'
-          } ${
-            settingsOpen
-              ? 'translate-x-0 shadow-[4px_0_24px_rgba(0,0,0,0.35)]'
-              : '-translate-x-full pointer-events-none'
-          }`}
-        >
+    <dialog ref={dialog} id="portal-settings" className="portal-settings no-print"
+      aria-label="Profil dan pengaturan"
+      onCancel={e => {
+        e.preventDefault();
+        if (activeSettingTab) setActiveSettingTab(null);
+        else setSettingsOpen(false);
+      }}
+      onClick={e => {
+        if (e.target === e.currentTarget && e.clientX >= e.currentTarget.getBoundingClientRect().right) {
+          setSettingsOpen(false);
+        }
+      }}>
           <div className="flex items-center gap-3 p-4 text-[1.05rem] font-bold text-white border-b border-white/10 shrink-0">
             <button
               type="button"
@@ -576,7 +307,6 @@ export default function AppSidebar({
                     onClick={() => {
                       setActiveSettingTab(null);
                       setSettingsOpen(false);
-                      setMobileOpen(false);
                       onNavigate('login');
                     }}
                     className="w-full py-2 px-3 rounded-lg bg-[#d01f3c] hover:bg-[#bb1a35] text-white border-0 cursor-pointer text-xs font-semibold"
@@ -718,7 +448,6 @@ export default function AppSidebar({
                     onClick={() => {
                       setSettingsOpen(false);
                       setActiveSettingTab(null);
-                      setMobileOpen(false);
                       if (onSignOut) {
                         onSignOut();
                       } else {
@@ -734,21 +463,6 @@ export default function AppSidebar({
               </ul>
             </>
           )}
-        </div>
-      </aside>
-
-      {/* Desktop-only left spacer matching sidebar width */}
-      {!isMobileRail && (
-        <div
-          className={`shrink-0 transition-all duration-200 no-print ${
-            sidebarMini ? 'w-[60px]' : 'w-[250px]'
-          }`}
-        />
-      )}
-    </>
+    </dialog>
   );
 }
-
-
-
-

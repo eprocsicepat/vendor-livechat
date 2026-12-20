@@ -73,8 +73,5 @@
 html[data-portal-theme="dark"] :is(.bg-white,.bg-slate-50,.bg-slate-100,.bg-\[\#f8f9fa\]){background-color:#343a40;color:#eef1f4}
 html[data-portal-theme="dark"] :is(.text-slate-900,.text-slate-800,.text-\[\#212529\]){color:#eef1f4}
 
-/* The mobile navigation occupies 52px above the embedded workspace. */
-@media (max-width: 992px) {
-  .stage-workspace > .h-dvh { height: calc(100dvh - 52px); }
-  .stage-workspace > iframe { display: block; }
-}
+/* The floating menu takes no space in the embedded workspace. */
+.stage-workspace > iframe { display: block; }

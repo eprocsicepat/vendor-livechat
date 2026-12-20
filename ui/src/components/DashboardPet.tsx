@@ -1,3 +1,4 @@
+import {navigation} from './navigation/rail';
 import {useLayoutEffect, useRef, useState} from 'react';
 
 type Props={page:string;role?:string;accountId?:string;pending:boolean};
@@ -141,13 +142,16 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     }
     const modeObserver=new MutationObserver(()=>{
       if(!pet)return;
-      save(pet.dataset.mode==='minimized');placePending=true;queue();
+      // Auto-docking is temporary. Keep the account's saved preference intact.
+      if(!pet.hasAttribute('data-spm-edge'))save(pet.dataset.mode==='minimized');
+      placePending=true;queue();
     });
     let modeDirty=true;
     function invalidateMode(){modeDirty=true;queue()}
     function applyStoredMode(el:Pet){
       if(!modeDirty||!storageKey)return;
       modeDirty=false;
+      if(el.hasAttribute('data-spm-edge'))return;
       let mini:boolean;
       try{mini=localStorage.getItem(storageKey)==='0'}catch{return}
       if(mini===(el.dataset.mode==='minimized'))return;
@@ -243,7 +247,6 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const loading=current.current.pending||shown('[aria-busy=true],.login-form button[type=submit]:disabled');
       if(loading!==busy){busy=loading;el.setBusy(busy,epoch);}
       pause('modal',shown('dialog[open],[role=dialog]:not([aria-hidden=true]),[aria-modal=true]'));
-      pause('drawer',shown('aside[data-settings-open=true],aside[data-settings-open]:not(.pointer-events-none) button[aria-label="Tutup menu"]'));
       pause('user',document.hidden||privacy||editing||busy);
       const hidden=pauses.size>0;
       const resumed=el.hidden&&!hidden;
@@ -270,7 +273,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         placePending=true;
         if(!preferred)el.setPosition([1,1]);
       }
-      if(!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs,topInset);
+      if(!el.hasAttribute('data-spm-edge')&&!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs,topInset);
     }
     import('./sicepat-pet.js').then(()=>{
       if(signal.aborted)return;
@@ -316,7 +319,9 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       },{signal});
       window.addEventListener('resize',relayout,{signal});window.addEventListener('pageshow',relayout,{signal});
       window.visualViewport?.addEventListener('resize',relayout,{signal});
-      update.current=sync;sync();
+      update.current=sync;
+      if(storageKey)navigation().bindPet(el,signal,relayout,preferred);
+      sync();
     }).catch(()=>{if(!signal.aborted){stop();setFailed(true)}});
     return stop;
   },[role,storageKey,attempt]);

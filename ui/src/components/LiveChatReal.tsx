@@ -1,3 +1,4 @@
+import AppSidebar from './AppSidebar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {notifyNativeChat} from '../nativeNotifications';
 import {updateUnread,chatReadKey,chatReadAt,markChatRead} from '../unread';
@@ -532,6 +533,14 @@ export default function LiveChatReal({
   if (!ready) {
     return (
       <div className="min-h-dvh bg-[#f8f9fa] flex items-center justify-center">
+        <AppSidebar
+          activePage="live-chat" portalRole={person.role} userName={person.name}
+          userRoleLabel={person.role} simulationRole={simulationRole}
+          activeVendorId={isVendor ? person.id : directoryVendors[0]?.id ?? ''}
+          activeProcurementId={isVendor ? procurementMembers[0]?.id ?? '' : person.id}
+          vendors={directoryVendors} procurementMembers={procurementMembers}
+          onNavigate={onNavigate} onSignOut={onSignOut}
+        />
         <p className="text-[#6c757d] text-sm">Memuat live chat…</p>
       </div>
     );

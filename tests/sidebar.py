@@ -1,0 +1,187 @@
+"""Run with python tests/sidebar.py after VITE_SI_GESIT=1 npm run build:ui.
+Requires Playwright for Python and Chromium. No live requests or real accounts.
+"""
+import os, sys, time, mimetypes
+from urllib.parse import urlsplit
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT = Path(__file__).resolve().parents[1]
+SITE = 'http://127.0.0.1:8810'
+RAIL = '.pv-rail:not([aria-hidden])'
+HANDLE = RAIL+' .pv-rail-brand'
+PUBLIC = ['dashboard','reverse-auction','timeline','workspace','live-chat']
+MENUS = {
+ 'vendor': PUBLIC+['notifications'],
+ 'procurement': PUBLIC+['saving','users','barang','alamat'],
+ 'admin': PUBLIC+['saving','projects','notifications','announcement','users','categories','barang','alamat'],
+}
+def setup(browser, role, w, h, motion='reduce'):
+    ctx=browser.new_context(viewport={'width':w,'height':h},is_mobile=w<993,has_touch=w<993,
+                            reduced_motion=motion, service_workers='block')
+    person={'role':role,'name':'QA '+role,'id':'qa-'+role} if role!='guest' else None
+    def route(r):
+        url=urlsplit(r.request.url)
+        if url.hostname!='127.0.0.1': return r.abort()
+        path=url.path
+        if path.startswith('/api/'):
+            data={'user':person,'viewer':person,'people':[],'auctions':[],'selectedDetail':None,'unread':7,
+                  'vendors':[],'serverTime':int(time.time()*1000),'topics':[],'conversations':[],'conversation':None,
+                  'activity':[],'records':[],'messages':[],'projects':[],'announcements':[],'users':[],
+                  'notifications':[],'categories':[],'creatorOptions':[],'summary':[],'groups':[],'hasMore':False,
+                  'data':[],'meta':{},'totalUnread':0}
+            if 'mode=summary' in url.query:
+                data['data']={'count':0,'values':[],'vendors':[],'delivery':{'PASS':0,'FAIL':0}}
+            return r.fulfill(json=data)
+        name=path.lstrip('/') or 'index.html'
+        if name=='views/features':name+='.html'
+        if '..' in Path(name).parts: return r.abort()
+        for base in ('ui/dist','assets'):
+            file=ROOT/base/name
+            if file.is_file():return r.fulfill(path=file,content_type=mimetypes.guess_type(name)[0] or 'application/octet-stream')
+        return r.fulfill(status=404,body='')
+    ctx.route('**/*',route)
+    ctx.route_web_socket('**/*',lambda sock:None)
+    p=ctx.new_page()
+    errors=[]
+    p.on('pageerror',lambda e: errors.append(str(e)))
+    p.set_default_timeout(4500)
+    p.goto(SITE+'/#/'+('login' if role=='guest' else 'dashboard'),wait_until='domcontentloaded')
+    if role!='guest':
+        p.locator(HANDLE).wait_for()
+        p.locator('sicepat-pet[data-spm-edge]').wait_for()
+        p.evaluate('document.fonts.ready')
+    return p,errors
+
+def tap(p,sel):
+    if p.viewport_size['width']<993: p.locator(sel).tap()
+    else:p.locator(sel).click()
+def check(p,role,opened):
+    p.wait_for_function("""() => !!document.querySelector('#root .portal-settings + *')""")
+    status=p.evaluate("""() => {
+      const rail=document.querySelector('.pv-rail:not([aria-hidden])')
+      const main=document.querySelector('#root .portal-settings + *'), pet=document.querySelector('sicepat-pet')
+      const m=main.getBoundingClientRect(), r=rail.getBoundingClientRect(), t=pet.getBoundingClientRect()
+      const opened=rail.dataset.pvMenu==='open'
+      const labels=[...rail.querySelectorAll('nav button:not([hidden])')].filter(b=>{
+        const l=b.querySelector('.pv-rail-name'),a=l.getBoundingClientRect(),c=b.getBoundingClientRect()
+        return !a.width||!a.height||a.left<c.left-1||a.right>c.right+1||a.bottom>c.bottom+1||a.top<c.top-1||l.scrollWidth>l.clientWidth+1
+      }).map(b=>b.innerText)
+      return {opened, main:[m.x,m.y,m.width,m.height],w:innerWidth,h:innerHeight,sw:document.documentElement.scrollWidth,
+        fit:r.x>=-1&&r.y>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,
+        overlap:r.left<t.right&&t.left<r.right&&r.top<t.bottom&&t.top<r.bottom,pet:t.width,rail:r.width,
+        inert:document.querySelector('#root').inert,labels:opened?labels:[],
+        keys:[...rail.querySelectorAll('[data-menu]:not([hidden])')].map(t=>t.dataset.menu),
+        frame:main.querySelector('iframe')?.getBoundingClientRect().height}
+    }""")
+    assert status['opened']==opened,status
+    assert status['fit'] and not status['overlap'] and status['rail']>0,status
+    assert not status['labels'],status
+    assert set(status['keys'])==set(MENUS[role]),status
+    x,y,w,h=status['main']
+    if status['w']>=1000:
+        assert w>status['w']*.6 and y==0 and h>=status['h']-1,status
+    if status['w']<993:
+        assert abs(x)<=1 and abs(y)<=1 and abs(w-status['w'])<=1 and h>=status['h']-1,status
+        assert status['inert']==opened,status
+        assert status['sw']<=status['w']+1,status
+        if status.get('frame'):assert abs(status['frame']-status['h'])<=1,status
+    return status['main']
+
+def sweep(browser,role,w,h):
+    p,errors=setup(browser,role,w,h)
+    try:
+        assert not p.locator(RAIL+'[data-floating]').count()
+        for key in MENUS[role]:
+            before=check(p,role,False)
+            tap(p,HANDLE)
+            after=check(p,role,True)
+            if w<993:assert before==after,(before,after)
+            tap(p,RAIL+' [data-menu="'+key+'"]')
+            p.wait_for_function("key=>location.hash==='#/'+key",arg=key)
+            p.locator(RAIL+' [data-menu="'+key+'"][aria-current=page]').wait_for(state='attached')
+            if key in ['timeline','projects','notifications','announcement','users','categories']:
+                p.locator('#root main iframe').wait_for()
+            p.wait_for_function("()=>document.querySelector('#root .portal-settings + *')?.tagName!=='P'")
+            p.wait_for_timeout(130)
+            check(p,role,False)
+            assert not errors,(key,errors[:3])
+        tap(p,HANDLE)
+        tap(p,RAIL+' .pv-rail-profile')
+        p.locator('dialog[open]').wait_for()
+        p.keyboard.press('Escape')
+        p.locator('dialog[open]').wait_for(state='hidden')
+        check(p,role,False)
+        print('PASS',role,w,h,len(MENUS[role]),'routes + profile',flush=True)
+    except Exception:
+        print('FAIL',role,w,p.url,errors[:3],flush=True)
+        raise
+    finally:p.context.close()
+
+def timing(b):
+    p,errors=setup(b,'admin',390,844,'no-preference')
+    handle=p.locator(HANDLE)
+    start=handle.bounding_box()
+    p.mouse.move(9,start['y']+24)
+    p.mouse.down()
+    p.mouse.move(160,390,steps=6)
+    p.mouse.up()
+    assert p.locator(RAIL+'[data-floating]').count()==1
+    tap(p,HANDLE)
+    p.evaluate("""() => {
+      const rail=document.querySelector('.pv-rail:not([aria-hidden])')
+      const start=performance.now()
+      window.elapsed={}
+      new MutationObserver(()=>{
+        if(rail.dataset.pvMenu==='icon')elapsed.close??=(performance.now()-start)/1000
+        if(!rail.hasAttribute('data-floating'))elapsed.dock??=(performance.now()-start)/1000
+      }).observe(rail,{attributes:true,attributeFilter:['data-pv-menu','data-floating']})
+    }""")
+    p.wait_for_function('()=>elapsed.dock',timeout=33000)
+    t=p.evaluate('elapsed')
+    print('timers',t,errors,flush=True)
+    assert 14.6<t['close']<16.2 and 29.6<t['dock']<31.2,t
+    assert not errors,errors
+    p.context.close()
+
+def switches(b):
+    p,errors=setup(b,'admin',360,640)
+    tap(p,HANDLE)
+    check(p,'admin',True)
+    tap(p,'sicepat-pet .launcher')
+    p.locator('sicepat-pet[data-mode=expanded]').wait_for()
+    check(p,'admin',False)
+    tap(p,HANDLE)
+    p.locator('sicepat-pet[data-spm-edge]').wait_for()
+    check(p,'admin',True)
+    p.keyboard.press('Escape')
+    check(p,'admin',False)
+    # After the handle receives focus, dragging SiGesit must still follow the pointer.
+    p.locator(HANDLE).focus()
+    rect=p.locator('sicepat-pet').bounding_box()
+    p.mouse.move(rect['x']+12,rect['y']+22)
+    p.mouse.down()
+    p.mouse.move(165,240,steps=7)
+    assert abs(p.locator('sicepat-pet').bounding_box()['x']-153)<4
+    p.mouse.up()
+    tap(p,HANDLE)
+    check(p,'admin',True)
+    assert not errors,errors
+    print('PASS pivot sidebar / SiGesit',flush=True)
+    p.context.close()
+    p,errors=setup(b,'guest',390,844)
+    p.locator('input').first.wait_for()
+    assert not p.locator(HANDLE).is_visible() and not p.locator('sicepat-pet[data-spm-edge]').count()
+    assert not errors,errors
+    p.context.close()
+    print('PASS login',flush=True)
+
+if __name__=='__main__':
+    with sync_playwright() as pw:
+        b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+        if 'time' in sys.argv:timing(b)
+        elif 'switch' in sys.argv:switches(b)
+        else:
+            for role,w,h in [('admin',390,844),('vendor',360,640),('procurement',375,667),('admin',320,568),('admin',740,360),('admin',1366,900)]:
+                sweep(b,role,w,h)
+            switches(b)
+        b.close()
