@@ -1,3 +1,4 @@
+import {useChatViewport} from './useChatViewport';
 import TopicCreateForm from './TopicCreateForm';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { PageRoute, ProcurementMember, SimulationRole, VendorContact } from '../types/chat';
@@ -105,6 +106,7 @@ export default function TopikPage({
   onNavigate,
   onSignOut,
 }: TopikPageProps) {
+  const chatViewport = useChatViewport();
   const [creating,setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<TopikFilter>('Semua');
@@ -114,7 +116,11 @@ export default function TopikPage({
   const pendingSends = useRef(new Set<string>());
   const draft = selectedTopicId ? drafts[selectedTopicId] ?? '' : '';
   const sending = !!selectedTopicId && sendingTopics.has(selectedTopicId);
-  const [inChatMobile, setInChatMobile] = useState(Boolean(selectedTopicId));
+  const [cards, setCards] = useState(() => {
+    try { return localStorage.getItem('vdp-topic-view') !== 'list'; }
+    catch { return true; }
+  });
+  const [project, setProject] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -126,15 +132,31 @@ export default function TopikPage({
     [topics, selectedTopicId]
   );
 
+  const conversationOpen = creating || Boolean(selectedTopic);
+  const gallery = cards && !conversationOpen;
+  const projects = useMemo(() => {
+    const names = new Map(topics.map(t => [t.projectId, t.projectName || 'Tanpa nama']));
+    return Array.from(names).sort((a,b) => a[1].localeCompare(b[1], 'id'));
+  }, [topics]);
+  const activeProject = projects.some(([id]) => id === project) ? project : '';
+
+  function changeView(showCards: boolean) {
+    setCards(showCards);
+    try { localStorage.setItem('vdp-topic-view', showCards ? 'cards' : 'list'); }
+    catch { /* Pilihan tetap berlaku selama halaman ini terbuka. */ }
+    if (showCards && selectedTopicId) onSelectTopic(null);
+  }
+
   const filteredTopics = useMemo(() => {
     const q = search.trim().toLowerCase();
     return topics.filter((t) => {
+      if (activeProject && t.projectId !== activeProject) return false;
       if (filter === 'Open' && t.status !== 'open') return false;
       if (filter === 'Closed' && t.status === 'open') return false;
-      if (q && !t.title.toLowerCase().includes(q) && !t.projectName.toLowerCase().includes(q)) return false;
+      if (q && !t.title.toLowerCase().includes(q) && !(t.projectName || '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [topics, search, filter]);
+  }, [topics, search, filter, activeProject]);
 
   useLayoutEffect(() => {
     const box = scrollRef.current;
@@ -177,7 +199,6 @@ export default function TopikPage({
   const handleSelect = (id: string) => {
     setCreating(false);
     onSelectTopic(id);
-    if (window.innerWidth < 768) setInChatMobile(true);
   };
 
   const handleSend = async (e: FormEvent) => {
@@ -200,7 +221,7 @@ export default function TopikPage({
   };
 
   return (
-    <div className="h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row overflow-hidden">
+    <div ref={chatViewport} className="topics-shell h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row overflow-hidden">
       <AppSidebar
         activePage="workspace"
         userName={userName}
@@ -215,14 +236,14 @@ export default function TopikPage({
         onSignOut={onSignOut}
       />
 
-      <div className="flex-1 flex overflow-hidden min-w-0 min-h-0">
+      <div className="portal-topics flex-1 flex overflow-hidden min-w-0 min-h-0" data-view={gallery ? 'cards' : 'list'}>
         {/* Daftar topik (kiri) */}
         <section
           className={`${
-            inChatMobile ? 'hidden md:flex' : 'flex'
+            conversationOpen ? 'hidden md:flex' : 'flex'
           } w-full md:w-80 lg:w-96 bg-white border-r border-[#dee2e6] flex-col shrink-0 min-h-0 overflow-hidden`}
         >
-          <div className="p-3 border-b border-[#dee2e6] space-y-2.5 shrink-0">
+          <div className="topic-tools p-3 border-b border-[#dee2e6] space-y-2.5 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[0.95rem] font-bold text-[#212529] m-0">Topik Diskusi</h2>
               {totalUnread > 0 && (
@@ -232,7 +253,7 @@ export default function TopikPage({
               )}
               {simulationRole !== 'vendor' && (
                 <div className="ml-auto flex items-center gap-1">
-                <button type="button" onClick={()=>{setCreating(true);setInChatMobile(true)}} aria-label="Buat topik baru" title="Buat topik baru" className="inline-flex items-center justify-center rounded p-1.5 text-slate-600 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-plus-lg"/></button>
+                <button type="button" onClick={()=>setCreating(true)} aria-label="Buat topik baru" title="Buat topik baru" className="inline-flex items-center justify-center rounded p-1.5 text-slate-600 hover:bg-slate-100"><i aria-hidden="true" className="bi bi-plus-lg"/></button>
                 <details className="relative" onKeyDown={event => {
                   if (event.key === 'Escape') {
                     event.currentTarget.open = false;
@@ -247,6 +268,20 @@ export default function TopikPage({
                 </div>
               )}
             </div>
+            <div className="topic-view">
+              <div role="group" aria-label="Tampilan topik">
+                <button type="button" aria-pressed={gallery} disabled={creating} onClick={() => changeView(true)}>
+                  <i aria-hidden="true" className="bi bi-grid"/> Kartu
+                </button>
+                <button type="button" aria-pressed={!gallery} onClick={() => changeView(false)}>
+                  <i aria-hidden="true" className="bi bi-list-ul"/> Daftar
+                </button>
+              </div>
+              <select aria-label="Filter project" value={activeProject} onChange={e=>setProject(e.target.value)}>
+                <option value="">Semua project</option>
+                {projects.map(([id,name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </div>
             <input
               type="search"
               value={search}
@@ -260,6 +295,7 @@ export default function TopikPage({
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={filter === key}
                   onClick={() => setFilter(key)}
                   className={`flex-1 py-1 px-2 rounded border-0 cursor-pointer transition ${
                     filter === key ? 'bg-[#212529] text-white' : 'bg-[#f1f3f5] text-[#495057] hover:bg-[#e9ecef]'
@@ -271,7 +307,7 @@ export default function TopikPage({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-[#f1f3f5] min-h-0">
+          <div className="topic-list flex-1 overflow-y-auto divide-y divide-[#f1f3f5] min-h-0">
             {filteredTopics.length === 0 ? (
               <div className="p-6 text-center text-xs text-[#6c757d]">Tidak ada topik ditemukan.</div>
             ) : (
@@ -280,6 +316,7 @@ export default function TopikPage({
                 return (
                   <button
                     key={t.id}
+                    aria-pressed={isSelected}
                     type="button"
                     onClick={() => {if(t.isPrivate && !t.canRead){location.hash='/chat/'+encodeURIComponent(t.projectId)+'/'+encodeURIComponent(t.id);return;}handleSelect(t.id);}}
                     className={`w-full text-left p-3.5 cursor-pointer transition border-y-0 border-r-0 border-l-4 space-y-1 block ${
@@ -316,6 +353,7 @@ export default function TopikPage({
                       >
                         {t.status === 'open' ? 'Open' : 'Closed'}
                       </span>
+                      {gallery && t.canRead && <span className="topic-count">{t.messageCount} pesan</span>}
                       {t.isPrivate && (
                         <span className="text-[0.62rem] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
                           Privat
@@ -332,10 +370,10 @@ export default function TopikPage({
         {/* Chat topik (kanan) */}
         <main
           className={`${
-            inChatMobile ? 'flex' : 'hidden md:flex'
+            conversationOpen ? 'flex' : 'hidden md:flex'
           } relative flex-1 flex-col overflow-hidden bg-[#f8f9fa] min-w-0 min-h-0`}
         >
-          {creating ? <TopicCreateForm onCancel={()=>{setCreating(false);setInChatMobile(Boolean(selectedTopic))}} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');onTopicCreated(topic);setInChatMobile(true)}}/> : !selectedTopic ? (
+          {creating ? <TopicCreateForm onCancel={()=>setCreating(false)} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');setProject('');onTopicCreated(topic)}}/> : !selectedTopic ? (
             <div className="flex-1 bg-[#f8f9fa] flex flex-col items-center justify-center p-8 text-center">
               <div className="w-16 h-16 rounded-full bg-[#e9ecef] text-[#6c757d] flex items-center justify-center mb-4">
                 <i className="bi bi-chat-square-text text-2xl" />
@@ -350,10 +388,7 @@ export default function TopikPage({
               <header data-active-topic={selectedTopicId || undefined} className="px-4 py-[0.6rem] bg-white border-b border-[#dee2e6] flex items-center gap-3 shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    setInChatMobile(false);
-                    onSelectTopic(null);
-                  }}
+                  onClick={() => onSelectTopic(null)}
                   aria-label="Kembali ke daftar topik"
                   className="md:hidden text-[#495057] bg-transparent border-0 cursor-pointer text-base"
                 >
@@ -374,7 +409,8 @@ export default function TopikPage({
                 <button type="button" onClick={() => setInfoOpen((prev) => !prev)}
                   aria-label="Info topik"
                   className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                  Informasi Lengkap
+                  <i className="bi bi-info-circle md:hidden" aria-hidden="true"/>
+                  <span className="hidden md:inline">Informasi Lengkap</span>
                 </button>
                 <button
                   type="button"
@@ -480,6 +516,7 @@ export default function TopikPage({
               <div
                 aria-label="Info topik"
                 aria-hidden={!infoOpen}
+                inert={!infoOpen}
                 className={`absolute top-0 bottom-0 right-0 w-[400px] max-w-full bg-[#343a40] text-[#c2c7d0] border-l border-white/10 transition-transform duration-200 ease-in-out flex flex-col z-20 ${
                   infoOpen ? 'translate-x-0 shadow-[-4px_0_20px_rgba(0,0,0,0.25)]' : 'translate-x-full pointer-events-none'
                 }`}

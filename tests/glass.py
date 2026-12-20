@@ -8,7 +8,7 @@ PANEL = {
     'dashboard': '[aria-label="Filter Periodik Dashboard"]',
     'reverse-auction': 'div:has(>section.no-print+main) > section',
     'timeline': '.timeline .card',
-    'workspace': 'div:has(>section:not(.no-print)+main) > section',
+    'workspace': '.portal-topics .topic-tools',
     'live-chat': 'div.grid:has(>aside+section) > aside',
     'saving': 'section[aria-labelledby="saving-title"] > div.bg-white',
     'projects': '#app .crystal-stat',

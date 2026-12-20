@@ -22,7 +22,11 @@
           const control=document.querySelector('#portal-menu-content [data-action="'+action+'"]');
           if(control){
             const button=document.createElement('button');
-            const sync=()=>{button.textContent=control.textContent;button.disabled=control.disabled;};
+            button.dataset.setting=action;
+            const sync=()=>{
+              button.textContent=control.querySelector('#portal-theme-label')?.textContent ?? control.textContent;
+              button.disabled=control.disabled;
+            };
             sync();
             button.onclick=()=>control.click();
             new MutationObserver(sync).observe(control,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['disabled']});

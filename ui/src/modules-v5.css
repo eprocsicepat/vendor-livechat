@@ -1,0 +1,234 @@
+/* Percakapan, topik dan halaman data. Warna mengikuti tema kaca portal. */
+#root :is(.portal-chat,.portal-topics) {
+  --field: #f6f9fd;
+  --chip: #e8eff7;
+  --bubble: #ffffffed;
+  --mine: #ddf7ed;
+  --mine-edge: #a7e4ce;
+  --message-size: .875rem;
+  --card-gap: 12px;
+}
+html[data-portal-theme=dark] #root :is(.portal-chat,.portal-topics) {
+  --field:#253444; --chip:#485b72; --bubble:#3a4a5f;
+  --mine:#16493e; --mine-edge:#3b766b;
+}
+#root :is(.portal-chat,.portal-topics) :is(input,textarea,select) {
+  min-width:0; border-color:var(--spm-rule); border-radius:10px; color:var(--spm-ink)
+}
+#root :is(.portal-chat,.portal-topics) :is(input,textarea)::placeholder {
+  color:var(--spm-muted); opacity:.85
+}
+#root :is(.portal-chat,.portal-topics) :is(button,summary) {touch-action:manipulation}
+#root :is(.portal-chat,.portal-topics) :is(select,textarea,input):focus-visible {
+  outline:2px solid var(--spm-accent); outline-offset:1px
+}
+#root .portal-chat aside>div:has(>div [aria-label="Menu daftar obrolan"]),
+#root .portal-chat aside>div:has(>div>[aria-label="Cari kontak"]),
+#root .portal-chat aside>div.flex-wrap {
+  background:var(--spm-control);padding-inline:14px
+}
+#root .portal-chat aside>div:has(>div [aria-label="Menu daftar obrolan"])>span {font-size:1rem}
+#root .portal-chat aside>div>div:has(>[aria-label="Cari kontak"]) {
+  border-color:var(--spm-rule); border-radius:11px; background:var(--field); min-height:40px
+}
+#root .portal-chat aside>div>div:has(>[aria-label="Cari kontak"]):focus-within {outline:2px solid var(--spm-accent)}
+#root .portal-chat aside input[aria-label="Cari kontak"] {background:transparent; box-shadow:none;outline:0}
+#root .portal-chat aside>div.flex-wrap {
+  gap:5px; padding-block:6px 12px; border-bottom:1px solid var(--spm-rule)
+}
+#root .portal-chat aside>div.flex-wrap>button,#root .portal-topics .topic-tools>div:last-child>button {
+  flex:1 0 auto; min-height:34px; padding:6px 8px; background:var(--chip);
+  border-radius:9px; font-weight:600; color:var(--spm-muted); font-size:.8125rem
+}
+#root .portal-chat aside>div.flex-wrap>button.font-semibold,
+#root .portal-topics .topic-tools>div:last-child>button[aria-pressed=true] {
+  background:var(--spm-current); color:var(--spm-accent); box-shadow:var(--spm-compact)
+}
+#root :is(.portal-chat,.portal-topics) :is([aria-label="Menu daftar obrolan"],[data-newchat-toggle],
+  [aria-label="Buat topik baru"],[aria-label="Opsi topik"],[aria-label="Cari pesan"],
+  button[aria-label="Info kontak"],button[aria-label="Info topik"],[aria-label="Tutup percakapan"],
+  [aria-label="Kembali ke daftar topik"],[aria-label="Kembali ke daftar kontak"],[aria-label="Pilih emoji"]) {
+  min-width:36px;height:36px;flex-shrink:0;align-items:center;justify-content:center;
+  border-radius:10px; padding:6px; background:var(--chip); color:var(--spm-muted);font-size:1rem
+}
+#root .portal-topics summary[aria-label="Opsi topik"] {display:grid;place-items:center}
+/* Pertahankan tinggi dan spacer yang dihitung daftar virtual. */
+#root .portal-chat aside>div.flex-1.overflow-y-auto {padding-inline:8px;overscroll-behavior:contain}
+#root .portal-chat aside>div.flex-1>button.text-inherit {
+  border:1px solid transparent;padding-inline:10px;gap:10px;border-radius:12px
+}
+#root .portal-chat aside>div.flex-1>button.text-inherit>span:last-child {border-color:var(--spm-rule)}
+#root .portal-chat aside>div.flex-1>button.text-inherit[class*="bg-[#e9ecef]"] {
+  border-color:var(--spm-accent); background:var(--spm-current)
+}
+#root .portal-chat aside button.text-inherit>span:first-child:not(.text-white) {background:#dbedf9;color:#265970}
+#root .portal-chat aside button.text-inherit:nth-of-type(3n)>span:first-child:not(.text-white) {background:#ddf5eb;color:#086141}
+#root .portal-chat aside button.text-inherit:nth-of-type(3n+2)>span:first-child:not(.text-white) {background:#f4e6fa;color:#6d4080}
+#root .portal-chat aside button.text-inherit .truncate.font-semibold {font-size:.875rem}
+#root .portal-chat aside>div:has([aria-label="Tutup pilihan vendor"]) {background:var(--spm-dialog)}
+#root .portal-chat aside div.absolute:has(>a[href="#/live-chat-full"]) {
+  background:var(--spm-solid);max-height:calc(100dvh - 100px);overflow:auto;max-width:calc(100vw - 60px)
+}
+#root .portal-chat>.h-dvh, #root .topics-shell {height:var(--chat-height,100dvh)}
+#root .portal-topics {container:topics / inline-size}
+#root .portal-topics .topic-tools {max-height:calc(var(--chat-height,100dvh) * .62);overflow-y:auto}
+#root .portal-topics .topic-tools:has(details[open]) {overflow:visible}
+#root .portal-topics .topic-tools summary {cursor:pointer}
+#root .portal-topics .topic-tools [aria-label="Buat topik baru"] {display:inline-grid;place-items:center}
+/* Daftar dan galeri topik memakai data dan filter yang sama. */
+#root .portal-topics .topic-tools {padding:14px; min-width:0}
+#root .portal-topics .topic-tools > * {min-width:0}
+#root .portal-topics .topic-tools :is(input,select) {
+  background:var(--field); border:1px solid var(--spm-rule); min-height:38px; padding:7px 10px; font-size:.84375rem
+}
+#root .portal-topics .topic-view {display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+#root .portal-topics .topic-view>div {display:flex;gap:2px;background:var(--chip);border-radius:11px;padding:3px}
+#root .portal-topics .topic-view button {
+  background:transparent;border-radius:8px;font-size:.8rem;line-height:1.4;
+  color:var(--spm-muted);font-weight:600;padding:7px;white-space:nowrap
+}
+#root .portal-topics .topic-view button[aria-pressed=true] {
+  background:var(--spm-solid);box-shadow:var(--spm-compact);color:var(--spm-accent)
+}
+#root .portal-topics .topic-view button:disabled {opacity:.55}
+#root .portal-topics .topic-view select {flex:1 1 102px;max-width:100%;text-overflow:ellipsis}
+#root .portal-topics .topic-list {overscroll-behavior:contain;scrollbar-gutter:stable;padding-bottom:20px}
+#root .portal-topics .topic-list>button {
+  min-width:0;padding:14px; border-radius:14px; overflow-wrap:anywhere
+}
+#root .portal-topics .topic-list>button[aria-pressed=true] {border-color:var(--spm-accent)}
+#root .portal-topics .topic-list>button>span:nth-child(2) {color:var(--spm-accent);font-weight:600}
+#root .portal-topics .topic-list>button>span:last-child {padding-top:9px;border-top:1px solid var(--spm-rule)}
+#root .portal-topics .topic-list>button>span:last-child>span {font-size:.72rem}
+#root .portal-topics .topic-count {margin-left:auto;color:var(--spm-muted);font-weight:600}
+#root .portal-topics[data-view=cards]>section {
+  flex:1 1 100%; width:100%;background:transparent;border:0;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;border-radius:0
+}
+#root .portal-topics[data-view=cards]>main {display:none}
+#root .portal-topics[data-view=cards] .topic-tools {
+  display:grid; grid-template-columns:minmax(0,1fr); align-items:center; gap:10px;
+  background:var(--spm-surface); border:1px solid var(--spm-border);
+  border-radius:16px;box-shadow:var(--spm-compact);z-index:1;
+  -webkit-backdrop-filter:var(--spm-blur);backdrop-filter:var(--spm-blur)
+}
+#root .portal-topics[data-view=cards] .topic-tools>* {margin:0}
+#root .portal-topics[data-view=cards] .topic-list {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(274px,100%),1fr));
+  gap:var(--card-gap);align-content:start;padding:14px 4px 36px
+}
+#root .portal-topics[data-view=cards] .topic-list>div {grid-column:1/-1}
+#root .portal-topics[data-view=cards] .topic-list>button {
+  display:flex; flex-direction:column; align-items:stretch; gap:8px; margin:0;
+  background:var(--spm-surface);border:1px solid var(--spm-border);box-shadow:var(--spm-depth);
+  border-radius:16px; min-height:156px; padding:16px
+}
+#root .portal-topics[data-view=cards] .topic-list>button:hover {border-color:var(--spm-accent)}
+#root .portal-topics[data-view=cards] .topic-list>button>span {margin:0}
+#root .portal-topics[data-view=cards] .topic-list>button>span:last-child {margin-top:auto}
+#root .portal-topics[data-view=cards] .topic-list>button>span:is(:first-child,:nth-child(3)) .truncate {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  white-space:normal; overflow-wrap:anywhere; font-size:.875rem;line-height:1.4
+}
+#root .portal-topics[data-view=cards] .topic-list>button>span:nth-child(3) .truncate {
+  -webkit-line-clamp:3; font-size:.8125rem
+}
+@container topics (min-width:670px){
+  #root .portal-topics[data-view=cards] .topic-tools {grid-template-columns:minmax(0,1fr) minmax(300px,1fr)}
+}
+@container topics (min-width:1090px){
+  #root .portal-topics[data-view=cards] .topic-tools {grid-template-columns:minmax(214px,auto) minmax(160px,1fr) minmax(285px,1fr) minmax(212px,auto)}
+  #root .portal-topics[data-view=cards] .topic-tools input {grid-area:1/2}
+}
+/* Obrolan aktif */
+#root :is(.portal-chat,.portal-topics) :is(section,main)>header {
+  min-width:0; padding:12px 16px; gap:10px; border-color:var(--spm-rule)
+}
+#root .portal-chat section>div.flex-1,#root .portal-topics main>div.flex-1 {
+  overscroll-behavior:contain; min-height:0
+}
+#root .portal-chat section>div.flex-1.text-center>div:first-child,
+#root .portal-topics main>div.flex-1.text-center>div:first-child {
+  border-radius:20px; background:var(--bubble); color:var(--spm-accent); box-shadow:var(--spm-compact)
+}
+#root .portal-chat section .flex>.whitespace-pre-wrap,
+#root .portal-topics [data-message-id]>div {
+  min-width:min(140px,78%); max-width:84%; overflow-wrap:anywhere; word-break:normal;
+  font-size:var(--message-size);color:var(--spm-ink);background:var(--bubble);padding:10px 14px;
+  border:1px solid var(--spm-border); border-radius:4px 15px 15px;box-shadow:var(--spm-compact)
+}
+#root .portal-chat section .justify-end>.whitespace-pre-wrap,
+#root .portal-topics [data-message-id].justify-end>div {
+  background:var(--mine);border-color:var(--mine-edge);border-radius:15px 4px 15px 15px
+}
+#root .portal-chat section .whitespace-pre-wrap>.border-t,
+#root .portal-topics [data-message-id]>div>:is(p:first-child,p:last-child) {
+  color:var(--spm-muted);font-size:.72rem; border-color:var(--spm-rule);gap:8px
+}
+#root .portal-chat section .whitespace-pre-wrap .bi-check2-all {color:inherit}
+#root .portal-chat section>form,#root .portal-topics main>.border-t:has(form) {
+  padding:12px 16px;gap:9px;border-color:var(--spm-rule);background:var(--spm-control)
+}
+#root :is(.portal-chat,.portal-topics) form textarea {
+  min-height:40px;max-height:min(128px,calc(var(--chat-height,100dvh) * .26));font-size:.9375rem;line-height:1.4;
+  padding:9px 12px;background-color:var(--field);overflow-y:auto
+}
+#root :is(.portal-chat,.portal-topics) button[aria-label="Kirim pesan"] {
+  min-width:42px;min-height:40px;border-radius:11px;padding:6px 12px;flex-shrink:0;background:#c71939;color:white;font-size:1rem
+}
+#root :is(.portal-chat,.portal-topics) button[aria-label="Kirim pesan"]:disabled {opacity:.52}
+#root .portal-chat .grid>div.absolute:has([aria-label="Tutup info kontak"]),
+#root .portal-topics main>div[aria-label="Info topik"] {
+  -webkit-backdrop-filter:var(--spm-frost);backdrop-filter:var(--spm-frost);
+  color:var(--spm-ink);background:var(--spm-dialog);width:min(390px,100%);border-color:var(--spm-rule);
+  border-radius:16px 0 0 16px;overflow-wrap:anywhere
+}
+#root :is(.portal-chat,.portal-topics) div.absolute:has(>[class*="border-b"] [aria-label^="Tutup info"]) :is(.text-white:not(.rounded-full),button.rounded-full) {color:var(--spm-ink)}
+#root :is(.portal-chat,.portal-topics) div.absolute:has(>[class*="border-b"] [aria-label^="Tutup info"])
+    :is([class*="text-[#c2c7d0]"],[class*="text-[#8b929a]"]) {color:var(--spm-muted)}
+#root .portal-chat .grid>div.translate-x-full:has([aria-label="Tutup info kontak"]) {visibility:hidden}
+/* Master barang, alamat, vendor dan Saving. */
+#root main:has(>div.space-y-4>section.bg-white)>div:first-child {height:auto;padding:14px 18px;flex-wrap:wrap;gap:8px}
+#root main:has(>div.space-y-4>section.bg-white)>div.space-y-4 {padding:12px 18px 24px}
+#root :is(main>div.space-y-4>section.bg-white,section[aria-labelledby=saving-title]) :is(button,input,select,summary) {
+  font-size:.84375rem;border-radius:9px
+}
+#root :is(main>div.space-y-4>section.bg-white,section[aria-labelledby=saving-title]) :is(input:not([type=checkbox]),select,summary) {
+  min-height:38px;max-width:100%;min-width:0
+}
+#root :is(main>div.space-y-4>section.bg-white,section[aria-labelledby=saving-title]) :is(td,th) {
+  padding:11px 14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#root :is(main>div.space-y-4>section.bg-white,section[aria-labelledby=saving-title]) :is(label,fieldset,.grid>*) {min-width:0}
+#root section[aria-labelledby=saving-title] :is(article header>div:last-child>strong,tbody td:last-child strong) {color:#087451}
+#root section[aria-labelledby=saving-title] button[aria-busy] {background:#087954;color:white;border-color:#087954}
+html[data-portal-theme=dark] #root section[aria-labelledby=saving-title] :is(article header>div:last-child>strong,tbody td:last-child strong) {color:#99f1c9}
+@media(max-width:767px) {
+  #root :is(.portal-chat,.portal-topics) :is(input,textarea,select) {font-size:1rem}
+  #root .portal-chat section>form,#root .portal-topics main>.border-t:has(form),
+  #root :is(.portal-chat,.portal-topics) :is(section,main)>header {padding:9px 10px;gap:7px}
+  #root .portal-chat section .flex>.whitespace-pre-wrap,#root .portal-topics [data-message-id]>div {max-width:90%;padding:9px 11px}
+  #root .portal-topics .topic-tools {padding:10px}
+  #root .portal-topics[data-view=cards] .topic-list {gap:10px;padding-top:10px}
+  #root main:has(>div.space-y-4>section.bg-white)>div.space-y-4 {padding:10px}
+  #root section[aria-labelledby=saving-title] :is(td,th) {padding:8px 6px}
+}
+@media(max-height:520px) {
+  #root .portal-topics .topic-tools {padding:6px 10px;max-height:calc(var(--chat-height,100dvh) * .54);overflow:auto}
+  #root .portal-chat section>form,#root .portal-topics main>.border-t:has(form),
+  #root :is(.portal-chat,.portal-topics) :is(section,main)>header {padding-block:5px}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  #root :is(.portal-chat,.portal-topics) {--bubble:var(--spm-solid);--mine:var(--spm-solid);--field:var(--spm-solid);--chip:var(--spm-solid)}
+}
+@media(prefers-reduced-motion:reduce) {
+  #root :is(.portal-chat,.portal-topics) div.absolute.transition-transform {transition:none}
+}
+#root .portal-topics main>div[aria-label="Info topik"][aria-hidden=true] {display:none}
+#root .portal-topics main>div[aria-label="Info topik"][aria-hidden=false] {overflow-y:auto}
+#root :is(.portal-topics,.portal-chat) [aria-label^="Tutup info"] {width:38px;min-height:38px;flex-shrink:0}
+#root .portal-topics button[aria-label="Info topik"] {font-size:.8125rem;padding-inline:10px}
+#root .portal-chat aside>div.flex-wrap>button {padding-inline:6px}
+@media(max-width:767px){
+  #root .portal-topics button[aria-label="Info topik"] {font-size:1.0625rem;padding:6px}
+}
