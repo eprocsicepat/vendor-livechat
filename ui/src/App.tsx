@@ -12,6 +12,7 @@ import LiveChatReal from './components/LiveChatReal';
 import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
 import AppSidebar from './components/AppSidebar';
+import {reloadAfterSignIn, takeLoginGuide} from './loginGuide';
 import {MenuGuide} from './components/navigation/MenuGuide';
 import {watchSessionExpiry} from './sessionExpiry';
 import {useAuctionBadge} from './auctionBadge';
@@ -40,6 +41,7 @@ export default function App() {
   const [people,setPeople]=useState<Person[]>([]);
   const [person,setPerson]=useState<Person|null>(null);
   const [agentPresence,setAgentPresence]=useState<{accountId:string;vendors:Record<string,number>}|null>(null);
+  const [guideOpen,setGuideOpen]=useState(false);
   const [restricted,setRestricted]=useState(false);
   const [captcha,setCaptcha]=useState({captchaSiteKey:'',localChallenge:false});
   const cancelExpiry=useRef<(() => void) | undefined>(undefined);
@@ -54,6 +56,7 @@ export default function App() {
       if(!current)return;
       setCaptcha({captchaSiteKey:session.captchaSiteKey || '',localChallenge:session.localChallenge===true});
       if(session.user || session.passwordChangeRequired) cancelExpiry.current=watchSessionExpiry(session);
+      setGuideOpen(takeLoginGuide() && !!session.user && !session.passwordChangeRequired);
       setPerson(session.user || null);
       setRestricted(Boolean(session.passwordChangeRequired));
       setReady(true);
@@ -196,7 +199,7 @@ export default function App() {
   const vendors:VendorContact[]=rows.filter(p=>p.role==='vendor').map(p=>({...p,company:p.name,baseTime:'',baseUnread:0,basePreview:'',assignedProcurementId:'',defaultMessages:[]}));
   const procurementMembers:ProcurementMember[]=rows.filter(p=>p.role==='procurement').map(p=>({...p,title:'Procurement',section:'Tim Procurement'}));
   async function logout(destination:'home'|'login'='home'){
-    try {await api('logout',{});cancelExpiry.current?.();setPerson(null);setPeople([]);setRestricted(false);location.hash=destination==='home'?'/':'/login';setPage(destination);setError('');}catch(e){setError(String(e));}
+    try {await api('logout',{});cancelExpiry.current?.();setGuideOpen(false);setPerson(null);setPeople([]);setRestricted(false);location.hash=destination==='home'?'/':'/login';setPage(destination);setError('');}catch(e){setError(String(e));}
   }
   function navigate(next:PageRoute){
     if(person && next==='login'){void logout('login');return;}
@@ -212,7 +215,7 @@ export default function App() {
   if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired/></CaptchaContext.Provider></>;
   if(page==='home')return <>{notice}<PublicHomePage signedIn={Boolean(person)}/></>;
   if(!person){
-    if(['register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page}/></div>;
+    if(['register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page} onRegistered={()=>reloadAfterSignIn('#/login')}/></div>;
     return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired={false}/></CaptchaContext.Provider></>;
   }
   if(new URLSearchParams(location.search).get('view')==='conversation' || /^#\/(?:livechat|live-chat)\/.+/.test(location.hash))return <FeatureView page={page}/>;
@@ -242,7 +245,7 @@ export default function App() {
   };
   // Mount only for the signed-in portal. The login route redirects to its real destination.
   if(page==='login')return content();
-  return <MenuGuide key={person.id} accountId={person.id}>{content()}</MenuGuide>;
+  return <MenuGuide key={person.id} open={guideOpen} setOpen={setGuideOpen}>{content()}</MenuGuide>;
   };
   const verified=ready&&!restricted&&petSession!=='guest'?person:null;
   return <>{renderRoute()}

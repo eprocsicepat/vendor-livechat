@@ -15,7 +15,7 @@ MENUS = {
  'procurement': PUBLIC+['saving','users','barang','alamat'],
  'admin': PUBLIC+['saving','projects','notifications','announcement','users','categories','barang','alamat'],
 }
-def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, first_visit=False, route_name=None):
+def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, start_logged_out=False, route_name=None):
     ctx=browser.new_context(viewport={'width':w,'height':h},is_mobile=w<993,has_touch=w<993 or touch_desktop,
                             reduced_motion=motion, service_workers='block')
     person={'role':role,'name':'QA '+role,'id':'qa-'+role} if role!='guest' else None
@@ -23,6 +23,8 @@ def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, first_vi
         url=urlsplit(r.request.url)
         if url.hostname!='127.0.0.1': return r.abort()
         path=url.path
+        if path=='/api/session' and start_logged_out:
+            return r.fulfill(json={'user':None,'localChallenge':True})
         if path.startswith('/api/'):
             data={'user':person,'viewer':person,'people':[],'auctions':[],'selectedDetail':None,'unread':7,
                   'vendors':[],'serverTime':int(time.time()*1000),'topics':[],'conversations':[],'conversation':None,
@@ -41,17 +43,14 @@ def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, first_vi
         return r.fulfill(status=404,body='')
     ctx.route('**/*',route)
     ctx.route_web_socket('**/*',lambda sock:None)
-    if person and not first_visit:
-        ctx.add_init_script("localStorage.setItem('portal:menu-guide:v1:qa-"+role+"','yes')")
     p=ctx.new_page()
     errors=[]
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.set_default_timeout(4500)
     p.goto(SITE+'/#/'+(route_name or ('login' if role=='guest' else 'dashboard')),wait_until='domcontentloaded')
-    if role!='guest':
+    if role!='guest' and not start_logged_out:
         p.locator(HANDLE).wait_for()
-        if not first_visit:
-            p.locator('sicepat-pet[data-spm-edge]').wait_for()
+        p.locator('sicepat-pet[data-spm-edge]').wait_for()
         p.evaluate('document.fonts.ready')
     return p,errors
 
