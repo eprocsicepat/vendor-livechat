@@ -2,6 +2,7 @@ import markup from './rail.html?raw';
 import redMark from './spm-red.png';
 import whiteMark from './spm-white.webp';
 import './rail.css';
+import {edgeMotion} from './edgeMotion';
 
 /* Animasi hanya untuk kontrol yang aktif dan baris yang terlihat. */
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
@@ -56,9 +57,14 @@ function createRail(){
   // Kedua jeda sidebar dihitung dari interaksi terakhir. SiGesit punya waktu sendiri.
   const menuIdleDelay=15000,menuDockDelay=30000,petDockDelay=10000;
   let dock={x:0,y:.5},dockTimer=0,dockMotion=null,companion=null;
+  const travel=edgeMotion({
+    rail,handle,root:content,pet:()=>companion,motionQuery,
+    available:()=>session&&!rail.hidden&&!isOpen()&&!anchor&&!drag&&!ghost&&!dockMotion
+  });
   // Kontrol pasif tetap bisa diketuk. Hanya panelnya yang ditutup.
   function coordinate(){
     companion?.align();
+    travel.update();
   }
   function useMenu(){
     if(companion?.active)companion.stow();
@@ -119,6 +125,16 @@ function createRail(){
         border:1px solid #fff;border-right:0;background:#cd1434;border-radius:15px 0 0 15px}
       :host([data-spm-edge]) .launcher img{position:absolute;left:7px;width:24px;height:24px;max-width:none}
       :host([data-spm-edge=left]) .launcher{transform:scaleX(-1)}
+      :host([data-spm-edge]) .launcher[data-edge-motion]{
+        position:absolute;left:50%;top:50%;translate:-50% -50%;overflow:visible;
+        width:var(--edge-w);height:var(--edge-h);transform:none}
+      :host([data-spm-edge]) .launcher[data-edge-motion]::before{
+        inset:0;border-radius:16px;border:1px solid white;box-shadow:0 2px 4px #1c477431}
+      :host([data-spm-edge]) .launcher[data-edge-motion]::after{
+        content:"";position:absolute;left:50%;top:50%;width:var(--edge-hit);height:44px;
+        transform:translate(-50%,-50%)}
+      :host([data-spm-edge]) .launcher[data-edge-motion] img{
+        left:50%;top:50%;translate:-50% -50%;width:var(--edge-icon);height:var(--edge-icon);rotate:var(--edge-turn,0rad)}
       :host([data-spm-edge]) .launcher:focus-visible{outline:2px solid #9c1630;outline-offset:-2px}
     `;
     root.append(style);
@@ -171,7 +187,8 @@ function createRail(){
       // Saat memilih tepi yang sama, sisakan jarak di atas dan bawah kedua area sentuh.
       const rr=rail.getBoundingClientRect();
       let side=rest.x;
-      if(isOpen()||anchor||drag||ghost||dockMotion){
+      // Saat kedua tombol bergerak, masing-masing memakai tepi yang berbeda.
+      if(isOpen()||anchor||drag||ghost||dockMotion||(!reduced&&session)){
         side=right()?0:1;
       }else if(top+y0<rr.bottom+16&&top+y0+48>rr.top-16&&
           (side?rr.right>x0+w-32:rr.left<x0+32))side=1-side;
@@ -223,6 +240,7 @@ function createRail(){
       self.active=true;usePet();coordinate();arm();
     }
     function wake(){
+      travel.stop();
       el.removeAttribute('data-spm-edge');
       el.style.removeProperty('--spm-x');el.style.removeProperty('--spm-y');
       activate();
@@ -272,9 +290,10 @@ function createRail(){
     on(document,'visibilitychange',()=>{if(document.hidden)release();arm()});
     signal.addEventListener('abort',()=>{
       observe.disconnect();placement.disconnect();sizes.disconnect();clearTimeout(timer);returning?.cancel();style.remove();
-      if(companion===self){companion=null;coordinate()}
+      if(companion===self){travel.stop();companion=null;coordinate()}
     },{once:true});
     // Mulai di tepi tanpa mengaktifkan percakapan saat membuka ulang portal.
+    travel.stop();
     park(false,true);
   }
 
@@ -567,6 +586,7 @@ function createRail(){
     if(open)useMenu();
     const moving=animate&&!reduced&&!!rail.animate&&open!==isOpen();
     const from=rectCenter(logo.getBoundingClientRect());
+    travel.stop();
     const exit=moving&&!open?prepareExit(automatic):null;
     if(!exit)stopSequence();
     for(const item of [handle,...menus,profile,...nav.querySelectorAll('span')])animations.get(item)?.cancel();
@@ -643,7 +663,7 @@ function createRail(){
     if(swiped&&e.detail){e.preventDefault();e.stopPropagation()}
     swiped=false;
   },true);
-  motionQuery.addEventListener('change',resetLight);
+  motionQuery.addEventListener('change',()=>{resetLight();coordinate()});
   function toggle(){
     if(!isOpen()&&!anchor)anchor={x:right()?1:0,y:Number(rail.style.getPropertyValue('--dock-y')||dock.y)};
     setOpen(!isOpen());
@@ -682,6 +702,7 @@ function createRail(){
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!suppressClick){
       if(Math.hypot(dx,dy)<5)return;
+      travel.stop();
       suppressClick=true;rail.setAttribute('data-dragging','');
       if(drag.open)setOpen(false,false);
       else{stopSequence();animations.get(handle)?.cancel()}
@@ -741,6 +762,7 @@ function createRail(){
   compact.addEventListener('change',()=>{if(session)reflow()});
   function reflow(){
     if(!session)return;
+    travel.stop();
     const before=[innerWidth,innerHeight].join('x');
     const focused=document.activeElement;
     const wasInside=rail.contains(focused);
@@ -797,7 +819,7 @@ function createRail(){
         photo.src=props.userAvatarUrl;avatar.replaceChildren(photo);
       }
     }
-    if(changed)pageIndex=-1;
+    if(changed){travel.stop();pageIndex=-1;}
     if(first){
       setOpen(false,false);
       requestAnimationFrame(()=>rail.setAttribute('data-ready',''));
@@ -808,6 +830,7 @@ function createRail(){
       if(owner!==token)return;
       stopSequence();setOpen(false,false);clearTimeout(idleTimer);
       session=owner=anchor=drag=null;
+      travel.stop();
       clearTimeout(dockTimer);dock={x:0,y:.5};
       dockMotion?.cancel?.();
       dockMotion=null;
