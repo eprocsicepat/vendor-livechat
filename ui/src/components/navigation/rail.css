@@ -13,7 +13,7 @@
   padding-inline:var(--edge-l) var(--edge-r);
 }
 .rail-shade{
-  position:fixed;inset:0;z-index:70;cursor:pointer;touch-action:none;
+  position:fixed;inset:0;z-index:70;cursor:pointer;touch-action:pinch-zoom;
   background:#17386132;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)
 }
 @media(min-width:1000px){
@@ -38,11 +38,12 @@ html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
   --right-limit:max(12px,env(safe-area-inset-right));
   font-family:"Source Sans 3",system-ui,sans-serif;color:var(--ink);
   --screen-h:100vh;
+  --visible-x:0px;--visible-w:100vw;
   --usable-h:min(var(--screen-h),var(--visible-h,100vh));
   position:fixed;z-index:80;left:max(var(--rail-edge),var(--left-limit));
   top:calc(var(--rail-top) + var(--visible-y,0px));
   width:var(--deck,var(--rail-width));
-  max-width:calc(100vw - max(var(--left-limit),var(--rail-edge)) - max(var(--right-limit),var(--rail-edge)));
+  max-width:calc(var(--visible-w) - max(var(--left-limit),var(--rail-edge)) - max(var(--right-limit),var(--rail-edge)));
   max-height:calc(100vh - var(--rail-top) - var(--btm-limit));
   max-height:calc(var(--usable-h) - var(--rail-top) - max(var(--rail-edge),var(--btm-limit)));
   display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;
@@ -52,7 +53,7 @@ html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
 .pv-rail[data-floating]{
   max-height:calc(100vh - var(--top-limit) - var(--btm-limit));
   max-height:calc(var(--usable-h) - var(--top-limit) - var(--btm-limit));
-  left:clamp(var(--left-limit),var(--x,12px),calc(100vw - var(--w,var(--row)) - var(--right-limit)));
+  left:calc(var(--visible-x) + clamp(var(--left-limit),var(--x,12px),var(--visible-w) - var(--w,var(--row)) - var(--right-limit)));
   top:clamp(var(--top-limit),var(--y,12px),calc(100vh - var(--h,var(--row)) - var(--btm-limit)));
   top:calc(var(--visible-y,0px) + clamp(var(--top-limit),var(--y,12px),var(--usable-h) - var(--h,var(--row)) - var(--btm-limit)));
 }
@@ -194,6 +195,16 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
 .pv-rail[data-narrow] .pv-count{font-size:11px;word-spacing:-2px}
 .pv-rail[data-narrow] .pv-pager{gap:1px}
 .pv-rail[data-narrow] .pv-rail-badge{padding-inline:1px}
+/* Pada zoom tinggi, sisakan sasaran terpisah untuk logo dan kedua panah. */
+.pv-rail[data-compact] nav{--inset:2px;--icon-gap:2px}
+.pv-rail[data-compact] .pv-rail-brand{width:30%}
+.pv-rail[data-compact] .pv-hit{width:100%;height:100%}
+.pv-rail[data-compact] .pv-pager{width:64%;left:auto;right:0;gap:3px}
+.pv-rail[data-compact][data-side=right] .pv-pager{left:0;right:auto}
+.pv-rail[data-compact] .pv-count{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+.pv-rail[data-compact] .pv-rail-badge{
+  position:absolute;left:1px;top:1px;height:10px;min-width:10px;font-size:7px
+}
 .pv-rail .pv-rail-name,.pv-rail-badge,.pv-rail-avatar{
   -webkit-text-size-adjust:none;text-size-adjust:none
 }
@@ -329,7 +340,7 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
   top:calc(var(--visible-y,0px) + clamp(var(--top-limit),
     (var(--usable-h) - var(--dock-height))*var(--dock-y,.5),
     var(--usable-h) - var(--btm-limit) - var(--dock-height)));
-  left:var(--edge-l);width:var(--dock-width);height:var(--dock-height);
+  left:calc(var(--visible-x) + var(--edge-l));width:var(--dock-width);height:var(--dock-height);
 }
 .pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]) .pv-rail-brand{
   --art:var(--dock-art,clamp(17px,2vw,21px));width:100%;height:100%;border-radius:0 var(--dock-radius,13px) var(--dock-radius,13px) 0;
@@ -383,10 +394,11 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
 /* Tepi tombol tidak mengubah lebar halaman. Hanya satu kontrol yang aktif. */
 /* Pegangan SiGesit tetap di atas latar menu, di sisi berlawanan dari daftar. */
 sicepat-pet[data-spm-edge]{--pet-z-index:85!important}
-.pv-rail[data-pv-menu=open][data-side=left]{--right-limit:calc(28px + env(safe-area-inset-right,0px))}
-.pv-rail[data-pv-menu=open][data-side=right]{--left-limit:calc(28px + env(safe-area-inset-left,0px))}
+/* Pegangan 24px dan ruang untuk sorotan tombol saat disentuh. */
+.pv-rail[data-pv-menu=open][data-side=left]{--right-limit:calc(34px + var(--edge-r))}
+.pv-rail[data-pv-menu=open][data-side=right]{--left-limit:calc(34px + var(--edge-l))}
 .pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]){
-  left:auto;right:var(--edge-r)
+  left:calc(var(--visible-x) + var(--visible-w) - var(--dock-width) - var(--edge-r))
 }
 .pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]) .pv-rail-brand{
   border-radius:var(--dock-radius,13px) 0 0 var(--dock-radius,13px)
