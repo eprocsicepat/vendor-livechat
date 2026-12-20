@@ -1,4 +1,5 @@
 import {lazy,Suspense} from 'react';
+import './dashboard.css';
 const ProcurementPoCards=lazy(()=>import('../procurement/DashboardOrders').then(m=>({default:m.ProcurementPoCards})));
 import DeliveryPanel, {type DeliverySample, type DeliveryCounts} from './DeliveryPanel';
 import {useEffect, useMemo, useState} from 'react';
@@ -155,7 +156,7 @@ export default function DashboardPage(props: Props) {
     {id:'bids',label:staff?'Total Bid Masuk (RFQ)':'Total Bid Diajukan',value:pendingValue(number.format(count)),unit:'kali',
       note:available?'Tersebar di '+number.format(packages)+' paket RFQ':'Jumlah penawaran dalam periode ini',icon:'bi-hammer',color:'text-[#d97706]'},
     {id:'wins',label:staff?'RFQ Selesai & Pemenang':'Menang dalam RFQ',value:pendingValue(number.format(winners.length)),unit:'RFQ',
-      note:available?'Nilai pemenang: '+([...wonValues].map(([code,total])=>currency(total,code)).join(' · ')||'—'):'Peringkat pertama pada RFQ yang ditutup',icon:'bi-trophy',color:'text-[#16a34a]'},
+      note:available?'Nilai pemenang sebelum PPN: '+([...wonValues].map(([code,total])=>currency(total,code)).join(' · ')||'—'):'Peringkat pertama pada RFQ yang ditutup',icon:'bi-trophy',color:'text-[#16a34a]'},
   ];
   const period = [from && dayLabel.format(new Date(from+'T00:00:00+07:00')),to && dayLabel.format(new Date(to+'T00:00:00+07:00'))];
   const periodLabel = from&&to?period.join(' – '):from?'Mulai '+period[0]:to?'Sampai '+period[1]:'Semua Periode';
@@ -176,50 +177,51 @@ export default function DashboardPage(props: Props) {
   });
   const tabs = detail==='wins' ? [['all','Semua pemenang'],['highest','Nilai tertinggi'],...[...new Set(winners.map(r=>r.rfq_version))].sort((a,b)=>a-b).map(n=>['v'+n,'RFQ v'+n])] :
     [['all','Semua bid'],['live','Live'],['closed','Ditutup'],['rank1','Peringkat #1']];
-  return <div className="min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row">
+  const resultColumns = ['RFQ',staff?'Vendor':'PIC Procurement','Tanggal','Jumlah Bid','Harga Terbaik','Peringkat',''];
+  return <div className="pv-dashboard min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row">
     <AppSidebar {...props} activePage="dashboard"/>
-    <main className="flex-1 min-w-0 bg-[#f8f9fa] p-4 sm:p-6"><div className="w-full min-w-0 space-y-5 sm:space-y-6">
-      <section aria-busy={!ready&&!rangeError} aria-label="Filter Periodik Dashboard" className="flex flex-wrap items-end gap-2 border-b border-[#dee2e6] pb-3">
-          <label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-[0.75rem] font-semibold text-[#495057]">Dari Tanggal
+    <main className="flex-1 min-w-0"><div className="dash-content">
+      <section aria-busy={!ready&&!rangeError} aria-label="Filter Periodik Dashboard" className="dash-filters" data-filter={poMode ? detail : staff ? 'activity' : 'period'}>
+          <label className="dash-date">Dari Tanggal
             <input className={inputClass+' mt-1 font-normal'} type="date" id="dash-start-date" value={from} max={to||undefined} onChange={e=>{setPreset('custom');setFrom(e.target.value);}}/></label>
-          <label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-[0.75rem] font-semibold text-[#495057]">Sampai Tanggal
+          <label className="dash-date">Sampai Tanggal
             <input className={inputClass+' mt-1 font-normal'} type="date" id="dash-end-date" value={to} min={from||undefined} onChange={e=>{setPreset('custom');setTo(e.target.value);}}/></label>
-          {staff&&!poMode&&<><label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-[0.75rem] font-semibold text-[#495057]">Filter PIC Procurement<select id="dash-pic-filter" className={inputClass+' mt-1 font-normal'} value={pic} onChange={e=>setPic(e.target.value)}>
+          {staff&&!poMode&&<><label className="dash-pic">Filter PIC Procurement<select id="dash-pic-filter" className={inputClass+' mt-1 font-normal'} value={pic} onChange={e=>setPic(e.target.value)}>
             <option value="">Semua PIC Procurement</option>{picChoices.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-          {!poMode&&<label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-[0.75rem] font-semibold text-[#495057]">Filter Vendor<select id="dash-vendor-filter" className={inputClass+' mt-1 font-normal'} value={vendor} onChange={e=>setVendor(e.target.value)}>
+          {!poMode&&<label className="dash-vendor">Filter Vendor<select id="dash-vendor-filter" className={inputClass+' mt-1 font-normal'} value={vendor} onChange={e=>setVendor(e.target.value)}>
             <option value="">Semua Vendor</option>{vendorChoices.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>}</>}
           {poMode&&<>
-            <label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-56 text-xs font-semibold">PGR, nomor PO atau nama vendor
-              <input type="search" maxLength={100} placeholder="Cari PGR, nomor PO atau nama vendor" className={inputClass+' mt-1 font-normal'} value={poSearch} onChange={e=>setPoSearch(e.target.value)}/></label>
-            <label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-44 text-xs font-semibold">Status kirim SAP
-              <select className={inputClass+' mt-1 font-normal'} value={shipping} onChange={e=>setShipping(e.target.value)}>
+            <label className="dash-search">PGR, nomor PO atau nama vendor
+              <input type="search" id="dash-po-search" maxLength={100} placeholder="Cari PGR, nomor PO atau vendor" className={inputClass+' mt-1 font-normal'} value={poSearch} onChange={e=>setPoSearch(e.target.value)}/></label>
+            <label className="dash-shipping">Status kirim SAP
+              <select id="dash-shipping" className={inputClass+' mt-1 font-normal'} value={shipping} onChange={e=>setShipping(e.target.value)}>
                 <option value="">Semua status</option><option value="complete">Sudah dikirim</option><option value="partial">Dikirim sebagian</option><option value="none">Belum dikirim</option>
               </select></label>
           </>}
-          {detail==='sla'&&poMode&&<label className="min-w-0 w-[calc(50%-0.25rem)] sm:w-40 text-xs font-semibold">Status SLA
-            <select className={inputClass+' mt-1 font-normal'} value={slaStatus} onChange={e=>setSlaStatus(e.target.value)}>
+          {detail==='sla'&&poMode&&<label className="dash-sla">Status SLA
+            <select id="dash-sla" className={inputClass+' mt-1 font-normal'} value={slaStatus} onChange={e=>setSlaStatus(e.target.value)}>
               <option value="">Semua status</option><option value="PASS">Tepat waktu</option><option value="FAIL">Terlambat</option>
             </select></label>}
-          <div className="shrink-0"><button type="button" className="border border-[#d01f3c] text-[#d01f3c] bg-white rounded-md px-4 py-2 text-[0.85rem] font-semibold disabled:opacity-45"
-            disabled={preset==='all'&&!pic&&!vendor&&!poSearch&&!shipping&&!slaStatus} onClick={reset}><i className="bi bi-funnel mr-2"/>Reset Filter</button></div>
-          <div className="max-w-full sm:ml-auto flex items-center gap-1 p-1 bg-[#f1f3f5] rounded-md overflow-x-auto">{presets.map(([id,label])=>
-            <button type="button" key={id} aria-pressed={preset===id} onClick={()=>applyPreset(id)} className={'px-3 py-1.5 text-[0.78rem] font-semibold rounded whitespace-nowrap '+(preset===id?'bg-[#d01f3c] text-white':'text-[#495057] hover:bg-white')}>{label}</button>)}</div>
+          <button type="button" className="dash-reset"
+            disabled={preset==='all'&&!pic&&!vendor&&!poSearch&&!shipping&&!slaStatus} onClick={reset}><i className="bi bi-funnel" aria-hidden="true"/>Reset Filter</button>
+          <div className="dash-presets" role="group" aria-label="Periode cepat">{presets.map(([id,label])=>
+            <button type="button" key={id} aria-pressed={preset===id} onClick={()=>applyPreset(id)}>{label}</button>)}</div>
       </section>
       {rangeError?<p role="alert">Sampai Tanggal harus sama atau sesudah Dari Tanggal.</p>:!ready?<p role="status">Memuat ringkasan…</p>:response?.error?<p role="alert">{response.error} <button className="underline" onClick={()=>setRetry(v=>v+1)}>Coba lagi</button></p>:null}
-      <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 items-start">
-        <section aria-label="Ringkasan KPI Pengadaan" className="flex flex-col gap-2.5 w-full lg:w-72 xl:w-80 shrink-0">
-          {cards.map(c=><button key={c.id} type="button" onClick={()=>toggle(c.id)} aria-expanded={detail===c.id}
+      <div className="pv-kpi-layout">
+        <section aria-label="Ringkasan KPI Pengadaan" className="dash-cards">
+          {cards.map(c=><button key={c.id} type="button" onClick={()=>toggle(c.id)} data-card={c.id} aria-controls="dash-detail" aria-expanded={detail===c.id}
             className={'text-left bg-white rounded-[0.5rem] p-4 border flex flex-col justify-between '+(detail===c.id?'border-[#d01f3c] ring-1 ring-[#d01f3c]':'border-[#dee2e6] hover:border-[#adb5bd]')}>
-            <span className="flex justify-between gap-2 items-start"><span className="text-[0.8rem] font-semibold text-[#6c757d]">{c.label}</span><i className={'bi '+c.icon+' '+c.color}/></span>
-            <span className="mt-2 flex flex-wrap items-baseline gap-x-3 text-[1.75rem] font-bold text-[#212529] leading-tight tabular-nums">
-              <span>{c.value}<span className="ml-1.5 text-sm font-medium text-[#6c757d]">{c.unit}</span></span>
-              {c.id==='po'&&props.poScope&&<span className="ml-auto max-w-full text-right text-xl [overflow-wrap:anywhere]"><span className="sr-only">Total Nilai PO </span>{poTotal}</span>}
-              {c.id==='wins'&&!staff&&available&&closedCount>0&&<small className="ml-2 text-xs text-[#16a34a]">Win Rate {Math.round(winners.length/closedCount*100)}%</small>}</span>
-            <span className="mt-2 pt-2 border-t border-[#f1f3f5] text-[0.78rem] text-[#6c757d]">{c.note}</span>
-            <span className="flex justify-between mt-1 text-[0.72rem] font-semibold text-[#d01f3c]">{c.id===detail?'Rincian aktif':'Klik untuk rincian'}<i className={'bi bi-chevron-'+(c.id===detail?'up':'down')}/></span>
+            <span className="dash-card-title"><span className="text-[0.8rem] font-semibold text-[#6c757d]">{c.label}</span><i className={'bi '+c.icon+' '+c.color}/></span>
+            <span className="dash-value text-[#212529] tabular-nums">
+              <span>{c.value}{c.unit&&<span className="ml-1.5 text-sm font-medium text-[#6c757d]">{c.unit}</span>}</span>
+              {c.id==='po'&&props.poScope&&<span className="dash-amount"><span className="sr-only">Total Nilai PO </span>{poTotal}</span>}
+              {c.id==='wins'&&!staff&&available&&closedCount>0&&<small className="dash-win">Win Rate {Math.round(winners.length/closedCount*100)}%</small>}</span>
+            <span className="dash-note">{c.note}</span>
+            <span className="dash-action">{c.id===detail?'Rincian aktif':'Klik untuk rincian'}<i className={'bi bi-chevron-'+(c.id===detail?'up':'down')}/></span>
           </button>)}
         </section>
-        <section aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>
+        <section id="dash-detail" key={detail ?? 'empty'} data-kpi={detail ?? 'empty'} aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>
         {detail==='sla'&&props.poScope&&delivery?<><DeliveryPanel vendorsByPo={vendorsByPo} counts={delivery} outstanding={selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items} samples={samples}/>
         {filterSla&&samples?.length===0&&<p className="mt-3 text-sm">Tidak ada item PO yang sesuai dengan filter.</p>}</>:detail?<>{!(detail==='po'&&props.poScope)&&<div className="flex flex-wrap gap-2 justify-between items-center pb-3 border-b border-[#dee2e6]">
            <div><span className="text-xs text-[#d01f3c] font-bold uppercase">Rincian KPI</span><small className="ml-2 text-[#6c757d]">· {periodLabel}</small>
@@ -227,12 +229,12 @@ export default function DashboardPage(props: Props) {
            <button type="button" className="border border-[#dee2e6] rounded-md py-1 px-2 text-sm" onClick={()=>setDetail(null)}>Tutup Rincian</button></div>}
           {isAuctionDetail&&available?<><div className="flex flex-wrap gap-2 my-3">{tabs.map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}
             className={'text-xs border rounded-md px-3 py-1.5 '+(tab===id?'bg-[#d01f3c] border-[#d01f3c] text-white':'border-[#dee2e6]')}>{label} ({detailRows.filter(r=>filterRows(r,id)).length})</button>)}</div>
-            {visibleRows.length?<div className="overflow-x-auto"><table className="w-full text-[0.8rem] text-left"><thead className="bg-[#f8f9fa]"><tr>
-              {['RFQ',staff?'Vendor':'PIC Procurement','Tanggal','Jumlah Bid','Harga Terbaik','Peringkat',''].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
-              <tbody>{visibleRows.map(r=><tr key={r.id+':'+r.vendor_id} className="border-b border-[#dee2e6]"><td className="p-2"><strong>{r.title}</strong><small className="block">{r.reference} · RFQ v{r.rfq_version} · {statuses[r.status]}</small></td>
-                <td className="p-2">{staff?r.vendor_name:r.pic_name}</td><td className="p-2">{dayLabel.format((detail==='wins'?r.closed_at:r.last_in_period)!)}</td>
-                <td className="p-2">{number.format(r.period_count)}</td><td className="p-2 whitespace-nowrap">{currency(r.amount,r.currency)}</td><td className="p-2">#{r.rank}</td>
-                <td className="p-2"><a className="text-[#d01f3c] font-semibold" href={'/?selected='+encodeURIComponent(r.id)+'#/reverse-auction'}>Buka RFQ</a></td></tr>)}</tbody></table></div>:
+            {visibleRows.length?<div className="dash-results"><table className="w-full text-[0.8rem] text-left"><thead className="bg-[#f8f9fa]"><tr>
+              {resultColumns.map(h=><th scope="col" key={h} className="p-2">{h}</th>)}</tr></thead>
+              <tbody>{visibleRows.map(r=><tr key={r.id+':'+r.vendor_id} className="border-b border-[#dee2e6]"><td data-title={resultColumns[0]} className="p-2"><strong>{r.title}</strong><small className="block">{r.reference} · RFQ v{r.rfq_version} · {statuses[r.status]}</small></td>
+                <td data-title={resultColumns[1]} className="p-2">{staff?r.vendor_name:r.pic_name}</td><td data-title={resultColumns[2]} className="p-2">{dayLabel.format((detail==='wins'?r.closed_at:r.last_in_period)!)}</td>
+                <td data-title={resultColumns[3]} className="p-2">{number.format(r.period_count)}</td><td data-title={resultColumns[4]} className="p-2 whitespace-nowrap">{currency(r.amount,r.currency)}</td><td data-title={resultColumns[5]} className="p-2">#{r.rank}</td>
+                <td data-title={resultColumns[6]} className="p-2"><a className="text-[#d01f3c] font-semibold" href={'/?selected='+encodeURIComponent(r.id)+'#/reverse-auction'}>Buka RFQ</a></td></tr>)}</tbody></table></div>:
             <p className="text-sm text-[#6c757d] py-6">Belum ada {detail==='wins'?'pemenang':'penawaran'} untuk filter ini.</p>}</>:
 
           detail==='po'&&props.poScope ? (rangeError?null:<Suspense fallback={<p role="status">Memuat PO…</p>}><ProcurementPoCards procurement={staff} key={poFilters.toString()} period={poFilters.toString()}/></Suspense>) :
