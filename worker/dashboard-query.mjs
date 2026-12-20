@@ -1,3 +1,8 @@
+// Keep originals available to audit and document lookups. Apply exclusions
+// before any ranking window, per-vendor counts or period filters.
+export const countedBid = `NOT EXISTS (SELECT 1 FROM auction_events exclusion
+  WHERE exclusion.id='excluded-bid:'||b.id AND exclusion.type='bid_excluded')`;
+
 function bidRanking(source, ranking, periodOnly, staff = true) {
   return `${source} AS (
     SELECT b.id AS bid_id,b.auction_id,b.vendor_id,b.amount,b.created_at,b.rowid AS seq,
@@ -5,7 +10,7 @@ function bidRanking(source, ranking, periodOnly, staff = true) {
       MAX(b.created_at) OVER by_vendor AS latest_bid,
       ROW_NUMBER() OVER (PARTITION BY b.auction_id,b.vendor_id ORDER BY b.amount,b.created_at,b.rowid) AS best
     FROM accessible a ${staff ? 'JOIN' : 'CROSS JOIN'} auction_bids b ON b.auction_id=a.id
-    ${periodOnly ? 'WHERE b.created_at >= ?1 AND b.created_at < ?2' : ''}
+    WHERE ${countedBid} ${periodOnly ? 'AND b.created_at >= ?1 AND b.created_at < ?2' : ''}
     WINDOW by_vendor AS (PARTITION BY b.auction_id,b.vendor_id)
   ), ${ranking} AS (
     SELECT chosen.*,ROW_NUMBER() OVER (PARTITION BY chosen.auction_id ORDER BY

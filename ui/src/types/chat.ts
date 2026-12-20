@@ -55,6 +55,7 @@ export interface AuctionBid {
   time: string;
   file: string;
   bidId?: string;
+  canCorrect?: boolean;
   items?: AuctionBidItem[];
 }
 
@@ -82,6 +83,7 @@ export interface AuctionVendorItem {
 
 export interface AuctionDiscussionMessage {
   id: string;
+  source?: 'question' | 'event';
   senderRole: MessageSenderRole;
   alias: string;
   vendorId?: string;

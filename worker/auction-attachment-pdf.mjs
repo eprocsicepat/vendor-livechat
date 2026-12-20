@@ -73,7 +73,9 @@ function eventText(event, currency) {
   switch (event.type) {
     case "created": return "Sesi Submit Penawaran dibuat";
     case "ack": return "RFQ dikonfirmasi";
-    case "bid": return "Penawaran " + money(detail.amount, currency);
+    case "bid": return "Penawaran " + money(detail.amount, currency) + (event.excluded ? " (dikeluarkan dari peringkat)" : "");
+    case "bid_excluded": return "Penawaran dikeluarkan dari peringkat dan perhitungan RFQ";
+    case "vendor_post_removed": return "Postingan vendor dihapus dari Diskusi";
     case "lifecycle": return statusName(detail.from) + " -> " + statusName(detail.to);
     case "extended": case "extension": return "Batas waktu diperpanjang";
     case "revision": case "revised": return "RFQ direvisi";

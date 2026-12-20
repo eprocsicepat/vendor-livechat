@@ -1,4 +1,4 @@
-type BidEvent = { id: string; actor_id: string; actor_name: string | null; type: string; filename: string | null };
+type BidEvent = { excluded?: number; id: string; actor_id: string; actor_name: string | null; type: string; filename: string | null };
 
 function base64(bytes: Uint8Array) {
   let binary = '';
@@ -17,7 +17,7 @@ const statusText = {
 export async function downloadDraft(id: string, ref: string, title: string, events: BidEvent[], status: keyof typeof statusText) {
   const latest = new Map<string, BidEvent>();
   for (const event of events) {
-    if (event.type === 'bid' && event.filename) latest.set(event.actor_id, event);
+    if (event.type === 'bid' && !event.excluded && event.filename) latest.set(event.actor_id, event);
   }
   const root = '/api/auctions/' + encodeURIComponent(id);
   const files = [
