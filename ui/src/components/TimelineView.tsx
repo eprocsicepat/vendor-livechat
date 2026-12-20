@@ -19,7 +19,11 @@ export default function TimelineView() {
       const stylesheet = page.createElement('link');
       stylesheet.rel = 'stylesheet';
       stylesheet.href = '/views/portal.css';
-      page.head.append(stylesheet);
+      const modules = page.createElement('link');
+      modules.rel = 'stylesheet';
+      modules.href = '/views/modules-v5.css';
+      modules.media = 'screen';
+      page.head.append(stylesheet, modules);
       if (!controller.signal.aborted) setHtml('<!doctype html>' + page.documentElement.outerHTML);
     }
     load().catch(() => { if (!controller.signal.aborted) setFailed(true); });

@@ -1,3 +1,4 @@
+import {useChatViewport} from './useChatViewport';
 import AppSidebar from './AppSidebar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {notifyNativeChat} from '../nativeNotifications';
@@ -130,6 +131,7 @@ export default function LiveChatReal({
   const simulationRole: SimulationRole = isVendor ? 'vendor' : 'procurement';
 
   const [ready, setReady] = useState(false);
+  const chatViewport = useChatViewport(ready);
   const hasSnapshot = useRef(false);
   const [toast, setToast] = useState('');
   const [conversation, setConversation] = useState<SupportConversation | null>(null);
@@ -547,7 +549,7 @@ export default function LiveChatReal({
   }
 
   return (
-    <div className="relative">
+    <div ref={chatViewport} className="portal-chat relative">
       <LiveChatPage
         account={person}
         simulationRole={simulationRole}
