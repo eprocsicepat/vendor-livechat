@@ -114,7 +114,7 @@ export default function CredentialsForm({onAuthenticated, passwordChangeRequired
     setBusy(true);
     try {
       const reply = restricted ? await request('change-password', {password: data.password}) : await request('login', data);
-      if (reply.passwordChangeRequired) {setRestricted(true);return;}
+      if (reply.passwordChangeRequired) {onAuthenticated();return;}
       if (!reply.user) throw Error('Sesi belum berhasil dibuat.');
       onAuthenticated();
     } catch (err) {
