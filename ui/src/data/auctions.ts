@@ -6,11 +6,12 @@ import type {
   AuctionVendorItem,
   ReverseAuction,
 } from '../types/chat';
+import { compareAuctionsByUrgency } from '../auctionTime';
 import { INITIAL_VENDORS } from './contacts';
 import { PROCUREMENT_TEAM } from './procurementTeam';
 
 import { getVendorAliasForAuction } from '../../../worker/auction-alias.mjs';
-export { getVendorAliasForAuction };
+export { compareAuctionsByUrgency, getVendorAliasForAuction };
 
 function formatClockWIB(date: Date): string {
   const hh = String(date.getHours()).padStart(2, '0');
@@ -912,30 +913,6 @@ function generateRemainingAuctions(count: number): ReverseAuction[] {
   }
 
   return result;
-}
-
-function getAuctionStatusRank(status: AuctionStatus): number {
-  switch (status) {
-    case 'Live':
-      return 0;
-    case 'Paused':
-      return 1;
-    case 'Draf':
-      return 2;
-    case 'Ditutup':
-      return 3;
-    case 'Dibatalkan':
-      return 4;
-  }
-}
-
-export function compareAuctionsByUrgency(a: ReverseAuction, b: ReverseAuction): number {
-  const rankDiff = getAuctionStatusRank(a.status) - getAuctionStatusRank(b.status);
-  if (rankDiff !== 0) return rankDiff;
-  if (a.status === 'Live' || a.status === 'Paused') {
-    return a.secondsLeft - b.secondsLeft;
-  }
-  return 0;
 }
 
 export const INITIAL_AUCTIONS: ReverseAuction[] = [
