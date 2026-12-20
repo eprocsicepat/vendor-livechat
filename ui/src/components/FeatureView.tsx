@@ -10,7 +10,7 @@ function viewPath(page:string){
   if(page==='announcement'||page==='notifications')search.set('panel',page);
   return '/views/features?'+search+'#/'+(['announcement','notifications'].includes(page)?'projects':route);
 }
-export default function FeatureView({page,onOpenLiveChat}:{page:string;onOpenLiveChat?:()=>void}){
+export default function FeatureView({page,onOpenLiveChat,onRegistered}:{page:string;onOpenLiveChat?:()=>void;onRegistered?:()=>void}){
   const frame=useRef<HTMLIFrameElement>(null);
   const [src,setSrc]=useState(()=>viewPath(page));
   useEffect(()=>{
@@ -25,7 +25,11 @@ export default function FeatureView({page,onOpenLiveChat}:{page:string;onOpenLiv
     function message(event:MessageEvent){
       if(event.origin!==location.origin||event.source!==frame.current?.contentWindow)return;
       if(event.data?.portalUnread){const {topic}=event.data.portalUnread;updateUnread(topic,window.portalUnread?.chat||0);return;}
-      if(event.data?.signedIn){history.replaceState(null,'','#/login');location.reload();return;}
+      if(event.data?.signedIn){
+        if(page==='register' && onRegistered)onRegistered();
+        else {history.replaceState(null,'','#/login');location.reload();}
+        return;
+      }
       if(event.data?.login){
         const childHash=frame.current?.contentWindow?.location.hash || '';
         const target=/^#\/login\/(?:support|topic\/[\w-]{1,100}\/[\w-]{1,100})$/.test(childHash) ? childHash : '#/login';
@@ -43,7 +47,7 @@ export default function FeatureView({page,onOpenLiveChat}:{page:string;onOpenLiv
     }
     window.addEventListener('message',message);
     return ()=>window.removeEventListener('message',message);
-  },[page]);
+  },[page,onRegistered]);
   return <>
     <iframe ref={frame} title="Fitur portal" className="w-full h-dvh border-0" src={src}
       data-portal-contact={onOpenLiveChat ? 'true' : undefined}/>

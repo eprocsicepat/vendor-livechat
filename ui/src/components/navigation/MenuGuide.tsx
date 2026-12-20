@@ -7,18 +7,10 @@ import './menu-guide.css';
 
 const GuideContext = createContext<() => void>(() => {});
 export const useMenuGuide = () => useContext(GuideContext);
-const confirmedHere = new Set<string>();
 
-function confirmed(key: string) {
-  if (confirmedHere.has(key)) return true;
-  try { return localStorage.getItem(key) === 'yes'; }
-  catch { return false; }
-}
-
-// App keys the provider by authenticated account. Navigation never resets its state.
-export function MenuGuide({accountId, children}: {accountId: string; children: ReactNode}) {
-  const key = 'portal:menu-guide:v1:' + accountId;
-  const [open, setOpen] = useState(() => !confirmed(key));
+export function MenuGuide({open, setOpen, children}: {
+  open: boolean; setOpen: (open: boolean) => void; children: ReactNode;
+}) {
   const [highlight, setHighlight] = useState(false);
 
   useEffect(() => {
@@ -33,9 +25,6 @@ export function MenuGuide({accountId, children}: {accountId: string; children: R
   }, [highlight]);
 
   function confirm() {
-    confirmedHere.add(key);
-    try { localStorage.setItem(key, 'yes'); }
-    catch { /* Retain the confirmation in this document when storage is blocked. */ }
     setOpen(false);
     setHighlight(true);
   }

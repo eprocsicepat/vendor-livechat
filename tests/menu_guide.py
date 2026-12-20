@@ -1,22 +1,50 @@
-"""First sign-in and replay with the offline portal fixtures, no real accounts."""
+"""Login, relogin, refresh, navigation and replay with the offline portal fixtures, no real accounts."""
 import os
 from playwright.sync_api import sync_playwright
-from sidebar import setup, tap, HANDLE, RAIL
+from sidebar import setup, tap, HANDLE, RAIL, SITE
 
 GUIDE = '#spm-menu-guide[open]'
 PET = 'sicepat-pet[data-spm-edge]'
 
 
+def sign_in(page, role):
+    page.locator('.login-form input[name=username]').fill('qa-'+role)
+    page.locator('.login-form input[name=password]').fill('fixture-password')
+    page.locator('.login-verification-trigger input').check()
+    page.locator('input[name=localAnswer]').fill('5')
+    tap(page,'.login-form .login-primary')
+
+
+def auth_routes(page, role):
+    session = {'user':None, 'localChallenge':True}
+    person = dict(id='qa-'+role, name='QA '+role, role=role)
+    def login(route):
+        session['user'] = person
+        route.fulfill(json={'user':person})
+    def logout(route):
+        session['user'] = None
+        route.fulfill(json={'ok':True})
+    ctx = page.context
+    ctx.route('**/api/session', lambda r:r.fulfill(json=session))
+    ctx.route('**/api/local-challenge*', lambda r:r.fulfill(json={'id':'qa','question':'Berapa 2 + 3?'}))
+    ctx.route('**/api/login', login)
+    ctx.route('**/api/logout', logout)
+    return session
+
+
 def first_login(browser, role, width, height, motion='reduce'):
-    page, errors = setup(browser, role, width, height, motion, first_visit=True, route_name='login')
+    page, errors = setup(browser, role, width, height, motion, start_logged_out=True, route_name='login')
     try:
+        page.locator('.partner-login').wait_for()
+        session = auth_routes(page, role)
+        # Existing users may have confirmed the old, once-per-account guide.
+        page.evaluate('(key)=>localStorage.setItem(key,"yes")', 'portal:menu-guide:v1:qa-'+role)
+        sign_in(page, role)
         dialog = page.locator(GUIDE)
         dialog.wait_for()
         page.locator('.guide-character svg image').first.wait_for(state='attached')
         path = 'reverse-auction' if role == 'vendor' else 'dashboard'
         page.wait_for_url('**/#/'+path)
-        key = 'portal:menu-guide:v1:qa-'+role
-        assert not page.evaluate('(key)=>localStorage.getItem(key)', key)
         assert not page.locator('.pv-edge-fx').count()
         assert not page.locator(PET).is_visible()
         assert dialog.evaluate('''d=>{
@@ -41,12 +69,8 @@ def first_login(browser, role, width, height, motion='reduce'):
         tap(page, '#guide-trial')
         page.keyboard.press('Escape')
         assert dialog.is_visible() and not page.locator('#guide-sample').is_visible()
-        assert not page.evaluate('(key)=>localStorage.getItem(key)', key)
-        page.reload()
-        dialog.wait_for()
         tap(page, '#guide-confirm')
         page.locator(PET).wait_for()
-        assert page.evaluate('(key)=>localStorage.getItem(key)', key) == 'yes'
         assert not dialog.count()
         if motion == 'no-preference':
             page.locator(HANDLE+'[data-edge-motion]').wait_for()
@@ -66,31 +90,103 @@ def first_login(browser, role, width, height, motion='reduce'):
         assert not page.locator('#portal-settings[open]').count()
         tap(page,'#guide-confirm')
         page.locator(PET).wait_for()
+        tap(page, HANDLE)
+        tap(page, RAIL+' [data-menu="live-chat"]')
+        page.wait_for_url('**/#/live-chat')
+        assert not dialog.count()
+        other = page.context.new_page()
+        other.goto(SITE+'/#/dashboard')
+        other.locator(PET).wait_for(timeout=5000)
+        assert not other.locator(GUIDE).count()
+        other.close()
+        page.bring_to_front()
+        assert not dialog.count()
+
+        tap(page, HANDLE)
+        tap(page, RAIL+' .pv-rail-profile')
+        page.locator('#portal-settings').get_by_role('button',name='Keluar').click()
+        page.wait_for_url('**/#/')
+        assert session['user'] is None
+        page.goto(SITE+'/#/login')
+        sign_in(page, role)
+        dialog.wait_for()
+        # Refresh during the guide must not trigger another display either.
+        page.reload()
+        page.locator(PET).wait_for()
+        assert not dialog.count()
+
+        # Simulate waking past the daily cutoff, then sign in again.
+        session.update(serverTime=1797786000000,sessionExpiresAt=1797786060000)
+        page.reload()
+        page.locator(PET).wait_for()
+        session['user'] = None
+        page.evaluate('''()=>{
+          const start=Date.now()
+          Date.now=()=>start+60001
+          window.dispatchEvent(new Event('pageshow'))
+        }''')
+        page.locator('.partner-login').wait_for()
+        assert not dialog.count()
+        session.pop('sessionExpiresAt')
+        sign_in(page, role)
+        dialog.wait_for()
+        tap(page, '#guide-confirm')
         assert not errors, errors
-        print('PASS first login, practice, confirmation, replay',role,width,height,flush=True)
+        print('PASS login, practice, replay, navigation, tabs, refresh, logout, expiry, relogin',role,width,height,flush=True)
     finally:
         page.context.close()
 
 
 def access(browser):
-    page, errors = setup(browser, 'guest', 390, 844, first_visit=True)
+    page, errors = setup(browser, 'vendor', 390, 844, start_logged_out=True, route_name='login')
     try:
         page.locator('.partner-login').wait_for()
+        session = auth_routes(page,'vendor')
         assert not page.locator(GUIDE).count()
-        person = dict(id='account-a', name='QA', role='vendor')
-        session = dict(user=person, passwordChangeRequired=True)
-        page.route('**/api/session', lambda r:r.fulfill(json=session))
-        page.reload()
-        page.locator('.partner-login').wait_for()
+        page.route('**/api/login', lambda r:r.fulfill(status=401,json={'error':'Test failure'}),times=1)
+        sign_in(page,'vendor')
+        page.locator('.login-error').wait_for()
         assert not page.locator(GUIDE).count()
-        session['passwordChangeRequired'] = False
-        page.reload()
-        tap(page,'#guide-confirm')
-        person['id'] = 'account-b'
-        page.reload()
+        session['passwordChangeRequired']=True
+        page.route('**/api/login', lambda r:r.fulfill(json={'passwordChangeRequired':True}),times=1)
+        sign_in(page,'vendor')
+        page.locator('input[name=confirmation]').wait_for()
+        assert not page.locator(GUIDE).count()
+        def finish(route):
+            session.update(user=dict(id='qa-vendor',name='QA vendor',role='vendor'),passwordChangeRequired=False)
+            route.fulfill(json={'user':session['user']})
+        page.route('**/api/change-password',finish)
+        for field in ('password','confirmation'):
+            page.locator('input[name='+field+']').fill('fixture-password')
+        tap(page,'.login-form .login-primary')
         page.locator(GUIDE).wait_for()
+        tap(page,'#guide-confirm')
+        page.reload()
+        page.locator(PET).wait_for()
+        assert not page.locator(GUIDE).count()
         assert not errors, errors
-        print('PASS guest, required password change, account isolation',flush=True)
+        print('PASS guest, failed login, required password change and completion',flush=True)
+    finally:
+        page.context.close()
+
+
+def registration(browser):
+    page, errors = setup(browser, 'vendor', 390, 844, start_logged_out=True, route_name='login')
+    try:
+        page.locator('.partner-login').wait_for()
+        session = auth_routes(page, 'vendor')
+        page.route('**/views/features*', lambda r:r.fulfill(content_type='text/html',body='<button>Register</button>'))
+        page.locator('a[href="#/register"]').click()
+        frame = page.frame_locator('iframe[title="Fitur portal"]')
+        frame.locator('button').wait_for()
+        session['user'] = dict(id='qa-vendor',name='QA vendor',role='vendor')
+        frame.locator('button').evaluate('()=>parent.postMessage({signedIn:true}, location.origin)')
+        page.locator(GUIDE).wait_for()
+        tap(page,'#guide-confirm')
+        page.reload()
+        page.locator(PET).wait_for()
+        assert not page.locator(GUIDE).count() and not errors, errors
+        print('PASS auto-login after registration',flush=True)
     finally:
         page.context.close()
 
@@ -103,4 +199,5 @@ if __name__ == '__main__':
         first_login(b, 'procurement', 320, 568)
         first_login(b, 'vendor', 740, 360)
         access(b)
+        registration(b)
         b.close()
