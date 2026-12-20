@@ -330,6 +330,8 @@ const portalNotifications = createPortalNotifications({
 let sessionActivityRequest = null;
 let sessionActivityLast = 0;
 let sessionExpiryTimer = null;
+let sessionDeadline = 0;
+let serverOffset = 0;
 function sessionPoolGeneration(){
   try{return localStorage.getItem("vdp-session-pool-generation")||"initial";}catch{return null;}
 }
@@ -356,7 +358,7 @@ async function pooledAccountRequest(kind,user,interval,perform){
     return record?.userId===user.id&&record.generation===generation&&
       Number.isFinite(record.at)&&age>=0&&age<interval&&
       (kind==="activity"?record.data?.sessionExpiresAt===null || Number.isFinite(record.data?.sessionExpiresAt)&&
-        record.data.sessionExpiresAt>Date.now()&&record.data.sessionExpiresAt<=record.at+3601000:
+        record.data.sessionExpiresAt>Date.now()+serverOffset&&record.data.sessionExpiresAt<=record.at+serverOffset+86401000:
         kind==="presence"?Number.isSafeInteger(record.data?.online)&&record.data.online>=0&&
           Number.isFinite(record.data.presenceAt)&&record.data.presenceAt>=record.at&&record.data.presenceAt<=Date.now():
         kind==="availability"&&record.data?.status==="online");
@@ -389,7 +391,7 @@ let sessionWindowChannel = null;
 try{
   sessionWindowChannel=new BroadcastChannel("vdp-session-activity");
   sessionWindowChannel.onmessage=({data})=>{
-    if(data?.userId===state.user?.id&&Number.isFinite(data.expiresAt)&&data.expiresAt>Date.now()&&
+    if(data?.userId===state.user?.id&&Number.isFinite(data.expiresAt)&&data.expiresAt>Date.now()+serverOffset&&
         (data.poolGeneration===undefined||data.poolGeneration===sessionPoolGeneration()))scheduleSessionExpiry(data.expiresAt);
     if(state.user&&data?.presenceUserId===state.user.id&&Number.isFinite(data.presenceAt)&&
         (data.poolGeneration===undefined||data.poolGeneration===sessionPoolGeneration())&&
@@ -400,17 +402,29 @@ try{
     }
   };
 }catch{/* The existing activity timeout remains available in older browsers. */}
-function scheduleSessionExpiry(deadline) {
+function scheduleSessionExpiry(deadline, serverTime) {
   clearTimeout(sessionExpiryTimer);
-  sessionExpiryTimer = null;
-  if (!deadline || !state.user) return;
-  sessionExpiryTimer = setTimeout(() => {
-    if (!state.user) return;
-    const destination = location.hash;
-    clearSessionView(); state.loginReturn = destination; go("login", "#/login");
-    toast("Sesi berakhir. Silakan masuk kembali.", "error");
-  }, Math.max(1000, Number(deadline) - Date.now() + 250));
+  if (Number.isFinite(serverTime)) serverOffset = serverTime - Date.now();
+  sessionDeadline = Number.isFinite(deadline) ? deadline : 0;
+  if (!sessionDeadline) return;
+  checkSessionExpiry();
 }
+function checkSessionExpiry() {
+  if (!sessionDeadline || (!state.user && !state.passwordChangeRequired)) return;
+  clearTimeout(sessionExpiryTimer);
+  const remaining = sessionDeadline - (Date.now() + serverOffset);
+  if (remaining > 0) {
+    sessionExpiryTimer = setTimeout(checkSessionExpiry, Math.min(remaining, 86400000));
+    return;
+  }
+  // The React shell owns navigation in embedded views. Do not log out a new cookie.
+  clearSessionView();
+  document.documentElement.style.visibility = "hidden";
+  if (window === window.top) location.replace("/#/login");
+}
+window.addEventListener("pageshow",checkSessionExpiry);
+window.addEventListener("focus",checkSessionExpiry);
+document.addEventListener("visibilitychange",checkSessionExpiry);
 async function reportSessionActivity() {
   if (!state.user || sessionActivityRequest || Date.now() - sessionActivityLast < 15000) return;
   const user = state.user;
@@ -440,7 +454,7 @@ function closeSocket(){
 }
 function clearSessionView(){
   resetSessionRequestPool();
-  clearTimeout(sessionExpiryTimer);sessionExpiryTimer=null;
+  clearTimeout(sessionExpiryTimer);sessionExpiryTimer=null;sessionDeadline=0;serverOffset=0;
   clearTimeout(vendorSupportTimer);vendorSupportTimer=null;
   supportLoadedRevision="";
   closeSocket();
@@ -3020,7 +3034,7 @@ async function handleForm(form){
     if(kind==="edit-announcement"){await saveAnnouncement(form);return}
     if(kind==="setup"){
       await api("/api/setup",{method:"POST",body:values});
-      const session=await api("/api/session");resetSessionRequestPool();state.captchaSiteKey=session.captchaSiteKey;state.localChallenge=session.localChallenge;state.user=session.user;state.needsSetup=session.needsSetup;
+      const session=await api("/api/session");resetSessionRequestPool();state.captchaSiteKey=session.captchaSiteKey;state.localChallenge=session.localChallenge;state.user=session.user;state.needsSetup=session.needsSetup;scheduleSessionExpiry(session.sessionExpiresAt,session.serverTime);
       await loadProjects();if(isProc())await loadCategories();state.page="timeline";history.replaceState(null,"","#/timeline");toast("Super Admin berhasil dibuat.");render();return;
     }
     if(kind==="recover"){
@@ -3041,11 +3055,12 @@ async function handleForm(form){
           clearSessionView();
           state.loginReturn=destination;
           state.passwordChangeRequired=true;
+          scheduleSessionExpiry(data.sessionExpiresAt,data.serverTime);
           go("change-password");
           return;
         }
         resetSessionRequestPool();state.user=data.user;
-        scheduleSessionExpiry(data.sessionExpiresAt);
+        scheduleSessionExpiry(data.sessionExpiresAt,data.serverTime);
         const supportLogin=location.hash===SUPPORT_LOGIN_HASH;
         const destination=state.loginReturn||defaultPostLoginHash(data.user);state.loginReturn=null;
         if(!conversationWindow){await loadProjects();if(isProc())await loadCategories();}
@@ -3069,6 +3084,7 @@ async function handleForm(form){
         form.reset();
         state.passwordChangeRequired=false;
         resetSessionRequestPool();state.user=data.user;
+        scheduleSessionExpiry(data.sessionExpiresAt,data.serverTime);
         const destination=topicDestination(state.loginReturn)||topicDestination(location.hash);
         state.loginReturn=null;
         history.replaceState(null,"",destination||defaultPostLoginHash(data.user));
@@ -3098,6 +3114,7 @@ async function handleForm(form){
           localChallengeId:values.localChallengeId,localAnswer:values.localAnswer,
         }});
         resetSessionRequestPool();state.user=data.user;
+        scheduleSessionExpiry(data.sessionExpiresAt,data.serverTime);
         const destination=state.loginReturn||defaultPostLoginHash(data.user);state.loginReturn=null;
         await loadProjects();setHash(destination);await route();toast("Akun vendor aktif. Selamat bergabung.");
       }finally{button.disabled=false}
@@ -4029,8 +4046,9 @@ async function init(){
   }catch{}
   try{
     const session=await readStartupSession();
-    state.captchaSiteKey=session.captchaSiteKey;state.localChallenge=session.localChallenge;state.user=session.user;state.vendorProfile=session.vendorProfile;state.needsSetup=session.needsSetup;scheduleSessionExpiry(session.sessionExpiresAt);
+    state.captchaSiteKey=session.captchaSiteKey;state.localChallenge=session.localChallenge;state.user=session.user;state.vendorProfile=session.vendorProfile;state.needsSetup=session.needsSetup;
     state.passwordChangeRequired=session.passwordChangeRequired===true;
+    scheduleSessionExpiry(session.sessionExpiresAt,session.serverTime);
     void refreshPortalPresence();
     if(state.passwordChangeRequired){await route();return}
     if(state.needsSetup)render();

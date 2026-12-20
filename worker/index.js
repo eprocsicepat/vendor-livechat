@@ -1,3 +1,4 @@
+import { LOGOUT_CRON, nextLogout, sessionWindow, sessionDeadline, socketExpired, expireOlderSessions } from "./daily-logout.mjs";
 import { serveReoDashboard } from "./reo-dashboard.mjs";
 import { dashboardActivityQuery, rankedAuctionBids, readStaffDashboardActivity } from "./dashboard-query.mjs";
 import { readAuctionSaving, savingPeriod } from "./auction-saving.mjs";
@@ -2252,9 +2253,7 @@ var BATCH_SIZE = 24;
 var CONNECTION_LIMIT = 6;
 var JOB_AGE_LIMIT = 5 * 6e4;
 var JOB_KEY = "topic-push";
-var PERSISTENT_SESSION = 253402300799e3;
-var SESSION_IDLE_TTL = 60 * 60 * 1e3;
-var activeSession = `s.expires_at > ?2 AND (s.expires_at = ${PERSISTENT_SESSION} OR COALESCE(s.last_activity, s.created_at) > ?2 - ${SESSION_IDLE_TTL}) AND s.password_version = u.password_version
+var activeSession = `${sessionWindow("s", "?2")} AND s.password_version = u.password_version
   AND s.password_change_required = 0 AND u.temporary_password_expires_at IS NULL
   AND u.status = 'active' AND u.removal_batch IS NULL
   AND NOT EXISTS (
@@ -2276,7 +2275,7 @@ var noActiveView = `NOT EXISTS (
   SELECT 1 FROM topic_notification_activity activity
   JOIN sessions viewer ON viewer.token_hash = activity.session_hash AND viewer.user_id = u.id
   WHERE activity.topic_id = t.id AND activity.updated_at > ?2 - ${ACTIVITY_TTL}
-    AND viewer.expires_at > ?2 AND (viewer.expires_at = ${PERSISTENT_SESSION} OR COALESCE(viewer.last_activity, viewer.created_at) > ?2 - ${SESSION_IDLE_TTL}) AND viewer.password_version = u.password_version
+    AND ${sessionWindow("viewer", "?2")} AND viewer.password_version = u.password_version
     AND viewer.password_change_required = 0
     AND (u.role <> 'vendor' OR tp.topic_id IS NULL OR EXISTS (
       SELECT 1 FROM topic_unlocks unlocked
@@ -2500,9 +2499,6 @@ __name(runTopicPushJob, "runTopicPushJob");
 
 // ../vendor-livechat/src/index.js
 var SESSION_COOKIE = "vdp_session";
-var SESSION_TTL = 400 * 24 * 60 * 60 * 1e3;
-var PERSISTENT_SESSION2 = 253402300799e3;
-var SESSION_IDLE_TTL2 = 60 * 60 * 1e3;
 var TEMP_PASSWORD_TTL = 24 * 60 * 60 * 1e3;
 var PASSWORD_CHANGE_SESSION_TTL = 15 * 60 * 1e3;
 var REGISTRATION_CONSENT_VERSION = "2026-11-15-final-2";
@@ -2579,13 +2575,12 @@ async function portalOnlineCount(env) {
     FROM portal_presence p
     CROSS JOIN sessions s ON s.token_hash = p.session_hash AND s.user_id = p.user_id
     CROSS JOIN users u ON u.id = p.user_id
-    WHERE p.seen_at >= ?1 AND s.expires_at > ?2 AND s.password_change_required = 0
-      AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ?3)
+    WHERE p.seen_at >= ?1 AND ${sessionWindow("s", "?2")} AND s.password_change_required = 0
       AND s.password_version = u.password_version AND u.temporary_password_expires_at IS NULL
-      AND u.removal_batch IS NULL AND u.status = 'active' AND u.role IN ('vendor','procurement')`).bind(timestamp - PORTAL_PRESENCE_MS, timestamp, timestamp - SESSION_IDLE_TTL2).first();
+      AND u.removal_batch IS NULL AND u.status = 'active' AND u.role IN ('vendor','procurement')`).bind(timestamp - PORTAL_PRESENCE_MS, timestamp).first();
     const value = Number(row?.count || 0);
     if (portalCountCache.get(env.DB) === entry) {
-      portalCountCache.set(env.DB, { until: timestamp + 1e4, value });
+      portalCountCache.set(env.DB, { until: Math.min(timestamp + 1e4, nextLogout(timestamp)), value });
     }
     return value;
   })();
@@ -2629,7 +2624,8 @@ function parseCookies(request) {
   );
 }
 __name(parseCookies, "parseCookies");
-function cookieHeader(token, maxAge = SESSION_TTL / 1e3, secure = true) {
+function cookieHeader(token, expiresAt, secure = true) {
+  const maxAge = Math.max(0, Math.ceil((expiresAt - now()) / 1000));
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax;${secure ? " Secure;" : ""} Max-Age=${maxAge}`;
 }
 __name(cookieHeader, "cookieHeader");
@@ -2693,20 +2689,21 @@ __name(sameOrigin, "sameOrigin");
 async function getSessionByHash(tokenHash, env, allowPasswordChange = false, touch = false) {
   const currentTime = now();
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.name, u.role, u.status, s.expires_at AS expiresAt,
+    `SELECT u.id, u.username, u.name, u.role, u.status, s.expires_at AS storedExpiry, s.created_at AS sessionCreatedAt,
             COALESCE(s.last_activity, s.created_at) AS lastActivity,
             s.password_version AS passwordVersion, s.password_change_required AS passwordChangeRequired
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.status = 'active'
-       AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ?4)
+     WHERE s.token_hash = ?1 AND ${sessionWindow("s", "?2")} AND u.status = 'active'
        AND s.password_version = u.password_version
        AND ((s.password_change_required = 0 AND u.temporary_password_expires_at IS NULL) OR
             (?3 AND s.password_change_required = 1 AND u.role IN ('procurement','vendor')
              AND u.temporary_password_expires_at > ?2))`
-  ).bind(tokenHash, currentTime, Number(allowPasswordChange), currentTime - SESSION_IDLE_TTL2).first();
+  ).bind(tokenHash, currentTime, Number(allowPasswordChange)).first();
   if (!row) return null;
   if (touch) await env.DB.prepare(`UPDATE sessions SET last_activity = ?1 WHERE token_hash = ?2`).bind(currentTime, tokenHash).run();
-  const { expiresAt, lastActivity, passwordVersion, passwordChangeRequired, ...user } = row;
+  const { storedExpiry, sessionCreatedAt, lastActivity, passwordVersion, passwordChangeRequired, ...user } = row;
+  const expiresAt = sessionDeadline(sessionCreatedAt, storedExpiry, lastActivity);
+  if (expiresAt <= now()) return null;
   return {
     user,
     tokenHash,
@@ -2714,7 +2711,7 @@ async function getSessionByHash(tokenHash, env, allowPasswordChange = false, tou
     lastActivity,
     passwordVersion,
     passwordChangeRequired: Boolean(passwordChangeRequired),
-    sessionExpiresAt: expiresAt === PERSISTENT_SESSION2 ? null : Math.min(Number(expiresAt), Number(lastActivity) + SESSION_IDLE_TTL2)
+    sessionExpiresAt: expiresAt
   };
 }
 __name(getSessionByHash, "getSessionByHash");
@@ -2723,15 +2720,6 @@ async function getSession(request, env, allowPasswordChange = false) {
   return token ? getSessionByHash(await sha256(token), env, allowPasswordChange) : null;
 }
 __name(getSession, "getSession");
-async function renewLoginCookie(request, env, session) {
-  if (!session || session.passwordChangeRequired) return {};
-  if (session.expiresAt !== PERSISTENT_SESSION2) {
-    await env.DB.prepare("UPDATE sessions SET expires_at=? WHERE token_hash=? AND password_change_required=0").bind(PERSISTENT_SESSION2, session.tokenHash).run();
-    session.sessionExpiresAt = null;
-  }
-  return { "set-cookie": cookieHeader(parseCookies(request)[SESSION_COOKIE], SESSION_TTL / 1e3, new URL(request.url).protocol === "https:") };
-}
-__name(renewLoginCookie, "renewLoginCookie");
 async function touchSession(request, env) {
   const token = parseCookies(request)[SESSION_COOKIE];
   if (!token) return null;
@@ -2758,11 +2746,10 @@ async function currentSocketTokens(sockets, env, procurementOnly) {
     `SELECT s.token_hash
      FROM json_each(?1) AS connected JOIN sessions s ON s.token_hash = connected.value
      JOIN users u ON u.id = s.user_id
-     WHERE s.expires_at > ?2 AND s.password_change_required = 0
-       AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ?3)
+     WHERE ${sessionWindow("s", "?2")} AND s.password_change_required = 0
        AND u.status = 'active' AND u.temporary_password_expires_at IS NULL
        AND s.password_version = u.password_version`
-  ).bind(JSON.stringify([...new Set(tokens)]), now(), now() - SESSION_IDLE_TTL2).all();
+  ).bind(JSON.stringify([...new Set(tokens)]), now()).all();
   return new Set((results || []).map((row) => row.token_hash));
 }
 __name(currentSocketTokens, "currentSocketTokens");
@@ -2830,7 +2817,8 @@ async function prepareSession(userId, env, {
   const tokenHash = await sha256(token);
   const createdAt = now();
   const restricted = temporaryPasswordExpiry !== null;
-  const expiresAt = restricted ? Math.min(createdAt + PASSWORD_CHANGE_SESSION_TTL, temporaryPasswordExpiry) : PERSISTENT_SESSION2;
+  const cutoff = nextLogout(createdAt);
+  const expiresAt = restricted ? Math.min(createdAt + PASSWORD_CHANGE_SESSION_TTL, temporaryPasswordExpiry, cutoff) : cutoff;
   const statement = env.DB.prepare(
     `INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_activity, password_version, password_change_required)
      SELECT ?1, id, ?2, ?3, ?2, password_version, ?4 FROM users
@@ -2843,9 +2831,9 @@ async function prepareSession(userId, env, {
 }
 __name(prepareSession, "prepareSession");
 async function createSession(userId, env) {
-  const { token, statement } = await prepareSession(userId, env);
+  const { token, expiresAt, statement } = await prepareSession(userId, env);
   await statement.run();
-  return token;
+  return { token, expiresAt };
 }
 __name(createSession, "createSession");
 function normalizePhone(value) {
@@ -3215,6 +3203,7 @@ async function connectDirectory(request, env, url) {
   const headers = forwarded.headers;
   headers.delete("Cookie");
   headers.set("x-vdp-directory-token", session?.tokenHash || "");
+  headers.set("x-vdp-directory-expires", String(session?.expiresAt || 0));
   headers.set("x-vdp-directory-user", session?.user.id || "");
   headers.set("x-vdp-directory-role", session?.user.role || "");
   const clientIp = request.headers.get("CF-Connecting-IP") || "";
@@ -3611,8 +3600,7 @@ __name(latestSupportConversationFor, "latestSupportConversationFor");
 var latestSupportConversation = latestSupportConversationFor("c.vendor_id");
 var supportOfflineReplyAllowed = `c.status = 'closed' AND c.id = ${latestSupportConversation}
   AND ${supportAwaitingReply}`;
-var supportVendorSessionFilter = `vs.user_id = c.vendor_id AND vs.expires_at > ?1
-  AND (vs.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(vs.last_activity, vs.created_at) > ?1 - ${SESSION_IDLE_TTL2})
+var supportVendorSessionFilter = `vs.user_id = c.vendor_id AND ${sessionWindow("vs", "?1")}
   AND vs.password_change_required = 0 AND vs.password_version = vu.password_version
   AND vu.temporary_password_expires_at IS NULL AND vu.status = 'active' AND vu.removal_batch IS NULL AND vu.role = 'vendor'`;
 var supportVendorSessionActive = `EXISTS (
@@ -3761,8 +3749,7 @@ __name(supportBroadcast, "supportBroadcast");
 function validSupportSession(userId, tokenHash, roles, time = "?1") {
   return `EXISTS (
     SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.user_id = ${userId} AND s.token_hash = ${tokenHash} AND s.expires_at > ${time}
-      AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ${time} - ${SESSION_IDLE_TTL2})
+    WHERE s.user_id = ${userId} AND s.token_hash = ${tokenHash} AND ${sessionWindow("s", time)}
       AND s.password_change_required = 0 AND s.password_version = u.password_version
       AND u.temporary_password_expires_at IS NULL AND u.status = 'active' AND u.role IN (${roles})
   )`;
@@ -4224,8 +4211,7 @@ async function routeApi(request, env, executionContext) {
   if (path === "/api/session/activity" && method === "PATCH") {
     const session = await touchSession(request, env);
     if (!session) return error("Sesi sudah berakhir. Silakan masuk kembali.", 401);
-    const headers = await renewLoginCookie(request, env, session);
-    return json({ sessionExpiresAt: session.sessionExpiresAt }, 200, headers);
+    return json({ sessionExpiresAt: session.sessionExpiresAt, serverTime: now() });
   }
   if (path === "/api/presence" && method === "GET") {
     return json({ online: await portalOnlineCount(env) });
@@ -4370,7 +4356,6 @@ async function routeApi(request, env, executionContext) {
   }
   if (path === "/api/session" && method === "GET") {
     const session = await getSession(request, env, true);
-    const headers = await renewLoginCookie(request, env, session);
     const recoveryProfile2 = session?.user?.role === "vendor" ? await env.DB.prepare("SELECT email, phone, length(pin_hash)>0 AS has_pin FROM vendor_recovery WHERE user_id = ?").bind(session.user.id).first() : null;
     return json({
       user: session && !session.passwordChangeRequired ? session.user : null,
@@ -4384,8 +4369,9 @@ async function routeApi(request, env, executionContext) {
       passwordChangeRequired: session?.passwordChangeRequired ?? false,
       captchaSiteKey: env.RECAPTCHA_SITE_KEY || null,
       localChallenge: localChallengeEnabled(request, env),
-      registrationConsentVersion: REGISTRATION_CONSENT_VERSION
-    }, 200, headers);
+      registrationConsentVersion: REGISTRATION_CONSENT_VERSION,
+      serverTime: now()
+    });
   }
   if (path === "/api/setup" && method === "POST") {
     if (!await needsSetup(env)) return error("Setup admin sudah pernah dilakukan.", 409);
@@ -4409,10 +4395,10 @@ async function routeApi(request, env, executionContext) {
     } catch {
       return error("Username sudah digunakan atau admin gagal dibuat.", 409);
     }
-    const token = await createSession(id, env);
+    const { token, expiresAt } = await createSession(id, env);
     await audit(env, id, "admin_setup", id);
-    return json({ user: { id, username, name, role: "admin", status: "active" } }, 201, {
-      "set-cookie": cookieHeader(token, SESSION_TTL / 1e3, new URL(request.url).protocol === "https:")
+    return json({ user: { id, username, name, role: "admin", status: "active" }, sessionExpiresAt: expiresAt, serverTime: now() }, 201, {
+      "set-cookie": cookieHeader(token, expiresAt, new URL(request.url).protocol === "https:")
     });
   }
   if (path === "/api/register" && method === "POST") {
@@ -4448,7 +4434,7 @@ async function routeApi(request, env, executionContext) {
     const passHash = await passwordHash(password, salt);
     const id = makeId("u");
     const acceptedAt = now();
-    const { token, tokenHash, statement: sessionStatement } = await prepareSession(id, env);
+    const { token, tokenHash, expiresAt, statement: sessionStatement } = await prepareSession(id, env);
     const detachNotifications = await notificationSessionReplacement(request, env, tokenHash);
     try {
       await env.DB.batch([
@@ -4473,8 +4459,8 @@ async function routeApi(request, env, executionContext) {
       throw err;
     }
     await notifyDirectory(env, { adminChange: true });
-    return json({ user: { id, username, name, role: "vendor", status: "active" } }, 201, {
-      "set-cookie": cookieHeader(token, SESSION_TTL / 1e3, new URL(request.url).protocol === "https:")
+    return json({ user: { id, username, name, role: "vendor", status: "active" }, sessionExpiresAt: expiresAt, serverTime: now() }, 201, {
+      "set-cookie": cookieHeader(token, expiresAt, new URL(request.url).protocol === "https:")
     });
   }
   if (path === "/api/login" && method === "POST") {
@@ -4525,9 +4511,9 @@ async function routeApi(request, env, executionContext) {
     ]);
     if (!inserted.meta.changes) return error("Username atau password salah.", 401);
     await notifyDirectory(env, { adminChange: true });
-    const cookie = cookieHeader(token, Math.min(SESSION_TTL / 1e3, Math.max(0, Math.ceil((expiresAt - now()) / 1e3))), url.protocol === "https:");
+    const cookie = cookieHeader(token, expiresAt, url.protocol === "https:");
     if (temporaryPasswordExpiry !== null) {
-      return json({ passwordChangeRequired: true }, 200, { "set-cookie": cookie });
+      return json({ passwordChangeRequired: true, sessionExpiresAt: expiresAt, serverTime: now() }, 200, { "set-cookie": cookie });
     }
     return json({
       user: {
@@ -4537,7 +4523,7 @@ async function routeApi(request, env, executionContext) {
         role: userRow.role,
         status: userRow.status
       },
-      sessionExpiresAt: null
+      sessionExpiresAt: expiresAt, serverTime: now()
     }, 200, { "set-cookie": cookie });
   }
   if (path === "/api/change-password" && method === "POST") {
@@ -4560,7 +4546,7 @@ async function routeApi(request, env, executionContext) {
     const salt = bytesToB64(crypto.getRandomValues(new Uint8Array(16)));
     const passHash = await passwordHash(password, salt);
     const passwordVersion = session.passwordVersion + 1;
-    const { token, statement } = await prepareSession(session.user.id, env, { passwordVersion, verifiedHash: passHash });
+    const { token, expiresAt, statement } = await prepareSession(session.user.id, env, { passwordVersion, verifiedHash: passHash });
     const changedAt = now();
     const [updated, , , created] = await env.DB.batch([
       env.DB.prepare(
@@ -4571,7 +4557,7 @@ async function routeApi(request, env, executionContext) {
            AND password_version = ?5 AND temporary_password_expires_at > ?3
            AND EXISTS (
              SELECT 1 FROM sessions WHERE token_hash = ?6 AND user_id = users.id
-               AND password_version = users.password_version AND password_change_required = 1 AND expires_at > ?3
+               AND password_version = users.password_version AND password_change_required = 1 AND ${sessionWindow("sessions", "?3")}
            )
          RETURNING id, username, name, role, status`
       ).bind(passHash, salt, changedAt, session.user.id, session.passwordVersion, session.tokenHash),
@@ -4589,7 +4575,7 @@ async function routeApi(request, env, executionContext) {
     const user = updated.results?.[0];
     if (!user || !created.meta.changes) return passwordResetSessionRequired();
     await notifyDirectory(env, { adminChange: true });
-    return json({ user }, 200, { "set-cookie": cookieHeader(token, SESSION_TTL / 1e3, url.protocol === "https:") });
+    return json({ user, sessionExpiresAt: expiresAt, serverTime: now() }, 200, { "set-cookie": cookieHeader(token, expiresAt, url.protocol === "https:") });
   }
   if (path === "/api/logout" && method === "POST") {
     const token = parseCookies(request)[SESSION_COOKIE];
@@ -5121,7 +5107,7 @@ async function routeApi(request, env, executionContext) {
        JOIN topic_passwords tp ON tp.topic_id = ? AND tp.password_digest = ?
        JOIN topics t ON t.id = tp.topic_id
        JOIN projects p ON p.id = t.project_id
-       WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active'
+       WHERE s.token_hash = ? AND ${sessionWindow("s", "?4")} AND u.status = 'active'
          AND t.deleted_at IS NULL AND t.is_hidden = 0 AND p.is_hidden = 0 AND p.status = 'open'
        ON CONFLICT (session_token_hash, topic_id) DO UPDATE SET topic_id = excluded.topic_id`
     ).bind(topicId, candidate, session.tokenHash, now()).run();
@@ -5262,7 +5248,7 @@ async function routeApi(request, env, executionContext) {
        FROM json_each(?1) AS selected JOIN messages m ON m.id = selected.value
        JOIN topics t ON t.id = m.topic_id
        JOIN projects p ON p.id = t.project_id
-       JOIN sessions s ON s.token_hash = ?2 AND s.expires_at > ?3
+       JOIN sessions s ON s.token_hash = ?2 AND ${sessionWindow("s", "?3")}
        JOIN users reader ON reader.id = s.user_id AND reader.status = 'active'
        LEFT JOIN topic_passwords tp ON tp.topic_id = t.id
        LEFT JOIN topic_unlocks tu ON tu.topic_id = tp.topic_id AND tu.session_token_hash = s.token_hash
@@ -5969,11 +5955,10 @@ async function routeApi(request, env, executionContext) {
       FROM portal_presence p
       CROSS JOIN sessions s ON s.token_hash = p.session_hash AND s.user_id = p.user_id
       CROSS JOIN users u ON u.id = p.user_id
-      WHERE p.seen_at >= ?1 AND s.expires_at > ?2 AND s.password_change_required = 0
-        AND (s.expires_at = ${PERSISTENT_SESSION2} OR COALESCE(s.last_activity, s.created_at) > ?3)
+      WHERE p.seen_at >= ?1 AND ${sessionWindow("s", "?2")} AND s.password_change_required = 0
         AND s.password_version = u.password_version AND u.temporary_password_expires_at IS NULL
         AND u.removal_batch IS NULL AND u.status = 'active' AND u.role = 'vendor'
-      GROUP BY p.user_id`).bind(updatedAt - PORTAL_PRESENCE_MS, updatedAt, updatedAt - SESSION_IDLE_TTL2).all();
+      GROUP BY p.user_id`).bind(updatedAt - PORTAL_PRESENCE_MS, updatedAt).all();
     return json({ ok: true, status: "online", serverTime: updatedAt, vendors: vendors.results.map(v => ({
       id: v.user_id, expiresAt: v.seen_at + PORTAL_PRESENCE_MS
     })) });
@@ -6136,7 +6121,13 @@ async function servePortalMusic(request, assets) {
 }
 __name(servePortalMusic, "servePortalMusic");
 var index_default = {
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    if (event.cron === LOGOUT_CRON) {
+      await expireOlderSessions(env.DB, event.scheduledTime);
+      portalCountCache.delete(env.DB);
+      await notifyDirectory(env, { expireSessions: true });
+      return;
+    }
     await syncBidDocuments(env);
   },
   async fetch(request, env, executionContext) {
@@ -6277,7 +6268,7 @@ var ChatRoom = class extends DurableObject {
             if (revoked.has(attachment?.userId)) socket.close(1008, "Session revoked");
             continue;
           }
-          if (!attachment?.expiresAt || attachment.expiresAt <= now()) {
+          if (socketExpired(attachment, now())) {
             socket.close(1008, "Session expired");
             continue;
           }
@@ -6328,7 +6319,7 @@ var ChatRoom = class extends DurableObject {
     const [browser, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, tags);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    server.serializeAttachment({ tokenHash, directory: true });
+    server.serializeAttachment({ tokenHash, directory: true, expiresAt: Number(request.headers.get("x-vdp-directory-expires")) });
     return new Response(null, { status: 101, webSocket: browser });
   }
   async alarm() {
@@ -6339,8 +6330,9 @@ var ChatRoom = class extends DurableObject {
     const bySocket = [];
     for (const socket of sockets) {
       try {
-        const token = socket.deserializeAttachment()?.tokenHash;
-        if (token) bySocket.push([socket, token]);
+        const attachment = socket.deserializeAttachment();
+        if (socketExpired(attachment, now())) { socket.close(1008, "Session expired"); continue; }
+        if (attachment?.tokenHash) bySocket.push([socket, attachment.tokenHash]);
       } catch {
       }
     }
@@ -6359,7 +6351,15 @@ var ChatRoom = class extends DurableObject {
       }
     }
   }
-  async notifyDirectory({ publicChange, announcementChange, adminChange, readerId, sessions, unlockedTopicId, supportVendorId, noticeId }) {
+  async notifyDirectory({ publicChange, announcementChange, adminChange, readerId, sessions, unlockedTopicId, supportVendorId, noticeId, expireSessions }) {
+    if (expireSessions) {
+      for (const socket of this.ctx.getWebSockets("directory")) {
+        try {
+          if (socketExpired(socket.deserializeAttachment(), now())) socket.close(1008, "Session expired");
+        } catch { /* Already closed. */ }
+      }
+      return;
+    }
     let sockets;
     if (publicChange || announcementChange) {
       sockets = this.ctx.getWebSockets("directory");
@@ -6395,7 +6395,10 @@ var ChatRoom = class extends DurableObject {
     const signal = supportVendorId ? '{"type":"support_changed"}' : announcementChange ? ANNOUNCEMENT_SIGNAL : DIRECTORY_SIGNAL;
     for (const socket of sockets) {
       try {
-        if (valid && !valid.has(socket.deserializeAttachment()?.tokenHash)) {
+        const attachment = socket.deserializeAttachment();
+        if (socketExpired(attachment, now())) {
+          socket.close(1008, "Session expired");
+        } else if (valid && !valid.has(attachment?.tokenHash)) {
           socket.close(1008, "Session revoked");
         } else {
           socket.send(signal);
@@ -6420,7 +6423,7 @@ var ChatRoom = class extends DurableObject {
           socket.close(1008, "Topic deleted");
           return;
         }
-        if (!attachment?.expiresAt || attachment.expiresAt <= now()) {
+        if (socketExpired(attachment, now())) {
           socket.close(1008, "Session expired");
         } else if (!attachment.tokenHash || !await getSessionByHash(attachment.tokenHash, this.env)) {
           socket.close(1008, "Session revoked");

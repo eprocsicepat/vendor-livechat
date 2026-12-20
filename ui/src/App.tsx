@@ -13,6 +13,7 @@ import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
 import AppSidebar from './components/AppSidebar';
 import {MenuGuide} from './components/navigation/MenuGuide';
+import {watchSessionExpiry} from './sessionExpiry';
 import {useAuctionBadge} from './auctionBadge';
 import {useNativeNotifications} from './nativeNotifications';
 import {setBadgeAccount} from './unread';
@@ -41,6 +42,7 @@ export default function App() {
   const [agentPresence,setAgentPresence]=useState<{accountId:string;vendors:Record<string,number>}|null>(null);
   const [restricted,setRestricted]=useState(false);
   const [captcha,setCaptcha]=useState({captchaSiteKey:'',localChallenge:false});
+  const cancelExpiry=useRef<(() => void) | undefined>(undefined);
   const [sessionAttempt,setSessionAttempt]=useState(0);
   const [sessionFailed,setSessionFailed]=useState(false);
   const [ready,setReady]=useState(false);
@@ -51,11 +53,12 @@ export default function App() {
     api('session').then(session=>{
       if(!current)return;
       setCaptcha({captchaSiteKey:session.captchaSiteKey || '',localChallenge:session.localChallenge===true});
+      if(session.user || session.passwordChangeRequired) cancelExpiry.current=watchSessionExpiry(session);
       setPerson(session.user || null);
       setRestricted(Boolean(session.passwordChangeRequired));
       setReady(true);
     }).catch(()=>{if(current)setSessionFailed(true)});
-    return ()=>{current=false};
+    return ()=>{current=false;cancelExpiry.current?.()};
   },[sessionAttempt]);
   useEffect(()=>{
     if(!person || restricted || page!=='live-chat')return;
@@ -193,7 +196,7 @@ export default function App() {
   const vendors:VendorContact[]=rows.filter(p=>p.role==='vendor').map(p=>({...p,company:p.name,baseTime:'',baseUnread:0,basePreview:'',assignedProcurementId:'',defaultMessages:[]}));
   const procurementMembers:ProcurementMember[]=rows.filter(p=>p.role==='procurement').map(p=>({...p,title:'Procurement',section:'Tim Procurement'}));
   async function logout(destination:'home'|'login'='home'){
-    try {await api('logout',{});setPerson(null);setPeople([]);setRestricted(false);location.hash=destination==='home'?'/':'/login';setPage(destination);setError('');}catch(e){setError(String(e));}
+    try {await api('logout',{});cancelExpiry.current?.();setPerson(null);setPeople([]);setRestricted(false);location.hash=destination==='home'?'/':'/login';setPage(destination);setError('');}catch(e){setError(String(e));}
   }
   function navigate(next:PageRoute){
     if(person && next==='login'){void logout('login');return;}
