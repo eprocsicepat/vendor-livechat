@@ -122,13 +122,18 @@ def exercise(browser, role, w, h):
         p.locator(PANEL+' article').first.wait_for()
         assert any(q.get('mode')==['summary'] and q.get('search')==['3000'] and
                    q.get('shipping')==['partial'] and q.get('from') and q.get('to') for q in calls)
-        tap(p,'.dash-reset')
+        # Reset must clear the debounced search before either PO request is sent.
+        calls.clear()
+        with p.expect_request(lambda r: 'mode=orders' in r.url and 'search=' not in r.url):
+            tap(p,'.dash-reset')
+        p.locator(PANEL+' article').first.wait_for()
+        assert not any('search' in q or 'shipping' in q for q in calls), calls
         assert not any(p.input_value('#dash-'+key) for key in ('start-date','end-date','po-search','shipping'))
         open_card('sla')
         p.select_option('#dash-sla','PASS')
         sla('100%')
         p.select_option('#dash-sla','FAIL')
-        assert p.locator('[data-card="sla"] .dash-value').inner_text().strip() == '0%'
+        p.locator('[data-card="sla"] .dash-value').get_by_text('0%',exact=True).wait_for()
         tap(p,'.dash-reset')
         sla('31,1%')
         open_card('bids')
