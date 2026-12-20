@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 232" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="distant" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#91c3f8"/><stop offset="1" stop-color="#7fb6ed" stop-opacity=".35"/></linearGradient>
+        <linearGradient id="cloud" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ffffff" stop-opacity=".65"/></linearGradient>
+        <linearGradient id="fog" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".98"/></linearGradient>
+        <pattern id="windows" width="10" height="11" patternUnits="userSpaceOnUse"><rect x="3" y="3" width="4" height="6" rx="1" fill="#f5fdff" opacity=".64"/></pattern>
+        <path id="blocks" d="M0 146h14v-8h21v8h6v65h9v-24h25v-20h21v14h12v-7h10v-19h22v22h12v21h7v-25h10v-27h26v32h16v-15h5v-9h9v-8h4v8h9v9h5v28h9v-19h20v-15h20v-19h6v-6h12v6h7v57h10v-24h29v15h15v-28h16v12h13v-8h17v-27h10v-7h15v46h5v-25h8v-30h6v-7h16v7h6v116H0Z"/>
+        <path id="spark" d="M0 -8Q.9 -1 6.6 0Q.9 1 0 8Q-.9 1 -6.6 0Q-.9 -1 0 -8Z"/>
+      </defs>
+      <g fill="url(#cloud)">
+        <path d="M-14 96v-33q14-13 29 2c8-24 39-22 42 3q19-1 20 17 13-2 16 11Z" opacity=".82"/>
+        <path d="M180 152q5-16 22-13c1-24 31-33 45-12 9-15 38-6 36 10q20 0 22 15Z" opacity=".75"/>
+        <path d="M382 83q1-13 17-13 3-18 23-15 6-32 39-30 21 1 28 20v38Z" opacity=".9"/>
+        <path d="M93 33q1-9 10-8c3-11 19-11 23 0q11-1 12 8Z" opacity=".53"/>
+      </g>
+      <path fill="#a6d4fe" fill-opacity=".52" d="M0 169h21v-41h15v-10h12v18h27v-15h22v42h12v-29h22v-19h24v49h9v-28h17v-9h12v31h13v-19h23v31h14v-47h8v-6h14v-12h3v12h8v16h10v-28h20v-7h17v56h11v-16h39v-27h20v8h62v-21h21v29h18v109H0Z"/>
+      <use href="#blocks" fill="url(#distant)" opacity=".83"/><use href="#blocks" fill="url(#windows)"/>
+      <path d="M-6 183q16-16 33-2 26-24 47 8 25-7 36 18 13-23 39-13 22-32 60-3 29-19 45 0 25-35 66-11l100 3q19-28 44-21 14-20 33-8v90H-6Z" fill="#c8e6ff"/>
+      <path d="M-12 213q14-25 42-19 18-25 47 1 16-1 25 13 27-9 45 8 17-19 42-11 11-17 36-10 21-28 55-7 35-18 59 11l88 11q17-21 30-17 10-21 38-15v56H-12Z" fill="url(#cloud)"/>
+      <path d="M0 205h480v28H0Z" fill="url(#fog)"/>
+      <g fill="white"><use href="#spark" x="44" y="31"/><use href="#spark" x="302" y="29"/><use href="#spark" x="208" y="111"/><use href="#spark" x="453" y="106"/><circle cx="20" cy="36" r="2"/><circle cx="158" cy="25" r="2.5"/><circle cx="284" cy="53" r="2.2"/><circle cx="235" cy="96" r="2"/><circle cx="428" cy="19" r="2.8"/></g>
+</svg>

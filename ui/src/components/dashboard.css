@@ -18,6 +18,20 @@ html[data-portal-theme=dark] .pv-dashboard {
   display:flex;flex-direction:column;gap:var(--dash-gap);
   min-width:0;container:dashboard / inline-size;
 }
+.pv-dashboard .dash-heading {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
+  color:var(--spm-ink);line-height:1.1
+}
+.dash-heading h1 {font-size:1.25rem;font-weight:700;letter-spacing:-.025em}
+.dash-heading button {
+  display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:6px 12px;
+  border:1px solid var(--spm-rule);border-radius:12px;background:var(--dash-control);
+  font-size:.9rem;font-weight:600;cursor:pointer
+}
+.dash-heading button:hover {color:var(--spm-accent)}
+@media(max-height:520px) and (min-width:680px) {
+  .pv-dashboard .dash-heading button {min-height:30px}
+}
 #root .pv-dashboard .dash-filters {
   display:flex;align-items:end;flex-wrap:wrap;gap:10px;flex:none;min-width:0
 }
@@ -202,4 +216,9 @@ html[data-portal-theme=dark] .pv-dashboard {
 }
 @media (prefers-reduced-transparency:reduce),(forced-colors:active) {
   #root .pv-dashboard {--dash-control:var(--spm-solid);--dash-track:var(--spm-solid)}
+}
+
+/* Keep the filter controls clear of the moving menu on narrow and short screens. */
+@media screen and (max-width:767px), screen and (max-height:520px) {
+  #root .pv-dashboard .dash-content .dash-filters {padding-inline:12px}
 }

@@ -1,5 +1,6 @@
 import {getAuctionBadge} from '../auctionBadge';
 import {availableLinks} from '../portalLinks';
+import {useMenuGuide} from './navigation/MenuGuide';
 import {navigation} from './navigation/rail';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
@@ -27,7 +28,7 @@ export interface AppSidebarProps {
 type SettingDetailId = 'profile' | 'account' | 'privacy' | 'notif' | 'shortcuts' | 'help';
 
 interface SettingsMenuItem {
-  id: SettingDetailId | 'chat';
+  id: SettingDetailId | 'chat' | 'menu-guide';
   icon: string;
   title: string;
   subtitle: string;
@@ -108,6 +109,7 @@ export default function AppSidebar({
   onNavigate,
   onSignOut,
 }: AppSidebarProps) {
+  const showGuide = useMenuGuide();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const [activeSettingTab, setActiveSettingTab] = useState<SettingDetailId | null>(null);
@@ -161,6 +163,17 @@ export default function AppSidebar({
 
 
   const settingsItems: SettingsMenuItem[] = [
+    {
+      id: 'menu-guide',
+      icon: 'bi-compass',
+      title: 'Panduan menu',
+      subtitle: 'Cara membuka menu lewat ikon laba-laba',
+      action: () => {
+        setSettingsOpen(false);
+        setSettingsQuery('');
+        showGuide();
+      },
+    },
     {
       id: 'profile',
       icon: 'bi-person-circle',
