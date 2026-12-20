@@ -141,10 +141,25 @@ function applyTheme(theme){
   timelineFrame?.contentWindow?.postMessage({type:"portal-theme",theme},location.origin);
 }
 
+// Use the same per-account key as the parent portal. Ignore the old shared preference.
+function themeKey(){
+  return state.user?.id ? "vdp-theme:v2:"+state.user.id : null;
+}
+function syncAccountTheme(){
+  const key=themeKey();
+  let dark=false;
+  try{dark=!!key&&localStorage.getItem(key)==="dark"}catch{}
+  applyTheme(dark?"dark":"light");
+}
+window.addEventListener("storage",event=>{
+  if(event.key===null||event.key===themeKey())syncAccountTheme();
+});
+
 function toggleTheme(){
   const next=document.documentElement.dataset.theme==="light"?"dark":"light";
   applyTheme(next);
-  try{localStorage.setItem("vdp-theme",next)}catch{}
+  const key=themeKey();
+  try{if(key)localStorage.setItem(key,next)}catch{}
 }
 
 const announcementBar=$("#portal-announcement");
@@ -4035,8 +4050,6 @@ async function init(){
     footer.innerHTML = footerVisible() ? portalFooter() : "";
   }
   try{
-    const savedTheme=localStorage.getItem("vdp-theme");
-    applyTheme(savedTheme==="dark"?"dark":"light");
     const view=JSON.parse(localStorage.getItem("vdp-directory-view"));
     if(["all","open","closed"].includes(view?.status))state.projectStatusFilter=view.status;
     if(["new","active","name"].includes(view?.sort))state.projectSort=view.sort;
@@ -4048,6 +4061,7 @@ async function init(){
     const session=await readStartupSession();
     state.captchaSiteKey=session.captchaSiteKey;state.localChallenge=session.localChallenge;state.user=session.user;state.vendorProfile=session.vendorProfile;state.needsSetup=session.needsSetup;
     state.passwordChangeRequired=session.passwordChangeRequired===true;
+    syncAccountTheme();
     scheduleSessionExpiry(session.sessionExpiresAt,session.serverTime);
     void refreshPortalPresence();
     if(state.passwordChangeRequired){await route();return}

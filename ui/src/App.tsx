@@ -5,7 +5,7 @@ import FeatureView from './components/FeatureView';
 import ReverseAuctionReal from './components/ReverseAuctionReal';
 import SavingPage from './components/SavingPage';
 import TopikReal from './components/TopikReal';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import DashboardPage from './components/DashboardPage';
 import PortalPet from './components/DashboardPet';
 import LiveChatReal from './components/LiveChatReal';
@@ -40,6 +40,20 @@ function isDashboardRoute(page:PageRoute):page is 'login'|'dashboard'|'vendor'|'
 export default function App() {
   const [people,setPeople]=useState<Person[]>([]);
   const [person,setPerson]=useState<Person|null>(null);
+  // Each account starts in light mode. Only an explicit choice for this account
+  // may override it, including a change made inside the notifications frame.
+  useLayoutEffect(()=>{
+    const key=person?.id ? 'vdp-theme:v2:'+person.id : null;
+    function sync(){
+      let dark=false;
+      try{dark=!!key && localStorage.getItem(key)==='dark';}catch{ /* Light is the fallback. */ }
+      document.documentElement.dataset.portalTheme=dark?'dark':'light';
+    }
+    function changed(e:StorageEvent){if(e.key===key || e.key===null)sync();}
+    sync();
+    window.addEventListener('storage',changed);
+    return ()=>window.removeEventListener('storage',changed);
+  },[person?.id]);
   const [agentPresence,setAgentPresence]=useState<{accountId:string;vendors:Record<string,number>}|null>(null);
   const [guideOpen,setGuideOpen]=useState(false);
   const [restricted,setRestricted]=useState(false);

@@ -10,5 +10,3 @@ if (window.location.pathname !== '/') {
 if('serviceWorker' in navigator)window.addEventListener('load',()=>{void navigator.serviceWorker.register('/sw.js').catch(()=>{});});
 
 createRoot(document.getElementById('root')!).render(<App/>);
-function syncPortalTheme(){document.documentElement.dataset.portalTheme=localStorage.getItem('vdp-theme')||'light'}
-window.addEventListener('storage',syncPortalTheme);syncPortalTheme();
