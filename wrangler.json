@@ -76,6 +76,7 @@
   "base_dir": "./worker",
   "find_additional_modules": true,
   "vars": {
+    "DASH_SAP_LIVE": "1",
     "GOOGLE_DRIVE_ALLOW_MANAGED_FOLDER": "true",
     "GOOGLE_DRIVE_FOLDER_ID": "153urv6iX1i6vmsIDHFtvUq02ZbcI_aTf",
     "GOOGLE_REDIRECT_URI": "https://vendor-livechat.eprocsicepat.workers.dev/api/auctions/drive/callback"
