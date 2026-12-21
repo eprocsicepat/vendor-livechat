@@ -17,7 +17,7 @@ async function selectFiles(connection, host, keys) {
   const placeholders = keys.map((_, i) => '$' + (i + 1)).join(',');
   const api = host.replace(/^[^.]+\./, 'api.');
   const response = await fetch('https://' + api + '/sql', {
-    method:'POST', redirect:'error', signal:AbortSignal.timeout(15000),
+    method:'POST', redirect:'manual', signal:AbortSignal.timeout(15000),
     headers:{
       'Content-Type':'application/json', 'Neon-Connection-String':connection,
       'Neon-Raw-Text-Output':'true', 'Neon-Array-Mode':'true'

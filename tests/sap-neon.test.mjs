@@ -39,7 +39,7 @@ test('read current publication via Neon, recheck vendor mapping on cache hits an
     calls++;
     assert.equal(url,'https://api.c-1.example.aws.neon.tech/sql');
     assert.equal(options.headers['Neon-Connection-String'],env.DASH_SAP_READ_URL);
-    assert.equal(options.redirect,'error');
+    assert.equal(options.redirect,'manual');
     assert.ok(!Object.keys(options.headers).some(key=>/cookie/i.test(key)));
     const {query,params}=JSON.parse(options.body);
     assert.match(query,/^SELECT key, payload FROM public.livechat_sap_source/);
