@@ -22,6 +22,10 @@ export async function serveReoDashboard(request,env,user){
       return Response.json(result,{headers:{'Cache-Control':'private, no-store','X-PO-Source':'dash'}});
     }catch(error){
       if(error instanceof ReoError)return failure(error.status,error.code);
+      const known=/^(sql-\d{3}-(?:HTTP|[A-Z0-9]{5})|rows-[14]|format|size|configuration|index|revision|report|INVALID_SAP_SOURCE|source)$/;
+      const stage=known.test(error.message)?error.message:error instanceof TypeError?'runtime':'unavailable';
+      console.warn('SAP reader unavailable',stage);
+      if(user.role==='admin')return Response.json({error:'SERVICE_UNAVAILABLE',stage},{status:503,headers:{'Cache-Control':'no-store'}});
       return failure(503,'SERVICE_UNAVAILABLE');
     }
   }
