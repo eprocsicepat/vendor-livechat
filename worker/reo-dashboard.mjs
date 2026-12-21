@@ -1,4 +1,6 @@
-import {signServiceRequest} from './reo-protocol.mjs';
+import {signServiceRequest,ReoError} from './reo-protocol.mjs';
+import {readSap} from './sap-neon.mjs';
+import {renderSapDashboard} from './sap-dashboard.mjs';
 const endpoint='https://pct-reo-production.vendor-livechat.workers.dev/api/procurement/dashboard';
 const failure=(status,error)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
 export async function serveReoDashboard(request,env,user){
@@ -9,6 +11,19 @@ export async function serveReoDashboard(request,env,user){
   if(!staff){
     supplier=await env.DB.prepare('SELECT supplier_code FROM vendor_supplier_map WHERE user_id=?').bind(user.id).first('supplier_code');
     if(!supplier)return failure(403,'SUPPLIER_UNASSIGNED');
+  }
+  if(env.DASH_SAP_READ_URL){
+    try{
+      const params=new URL(request.url).searchParams;
+      const scope={role:staff?'internal':'vendor',vendor_id:supplier};
+      const snapshot=await readSap(env.DASH_SAP_READ_URL);
+      const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+      const result=renderSapDashboard(snapshot,scope,params,today);
+      return Response.json(result,{headers:{'Cache-Control':'private, no-store','X-PO-Source':'dash'}});
+    }catch(error){
+      if(error instanceof ReoError)return failure(error.status,error.code);
+      return failure(503,'SERVICE_UNAVAILABLE');
+    }
   }
   if(!env.REO_DASHBOARD_HMAC)return failure(503,'SERVICE_UNAVAILABLE');
   const target=new URL(endpoint);target.search=new URL(request.url).search;
