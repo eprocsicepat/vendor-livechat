@@ -12,9 +12,12 @@ export async function serveReoDashboard(request,env,user){
     supplier=await env.DB.prepare('SELECT supplier_code FROM vendor_supplier_map WHERE user_id=?').bind(user.id).first('supplier_code');
     if(!supplier)return failure(403,'SUPPLIER_UNASSIGNED');
   }
-  if(env.DASH_SAP_READ_URL){
+  const probe=user.role==='admin' && new URL(request.url).searchParams.get('check_dash')==='1';
+  if(probe||env.DASH_SAP_LIVE==='1'){
+    if(!env.DASH_SAP_READ_URL)return failure(503,'DASH_NOT_CONFIGURED');
     try{
       const params=new URL(request.url).searchParams;
+      if(probe)params.delete('check_dash');
       const scope={role:staff?'internal':'vendor',vendor_id:supplier};
       const snapshot=await readSap(env.DASH_SAP_READ_URL);
       const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);

@@ -33,7 +33,7 @@ test('the portal and the legacy service assess MB51 identically',()=>{
 
 test('read current publication via Neon, recheck vendor mapping on cache hits and never proxy client data',async t=>{
   let mapped='001', calls=0, change=false;
-  const env={DB:{prepare:()=>({bind:()=>({first:()=>mapped})})},
+  const env={DASH_SAP_LIVE:'1',DB:{prepare:()=>({bind:()=>({first:()=>mapped})})},
     DASH_SAP_READ_URL:'postgresql://livechat_sap_reader:mock@ep-demo-pooler.c-1.example.aws.neon.tech/demo?sslmode=require'};
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     calls++;
@@ -47,7 +47,7 @@ test('read current publication via Neon, recheck vendor mapping on cache hits an
     return Response.json({rows:params.map(k=>[k,change&&params.length>1&&k===index?'new':fixtures[k]])});
   });
   const get=(query,user={role:'vendor',id:'a'})=>serveReoDashboard(
-    new Request('https://example.test/api/procurement/dashboard?'+query,{headers:{cookie:'private'}}),env,user);
+    new Request('https://example.test/api/procurement/dashboard?'+query+(user?.role==='admin'?'&check_dash=1':''),{headers:{cookie:'private'}}),env,user);
   assert.equal((await get('mode=orders',null)).status,401);
   assert.equal(calls,0);
   const response=await get('mode=summary');
