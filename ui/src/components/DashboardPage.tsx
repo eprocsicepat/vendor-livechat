@@ -230,7 +230,7 @@ export default function DashboardPage(props: Props) {
           </button>)}
         </section>
         <section id="dash-detail" key={detail ?? 'empty'} data-kpi={detail ?? 'empty'} aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>
-        {detail==='sla'&&props.poScope&&delivery?<><DeliveryPanel vendorsByPo={vendorsByPo} counts={delivery} outstanding={selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items} samples={samples}/>
+        {detail==='sla'&&props.poScope&&delivery?<><DeliveryPanel key={JSON.stringify([countKey,selectedSla])} vendorsByPo={vendorsByPo} counts={delivery} outstanding={selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items} samples={samples}/>
         {filterSla&&samples?.length===0&&<p className="mt-3 text-sm">Tidak ada item PO yang sesuai dengan filter.</p>}</>:detail?<>{!(detail==='po'&&props.poScope)&&<div className="flex flex-wrap gap-2 justify-between items-center pb-3 border-b border-[#dee2e6]">
            <div><span className="text-xs text-[#d01f3c] font-bold uppercase">Rincian KPI</span><small className="ml-2 text-[#6c757d]">· {periodLabel}</small>
              <h2 className="font-bold">Rincian {cards.find(c=>c.id===detail)?.label}</h2></div>

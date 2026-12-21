@@ -1,3 +1,5 @@
+import {useState} from 'react';
+
 export type DeliveryCounts = Record<'PASS'|'FAIL'|'UNVERIFIED'|'PENDING'|'EXCLUDED',number>;
 export type DeliverySample = {
   po_no:string; po_date?:string|null; item:string; description?:string|null; target:string|null; qty:number; open_qty?:number|null; uom:string;
@@ -39,6 +41,7 @@ export default function DeliveryPanel({counts,samples,outstanding,vendorsByPo}:{
   vendorsByPo?:Map<string,string>;
   counts:DeliveryCounts; outstanding?:number; samples?:DeliverySample[];
 }) {
+  const [pageIndex,setPageIndex]=useState(0);
   const assessed=counts.PASS+counts.FAIL;
   const total=assessed+counts.PENDING+counts.UNVERIFIED+counts.EXCLUDED;
   const ratio=assessed?counts.PASS/assessed:0;
@@ -52,6 +55,13 @@ export default function DeliveryPanel({counts,samples,outstanding,vendorsByPo}:{
   const newestFirst = Array.from(orders).sort(([poA, itemsA], [poB, itemsB]) =>
     (itemsB[0].po_date ?? '').localeCompare(itemsA[0].po_date ?? '') || poB.localeCompare(poA)
   );
+  // Paginate whole orders only. All delivery counts above still cover the full filter.
+  const pageSize=25;
+  const pages=Math.ceil(orders.size/pageSize);
+  const page=Math.min(pageIndex,Math.max(0,pages-1));
+  const start=page*pageSize;
+  const visible=newestFirst.slice(start,start+pageSize);
+  const pageButton='rounded border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50';
   return <section aria-label="SLA Pengiriman" className="@container text-slate-900">
     <div className="mb-5 grid items-center gap-5 @min-[34rem]:grid-cols-[1fr_2fr]">
       <div><strong className="text-3xl">{assessed?ratio.toLocaleString('id-ID',{style:'percent',maximumFractionDigits:1}):'Belum dinilai'}</strong>
@@ -65,7 +75,15 @@ export default function DeliveryPanel({counts,samples,outstanding,vendorsByPo}:{
     {(['PENDING','UNVERIFIED','EXCLUDED'] as const).map(key=>counts[key]>0&&<p key={key}>{labels[key]} · {counts[key]}</p>)}
     {flagged>0&&<p className="mt-2 text-sm text-amber-800">Perlu verifikasi · {flagged} item dengan target sebelum tanggal PO</p>}
     {outstanding!=null&&<p className="mt-2 text-sm font-semibold">Outstanding pengiriman SAP · {outstanding.toLocaleString('id-ID')} item PO</p>}
-    {orders.size>0&&<div className="mt-3 space-y-3">{newestFirst.map(([po,items])=><article key={po} aria-label={'PO '+po} className="rounded-md border border-slate-200 p-3">
+    {pages>1&&<nav aria-label="Halaman rincian SLA" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="mr-auto" aria-live="polite">PO {start+1}–{start+visible.length} dari {orders.size.toLocaleString('id-ID')}</span>
+      <button type="button" className={pageButton} disabled={page===0} onClick={()=>setPageIndex(page-1)}>Sebelumnya</button>
+      <select aria-label="Pilih halaman SLA" className={pageButton} value={page} onChange={event=>setPageIndex(Number(event.target.value))}>
+        {Array.from({length:pages},(_,i)=><option key={i} value={i}>{i+1} / {pages}</option>)}
+      </select>
+      <button type="button" className={pageButton} disabled={page+1>=pages} onClick={()=>setPageIndex(page+1)}>Berikutnya</button>
+    </nav>}
+    {orders.size>0&&<div className="mt-3 space-y-3">{visible.map(([po,items])=><article key={po} aria-label={'PO '+po} className="rounded-md border border-slate-200 p-3">
       <header className="mb-2 flex flex-wrap gap-x-5 text-sm">
         <span>PO <strong>{po}</strong></span>
         <span>Tanggal PO <strong>{items[0].po_date?formatDate(items[0].po_date):'—'}</strong></span>
