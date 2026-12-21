@@ -1,5 +1,5 @@
 import {deliveryMb51} from './sap-mb51.mjs';
-import {packJson, unpackJson, ReoError, requireThat} from './reo-protocol.mjs';
+import {packJson, unpackJson, ReoError, requireThat, sha256} from './reo-protocol.mjs';
 
 const pageSize = 25;
 const shippingFilters = {
@@ -14,52 +14,64 @@ function validDay(day) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
 }
 
-function readCursor(key, version) {
-  if (key === null) return null;
+// A cursor only identifies a page in an immutable, authorized result. The
+// digest detects stale context; access is always enforced on the rows below.
+async function pageCursor(context, page) {
+  const tag = await sha256(new TextEncoder().encode(JSON.stringify([context, page])));
+  return packJson({page, tag});
+}
+
+async function readPage(key, context) {
+  if (key === null) return 0;
   requireThat(key.length > 0 && key.length <= 2048, 400, 'INVALID_CURSOR');
   let cursor;
   try { cursor = unpackJson(key); } catch { throw new ReoError(400, 'INVALID_CURSOR'); }
-  requireThat(cursor?.version === version, 409, 'STALE_CURSOR');
-  requireThat(validDay(cursor.date) && typeof cursor.po === 'string' && /^\d+$/.test(cursor.po),
+  // Open tabs may still hold a cursor issued before scope-aware pagination.
+  if (cursor?.version && cursor.date && cursor.po) throw new ReoError(409, 'STALE_CURSOR');
+  requireThat(Number.isSafeInteger(cursor?.page) && cursor.page > 0 && typeof cursor.tag === 'string',
     400, 'INVALID_CURSOR');
-  return cursor;
+  requireThat(key === await pageCursor(context, cursor.page), 409, 'STALE_CURSOR');
+  return cursor.page;
 }
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const byItem = (a, b) => a.po_item.length - b.po_item.length || compare(a.po_item, b.po_item);
 const byOrder = (a, b) => compare(b.po_date, a.po_date) || compare(b.po_no, a.po_no);
 
-function orderPage(scoped, matching, internal, version, shipping) {
+async function orderPage(scoped, matching, scope, version, filters, key) {
+  const context = [version, scope.role, scope.actor, scope.vendor_id, filters];
+  const page = await readPage(key, context);
+  const ids = [...new Set(matching.sort(byOrder).map(line => line.po_no))];
+  const start = page * pageSize;
+  requireThat(page === 0 || start < ids.length, 409, 'STALE_CURSOR');
   const orders = new Map();
-  let more = false;
-  for (const {po_no, po_date} of matching.sort(byOrder)) {
-    if (orders.has(po_no)) continue;
-    if (orders.size === pageSize) { more = true; break; }
-    orders.set(po_no, {po_no, po_date, items: [], totals: [], item_count: 0});
+  for (const po_no of ids.slice(start, start + pageSize)) {
+    orders.set(po_no, {po_no, items: [], totals: [], item_count: 0});
   }
 
-  // The header counts and totals cover the whole authorized PO, even if a
-  // shipping filter hides some of its items. Never rejoin against all suppliers.
+  // Headers cover the whole authorized PO. Items use the exact same predicate
+  // as the summary, including when only some lines match a purchasing group.
+  const visible = new Set(matching);
   const details = scoped.filter(line => orders.has(line.po_no)).sort(byItem);
   for (const line of details) {
     const header = orders.get(line.po_no);
+    header.po_date = line.po_date;
     header.item_count++;
-    if (internal) header.vendor_name = line.vendor_name;
+    if (scope.role === 'internal') header.vendor_name = line.vendor_name;
     let total = header.totals.find(([currency]) => currency === line.currency);
     if (!total) {
       total = [line.currency, 0];
       header.totals.push(total);
     }
     total[1] += line.net_value;
-    if (shipping && !shipping(line)) continue;
+    if (!visible.has(line)) continue;
     const {po_item, description, item_text, sap_delivery_date, order_milli, uom,
       sap_open_milli, invoice_qty, net_price, net_value, currency} = line;
     header.items.push({po_item, description, item_text, sap_delivery_date, order_milli,
       uom, sap_open_milli, invoice_qty, net_price, net_value, currency});
   }
   const data = [...orders.values()];
-  const last = data.at(-1);
-  const next_cursor = more ? packJson({version, date: last.po_date, po: last.po_no}) : null;
+  const next_cursor = start + pageSize < ids.length ? await pageCursor(context, page + 1) : null;
   return {data, meta: {version, next_cursor}};
 }
 
@@ -86,7 +98,7 @@ function summary(matching, internal, version, asOf) {
     meta: {version}};
 }
 
-export function renderSapDashboard({version, lines}, scope, params, asOf) {
+export async function renderSapDashboard({version, lines}, scope, params, asOf) {
   const internal = scope?.role === 'internal';
   requireThat(internal ? scope.vendor_id == null :
     scope?.role === 'vendor' && typeof scope.vendor_id === 'string' &&
@@ -106,18 +118,16 @@ export function renderSapDashboard({version, lines}, scope, params, asOf) {
   const ship = params.get('shipping');
   requireThat(search.length <= 100 && (!ship || Object.hasOwn(shippingFilters, ship)), 400, 'INVALID_FILTER');
   const shipping = ship ? shippingFilters[ship] : null;
-  const cursor = readCursor(params.get('cursor'), version);
 
   const scoped = internal ? lines : lines.filter(line => line.vendor_id === scope.vendor_id);
   const matching = scoped.filter(line => {
     if (from && line.po_date < from || to && line.po_date > to) return false;
-    if (cursor && (line.po_date > cursor.date || line.po_date === cursor.date && line.po_no >= cursor.po)) return false;
     if (shipping && !shipping(line)) return false;
     return !search || line.po_no.includes(search) ||
       (line.vendor_name ?? '').toLowerCase().includes(search) ||
       (line.pgr ?? '').toLowerCase().includes(search);
   });
   return mode === 'orders'
-    ? orderPage(scoped, matching, internal, version, shipping)
+    ? orderPage(scoped, matching, scope, version, [from, to, search, ship || null], params.get('cursor'))
     : summary(matching, internal, version, asOf);
 }

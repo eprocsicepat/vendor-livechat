@@ -5731,7 +5731,7 @@ async function routeApi(request, env, executionContext) {
     const isVendor = target.role === "vendor";
     const hasCode=Boolean(body && Object.hasOwn(body,"supplier_code"));
     const code=hasCode && typeof body.supplier_code==="string" ? body.supplier_code.trim() : "";
-    if(hasCode && (!isVendor || typeof body.supplier_code!=="string" || (code && !/^[0-9]{1,20}$/.test(code))))return error("Kode supplier SAP harus terdiri dari 1–20 digit.",400);
+    if(hasCode && (!isVendor || typeof body.supplier_code!=="string" || (body.supplier_code && !/^(?!0+$)[0-9]{1,10}$/.test(code))))return error("Kode supplier SAP harus 1–10 digit dan tidak boleh semuanya nol.",400);
     const name = isVendor ? vendorDisplayName(body?.name) : procurementDisplayName(body?.name);
     if (!name) {
       return error(isVendor ? "Gunakan format Nama Perusahaan - Nama Anda, maksimal 120 karakter." : "Nama harus 3\u2013120 karakter.");

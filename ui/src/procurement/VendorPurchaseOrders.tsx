@@ -29,6 +29,9 @@ export function VendorPoList({rows,procurement=false}:{rows:PoHeader[];procureme
         <span>Tanggal PO <strong>{displayPoDate(po.po_date)}</strong></span>
         {procurement&&<span>Vendor <strong>{po.vendor_name||po.vendor_id}</strong></span>}
           <span>Total nilai PO <strong>{po.totals?.map(([currency,minor])=>money(minor,currency)).join(' · ')||'—'}</strong></span>
+          {po.items && po.items.length<po.item_count && <span className="text-slate-600">
+            Filter menampilkan {po.items.length} dari {po.item_count} item. Total mencakup seluruh PO.
+          </span>}
       </header>
       <div className="@container">
         <table className="block w-full text-left text-sm @min-[60rem]:table">

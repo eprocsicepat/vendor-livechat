@@ -1327,7 +1327,7 @@ function editAccountNameModal(id){
     <form data-form="edit-account-name" data-id="${esc(id)}">
       ${user.role==="procurement"?`<label class="field">Username<input class="input" name="username" minlength="3" maxlength="30" required value="${esc(user.username)}"></label>`:""}
       <div class="field"><label for="account-display-name">Nama akun</label><input id="account-display-name" class="input" name="name" value="${esc(user.name)}" required minlength="3" maxlength="120"></div>
-      ${user.role==="vendor"?`<label class="field">Kode supplier SAP<input class="input" name="supplier_code" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" value="${esc(user.supplier_code||"")}"><small>Kode ini menentukan PO yang dapat dilihat vendor. Kosongkan untuk mencabut akses PO.</small></label>`:""}
+      ${user.role==="vendor"?`<label class="field">Kode supplier SAP<input class="input" name="supplier_code" inputmode="numeric" value="${esc(user.supplier_code||"")}"><small>Cocokkan 1–10 digit dengan daftar resmi SAP. Kode tidak boleh semuanya nol. Kosongkan untuk mencabut akses PO dan SLA.</small></label>`:""}
       <div id="form-error" role="alert"></div>
       <div class="form-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>
     </form>`);
@@ -3281,6 +3281,12 @@ async function handleForm(form){
     if(kind==="edit-account-name"){
       const actor=state.user;
       if(actor?.role!=="admin")return;
+      // Omit unchanged mappings, including legacy codes, when editing the name.
+      const supplier=form.elements.namedItem("supplier_code");
+      if(supplier && values.supplier_code===supplier.defaultValue)delete values.supplier_code;
+      else if(values.supplier_code && !/^(?!0+$)[0-9]{1,10}$/.test(values.supplier_code.trim())){
+        throw new Error("Kode supplier SAP harus 1–10 digit dan tidak boleh semuanya nol.");
+      }
       const submit=form.querySelector('button[type="submit"]');
       submit.disabled=true;
       try{

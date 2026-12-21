@@ -5,7 +5,7 @@ import DeliveryPanel, {type DeliverySample, type DeliveryCounts} from './Deliver
 import {useEffect, useMemo, useState} from 'react';
 import {useMenuGuide} from './navigation/MenuGuide';
 import AppSidebar, {type AppSidebarProps} from './AppSidebar';
-import {reoRequest} from '../procurement/reo-api';
+import {usePoSummary} from '../procurement/usePoSummary';
 import type {PurchaseOrderItem, ReverseAuction} from '../types/chat';
 
 type Props = Omit<AppSidebarProps, 'activePage'> & {purchaseOrders: PurchaseOrderItem[]; auctions: ReverseAuction[]; poScope?:string};
@@ -52,7 +52,6 @@ export default function DashboardPage(props: Props) {
   const [retry,setRetry] = useState(0);
   const [response,setResponse] = useState<{key:string;rows:Entry[];error?:string} | null>(null);
   const rangeError = Boolean(from && to && from > to);
-  const [poCount,setPoCount]=useState<{key:string;count?:number;result?:VendorKpi;error?:string}>();
   const poMode=Boolean(props.poScope)&&(detail==='po'||detail==='sla');
   const [search,setSearch]=useState('');
   useEffect(()=>{const t=setTimeout(()=>setSearch(poSearch.trim()),250);return ()=>clearTimeout(t);},[poSearch]);
@@ -81,21 +80,15 @@ export default function DashboardPage(props: Props) {
       window.removeEventListener('pageshow',schedule);
     };
   },[props.poScope]);
-  const countKey=JSON.stringify([businessDay,props.poScope,from,to,retry,activeSearch,activeStatus]);
-  useEffect(()=>{
-    if(!props.poScope||rangeError)return;
-    const controller=new AbortController();
-    const params=new URLSearchParams({mode:'summary'});
-
-    if(activeSearch)params.set('search',activeSearch);
-    if(activeStatus)params.set('shipping',activeStatus);
-    if(from)params.set('from',from);
-    if(to)params.set('to',to);
-    reoRequest<VendorKpi>('dashboard?'+params,{signal:controller.signal}).then(({data})=>{
-      if(!controller.signal.aborted)setPoCount({key:countKey,count:data.count,result:data});
-    }).catch(error=>{if(!controller.signal.aborted)setPoCount({key:countKey,error:error.message});});
-    return ()=>controller.abort();
-  },[props.poScope,from,to,countKey,rangeError]);
+  const poFilters=new URLSearchParams();
+  if(from)poFilters.set('from',from);
+  if(to)poFilters.set('to',to);
+  if(activeSearch)poFilters.set('search',activeSearch);
+  if(activeStatus)poFilters.set('shipping',activeStatus);
+  const viewer=encodeURIComponent(JSON.stringify([props.poScope,props.portalRole??props.simulationRole]));
+  const {key:countKey,current:poCount,refresh,invalidate,recovered}=usePoSummary<VendorKpi>(
+    viewer,poFilters.toString(),businessDay+(poMode?detail:''),retry,Boolean(props.poScope)&&!rangeError
+  );
   const query = new URLSearchParams({from,to}).toString();
   const requestKey = [props.userName,props.simulationRole,query,retry].join('|');
   useEffect(()=>{
@@ -137,7 +130,7 @@ export default function DashboardPage(props: Props) {
   const count = bidRows.reduce((sum,r)=>sum+r.period_count,0);
   const packages = new Set(bidRows.map(r=>r.id)).size;
   const pendingValue = (value:string)=>available?value:'—';
-  const kpi=props.poScope&&!rangeError&&poCount?.key===countKey?poCount.result:undefined;
+  const kpi=poCount?.result;
   const vendorsByPo=useMemo(()=>{
     if(!staff||!kpi)return undefined;
     return new Map(kpi.values.map(row=>[row.po_no,row.vendor_name??'—']));
@@ -154,7 +147,7 @@ export default function DashboardPage(props: Props) {
   const unavailable=rangeError?'Periksa rentang tanggal':poCount?.key===countKey?(poCount.error||'Gagal memuat data PO'):'Memuat data PO…';
   const cards:{id:CardId;label:string;value:string;unit?:string;note:string;icon:string;color:string}[] = [
     {id:'sla',label:props.poScope?'SLA Pengiriman':'SLA Performance',value:delivery?(assessed?(delivery.PASS/assessed).toLocaleString('id-ID',{style:'percent',maximumFractionDigits:1}):'Belum dinilai'):'—',note:props.poScope?(delivery?(kpi?.mb51?'MB51 · ':'')+delivery.PASS+' dari '+assessed+' pengiriman terukur tepat waktu':unavailable):'Data pengiriman PO belum terhubung',icon:'bi-speedometer2',color:'text-[#d01f3c]'},
-    {id:'po',label:'PO Dikelola (Valid)',value:props.poScope&&!rangeError&&poCount?.key===countKey&&poCount.count!=null?number.format(poCount.count):'—',unit:'PO',note:props.poScope&&poCount?.key===countKey&&poCount.count==null?unavailable:!staff?'Lihat PO untuk supplier Anda':props.poScope?'Lihat PO supplier':'Data PO belum terhubung',icon:'bi-receipt',color:'text-[#d01f3c]'},
+    {id:'po',label:'PO Dikelola (Valid)',value:kpi?number.format(kpi.count):'—',unit:'PO',note:props.poScope&&!kpi?unavailable:!staff?'Lihat PO untuk supplier Anda':props.poScope?'Lihat PO supplier':'Data PO belum terhubung',icon:'bi-receipt',color:'text-[#d01f3c]'},
     {id:'bids',label:staff?'Total Bid Masuk (RFQ)':'Total Bid Diajukan',value:pendingValue(number.format(count)),unit:'kali',
       note:available?'Tersebar di '+number.format(packages)+' paket RFQ':'Jumlah penawaran dalam periode ini',icon:'bi-hammer',color:'text-[#d97706]'},
     {id:'wins',label:staff?'RFQ Selesai & Pemenang':'Menang dalam RFQ',value:pendingValue(number.format(winners.length)),unit:'RFQ',
@@ -162,11 +155,6 @@ export default function DashboardPage(props: Props) {
   ];
   const period = [from && dayLabel.format(new Date(from+'T00:00:00+07:00')),to && dayLabel.format(new Date(to+'T00:00:00+07:00'))];
   const periodLabel = from&&to?period.join(' – '):from?'Mulai '+period[0]:to?'Sampai '+period[1]:'Semua Periode';
-  const poFilters=new URLSearchParams();
-  if(from)poFilters.set('from',from);
-  if(to)poFilters.set('to',to);
-  if(activeSearch)poFilters.set('search',activeSearch);
-  if(activeStatus)poFilters.set('shipping',activeStatus);
   function toggle(id:CardId){setDetail(detail===id?null:id);setTab('all');}
   const isAuctionDetail = detail==='bids' || detail==='wins';
   const detailRows = detail==='wins'?winners:bidRows;
@@ -245,8 +233,12 @@ export default function DashboardPage(props: Props) {
                 <td data-title={resultColumns[6]} className="p-2"><a className="text-[#d01f3c] font-semibold" href={'/?selected='+encodeURIComponent(r.id)+'#/reverse-auction'}>Buka RFQ</a></td></tr>)}</tbody></table></div>:
             <p className="text-sm text-[#6c757d] py-6">Belum ada {detail==='wins'?'pemenang':'penawaran'} untuk filter ini.</p>}</>:
 
-          detail==='po'&&props.poScope ? (rangeError?null:<Suspense fallback={<p role="status">Memuat PO…</p>}><ProcurementPoCards procurement={staff} key={poFilters.toString()} period={poFilters.toString()}/></Suspense>) :
-          detail==='sla'&&props.poScope ? <p role="status">{unavailable}</p> :
+          detail==='po'&&poCount?.meta ? <Suspense fallback={<p role="status">Memuat PO…</p>}>
+            <ProcurementPoCards procurement={staff} key={countKey} period={poFilters.toString()}
+              viewer={viewer} version={poCount.meta.version} invalidate={invalidate} recovered={recovered}/>
+          </Suspense> :
+          poMode ? <p role={poCount?.error?'alert':'status'}>{unavailable}
+            {poCount?.error&&<button className="ml-2 underline" onClick={refresh}>Coba lagi</button>}</p> :
           <p className="text-sm text-[#6c757d] py-6">{isAuctionDetail?'Ringkasan belum tersedia.':detail==='sla'?'Data pengiriman PO untuk evaluasi SLA belum terhubung.':'Sumber data Purchase Order belum terhubung.'}</p>}</>:
           <><span className="w-16 h-16 rounded-full flex items-center justify-center mb-4 bg-[#e9ecef] text-[#6c757d]"><i className="bi bi-bar-chart-line text-2xl"/></span>
             <h2 className="font-semibold text-[1.05rem]">Rincian KPI</h2><p className="text-sm text-[#6c757d] mt-1">Pilih salah satu kartu KPI untuk menampilkan rincian data.</p></>}

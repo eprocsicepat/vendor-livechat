@@ -31,6 +31,39 @@ test('the portal and the legacy service assess MB51 identically',()=>{
   assert.equal(source('../worker/sap-mb51.mjs'),source('../procurement-service/src/mb51.mjs'));
 });
 
+test('Cloudflare runtime reads the compressed publication through the admin check only',async t=>{
+  const {Miniflare,convertV4MiniflareOptions,Response:WorkerResponse}=await import('miniflare');
+  const modules=['reo-dashboard','reo-protocol','sap-neon','sap-source','sap-mb51','sap-dashboard'];
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    cf:false,compatibilityDate:'2026-11-12',
+    modules:[
+      {type:'ESModule',path:'sap-test.mjs',contents:`
+        import {serveReoDashboard} from './worker/reo-dashboard.mjs';
+        export default {fetch(request, env){
+          return serveReoDashboard(request,env,{role:'admin',id:'test'});
+        }};
+      `},
+      ...modules.map(k=>({type:'ESModule',path:'worker/'+k+'.mjs'}))
+    ],
+    bindings:{DASH_SAP_READ_URL:'postgresql://livechat_sap_reader:mock@ep-demo.example.aws.neon.tech/mock?sslmode=require'},
+    outboundService:async req=>{
+      assert.equal(req.url,'https://api.example.aws.neon.tech/sql');
+      const {params}=await req.json();
+      return WorkerResponse.json({rows:params.map(k=>[k,fixtures[k]])});
+    }
+  }));
+  t.after(()=>mf.dispose());
+  const url='https://example.test/api/procurement/dashboard?mode=summary';
+  const probe=await mf.dispatchFetch(url+'&check_dash=1');
+  assert.equal(probe.status,200);
+  const summary=await probe.json();
+  assert.equal(summary.data.count,2);
+  const revision=await mf.dispatchFetch(url.replace('summary','revision')+'&check_dash=1');
+  assert.equal(revision.status,200);
+  assert.deepEqual(await revision.json(),{data:null,meta:{version:summary.meta.version}});
+  assert.equal((await mf.dispatchFetch(url)).status,503);
+});
+
 test('read current publication via Neon, recheck vendor mapping on cache hits and never proxy client data',async t=>{
   let mapped='001', calls=0, change=false;
   const env={DASH_SAP_LIVE:'1',DB:{prepare:()=>({bind:()=>({first:()=>mapped})})},
@@ -49,21 +82,37 @@ test('read current publication via Neon, recheck vendor mapping on cache hits an
   const get=(query,user={role:'vendor',id:'a'})=>serveReoDashboard(
     new Request('https://example.test/api/procurement/dashboard?'+query+(user?.role==='admin'?'&check_dash=1':''),{headers:{cookie:'private'}}),env,user);
   assert.equal((await get('mode=orders',null)).status,401);
+  for(const expected of [['b','vendor'],['a','admin']]){
+    const stale=await serveReoDashboard(new Request('https://example.test/?mode=summary',{
+      headers:{'X-PO-Viewer':encodeURIComponent(JSON.stringify(expected))}
+    }),env,{role:'vendor',id:'a'});
+    assert.equal(stale.status,401);
+    assert.equal((await stale.json()).error,'SESSION_CHANGED');
+  }
   assert.equal(calls,0);
   const response=await get('mode=summary');
   assert.equal(response.status,200);
   assert.match(response.headers.get('Cache-Control'),/private, no-store/);
-  const {data}=await response.json();
+  const {data,meta}=await response.json();
+  assert.equal(meta.canCheckRevision,true);
+  const revision=await (await get('mode=revision')).json();
+  assert.deepEqual(revision,{data:null,meta:{version:meta.version}});
+  assert.equal((await get('mode=revision&vendor_id=002')).status,400);
+  assert.notEqual((await (await get('mode=revision',{role:'vendor',id:'b'})).json()).meta.version,meta.version);
+  assert.equal((await (await get('mode=orders')).json()).meta.version,meta.version);
   assert.equal(data.count,1);
   assert.equal(data.delivery.PASS,1);
   assert.equal(data.mb51.samples[0].completed,'2026-01-02');
   assert.equal((await get('mode=orders&vendor_id=002')).status,400);
   mapped='002';
   const page=await (await get('mode=orders')).json();
+  assert.notEqual(page.meta.version,meta.version);
+  assert.equal((await (await get('mode=revision')).json()).meta.version,page.meta.version);
   assert.deepEqual(page.data.map(r=>r.po_no),['101']);
   assert.ok(!JSON.stringify(page).includes('not-public'));
   mapped=null;
   assert.equal((await get('mode=orders')).status,403);
+  assert.equal((await get('mode=revision')).status,403);
   assert.equal(calls,2);
   change=true;
   env.DASH_SAP_READ_URL=env.DASH_SAP_READ_URL.replace('ep-demo','ep-other');

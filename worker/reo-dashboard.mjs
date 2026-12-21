@@ -1,10 +1,15 @@
-import {signServiceRequest,ReoError} from './reo-protocol.mjs';
+import {signServiceRequest,ReoError,sha256} from './reo-protocol.mjs';
 import {readSap} from './sap-neon.mjs';
 import {renderSapDashboard} from './sap-dashboard.mjs';
 const endpoint='https://pct-reo-production.vendor-livechat.workers.dev/api/procurement/dashboard';
 const failure=(status,error)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
 export async function serveReoDashboard(request,env,user){
   if(!user)return failure(401,'SESSION_REQUIRED');
+  // A second tab may have replaced the session. The header can only refuse
+  // a mismatched viewer, never select the account or grant any access.
+  const viewer=request.headers.get('X-PO-Viewer');
+  if(viewer!==null && viewer!==encodeURIComponent(JSON.stringify([user.id,user.role])))
+    return failure(401,'SESSION_CHANGED');
   const staff=user.role==='admin'||user.role==='procurement';
   if(!staff&&user.role!=='vendor')return failure(403,'FORBIDDEN');
   let supplier=null;
@@ -18,10 +23,18 @@ export async function serveReoDashboard(request,env,user){
     try{
       const params=new URL(request.url).searchParams;
       if(probe)params.delete('check_dash');
-      const scope={role:staff?'internal':'vendor',vendor_id:supplier};
+      const scope={role:staff?'internal':'vendor',vendor_id:supplier,actor:user.id};
       const snapshot=await readSap(env.DASH_SAP_READ_URL);
       const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
-      const result=renderSapDashboard(snapshot,scope,params,today);
+      // Never mutate the shared snapshot. An unchanged publication can still
+      // refer to a different viewer, supplier or SLA assessment day.
+      const version=await sha256(new TextEncoder().encode(JSON.stringify([
+        snapshot.version,user.id,user.role,supplier,today
+      ])));
+      const result=params.get('mode')==='revision' && [...params].length===1
+        ? {data:null,meta:{version}}
+        : await renderSapDashboard({version,lines:snapshot.lines},scope,params,today);
+      if(params.get('mode')==='summary')result.meta.canCheckRevision=true;
       return Response.json(result,{headers:{'Cache-Control':'private, no-store','X-PO-Source':'dash'}});
     }catch(error){
       if(error instanceof ReoError)return failure(error.status,error.code);

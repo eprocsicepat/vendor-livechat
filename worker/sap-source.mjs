@@ -1,7 +1,9 @@
 // The portal consumes a fixed projection of ME2N, MKVZ and MB51. Never spread
 // source rows into it: other columns can contain internal procurement notes.
+class InvalidSapSource extends Error {}
+
 function check(ok) {
-  if (!ok) throw new Error('INVALID_SAP_SOURCE');
+  if (!ok) throw new InvalidSapSource('INVALID_SAP_SOURCE');
 }
 
 function text(value) {
@@ -56,6 +58,32 @@ function dateReader() {
 
 const movements = new Set(['101', '102', '122', '123', '161', '162']);
 
+// Called only after resolving the exact PO and item. Count the first failure
+// per receipt and keep a marker so a valid receipt cannot mask a bad reversal.
+function receipt(row, uom, date, issues) {
+  let postingDate = '', field = 'date';
+  try {
+    postingDate = date(row['Posting Date']);
+    field = 'movement';
+    const movement = text(row['Movement type']);
+    check(movements.has(movement));
+    field = 'unit';
+    const unit = text(row['Order Unit']);
+    check(unit === uom);
+    field = 'quantity';
+    const qty = scaled(row['Qty in order unit'], 1000);
+    check(qty !== 0);
+    // deliveryMb51 applies the movement sign and checks the order unit.
+    return [postingDate, movement, qty, unit, null, null];
+  } catch (error) {
+    if (!(error instanceof InvalidSapSource)) throw error;
+    issues[field]++;
+    // A known future date must still respect the assessment cutoff. An
+    // unknown date sorts first and immediately makes this item unverifiable.
+    return [postingDate, '', null, null, null, null];
+  }
+}
+
 export function normalizeSap({po, mb, vendors}) {
   check(Array.isArray(po) && Array.isArray(mb) && Array.isArray(vendors));
   const date = dateReader();
@@ -104,17 +132,19 @@ export function normalizeSap({po, mb, vendors}) {
     lines.push(line);
   }
 
+  // Non-PO movements are unrelated, but a report missing the entire PO
+  // column cannot safely be interpreted as no matching receipts.
+  check(!mb.length || mb.some(row => row != null && Object.hasOwn(row, 'Purchase order')));
+  const issues = {date: 0, movement: 0, unit: 0, quantity: 0};
   for (const row of mb) {
+    check(row && typeof row === 'object' && !Array.isArray(row));
     const order = orders.get(text(row['Purchase order']));
     if (!order) continue;
     const line = order.items.get(itemId(row.Item));
     if (!line) continue;
-    const movement = text(row['Movement type']), unit = text(row['Order Unit']);
-    check(movements.has(movement) && unit === line.uom);
-    const qty = scaled(row['Qty in order unit'], 1000);
-    // deliveryMb51 applies the movement sign and checks the order unit.
-    (line.gr ??= []).push([date(row['Posting Date']), movement, qty, unit, null, null]);
+    (line.gr ??= []).push(receipt(row, line.uom, date, issues));
   }
+  if (Object.values(issues).some(Boolean)) console.warn('Invalid MB51 receipts', issues);
   for (const line of lines) {
     // Stable sort retains the SAP source order for same-day reversals.
     if (line.gr?.length > 1) line.gr.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
