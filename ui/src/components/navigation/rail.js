@@ -4,29 +4,9 @@ import whiteMark from './spm-white.webp';
 import './rail.css';
 import {attachSpider,edgeMotion} from './edgeMotion';
 
-/* Animasi hanya untuk kontrol yang aktif dan baris yang terlihat. */
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
 let reduced=motionQuery.matches;
-const easeOut='cubic-bezier(.2,.78,.22,1)';
-const animations=new WeakMap();
-function playMotion(el,frames,options={}){
-  if(!el||!el.animate||reduced)return;
-  animations.get(el)?.cancel();
-  const anim=el.animate(frames,{duration:250,easing:easeOut,fill:'backwards',...options});
-  animations.set(el,anim);
-  return anim;
-}
 motionQuery.addEventListener('change',e=>{reduced=e.matches});
-/* Pertahankan umpan balik pada ketukan yang sangat singkat, termasuk lewat papan ketik. */
-document.addEventListener('click',e=>{
-  const button=e.target.closest('.pv-rail button:not(:disabled)');
-  if(!button||reduced||button.closest('[data-dragging]'))return;
-  playMotion(button,[
-    {scale:'.96',easing:'ease-out'},
-    {scale:'1.009',offset:.58,easing:'ease-out'},
-    {scale:'.999',offset:.84},{scale:'1'}
-  ],{duration:260});
-},true);
 
 // Only static, bundled markup goes through the template. Account labels use textContent.
 function createRail(){
@@ -46,8 +26,7 @@ function createRail(){
   // Posisi yang disimpan adalah pusat logo saat terlipat, relatif terhadap layar.
   // Dengan begitu, tinggi daftar dan jumlah menu tidak memengaruhi arah masuk.
   const clamp01=n=>Math.max(0,Math.min(1,n));
-  const logo=handle.querySelector('img');
-  let anchor=null,drag=null,suppressClick=false,ghost=null;
+  let anchor=null,drag=null,suppressClick=false;
   const isOpen=()=>rail.dataset.pvMenu==='open';
   const bottom=()=>rail.dataset.edge==='bottom';
   const right=()=>rail.dataset.side==='right';
@@ -103,7 +82,7 @@ function createRail(){
   attachSpider(handle,false);
   const travel=edgeMotion({
     rail,handle,root:content,pet:()=>companion,motionQuery,
-    available:()=>session&&!rail.hidden&&!isOpen()&&!anchor&&!drag&&!ghost&&!changes.size
+    available:()=>session&&!rail.hidden&&!isOpen()&&!anchor&&!drag&&!changes.size
   });
   // Kontrol pasif tetap bisa diketuk. Hanya panelnya yang ditutup.
   function coordinate(){
@@ -122,7 +101,7 @@ function createRail(){
   }
   function usePet(){
     if(!session||drag)return;
-    if(anchor||isOpen()||ghost){
+    if(anchor||isOpen()){
       clearTimeout(dockTimer);
       const from=handle.getBoundingClientRect();
       anchor=null;
@@ -224,7 +203,7 @@ function createRail(){
       const rr=rail.getBoundingClientRect();
       let side=rest.x;
       // Saat kedua tombol bergerak, masing-masing memakai tepi yang berbeda.
-      if(isOpen()||anchor||drag||ghost||(!reduced&&session)){
+      if(isOpen()||anchor||drag||(!reduced&&session)){
         side=right()?0:1;
       }else if(top+y0<rr.bottom+16&&top+y0+48>rr.top-16&&
           (side?rr.right>x0+w-32:rr.left<x0+32))side=1-side;
@@ -348,22 +327,6 @@ function createRail(){
     park(true);
   }
 
-  const track=new Set();
-  function stopSequence(){
-    for(const a of track)a.cancel();
-    track.clear();
-    ghost?.remove();ghost=null;rail.removeAttribute('data-returning');
-  }
-  function animateTile(node,frames,options){
-    const a=playMotion(node,frames,options);
-    if(a){
-      track.add(a);
-      const done=()=>track.delete(a);
-      a.finished.then(done,done);
-    }
-    return a;
-  }
-  motionQuery.addEventListener('change',()=>{if(reduced)stopSequence()});
   // Pinch zoom dan pan mengubah bagian layar yang terlihat tanpa mengubah innerWidth.
   function screenBox(){
     const view=window.visualViewport;
@@ -380,6 +343,7 @@ function createRail(){
   function place(){
     rail.dataset.side=(anchor||dock).x>.5?'right':'left';
     rail.dataset.edge=anchor?.y>.5?'bottom':'top';
+    if(isOpen())return;
     if(!anchor){
       rail.removeAttribute('data-floating');
       rail.style.setProperty('--dock-y',String(dock.y));
@@ -396,90 +360,12 @@ function createRail(){
     rail.style.setProperty('--x',(cx-(right()?w-halfX:halfX))+'px');
     rail.style.setProperty('--y',(cy-(bottom()?h-halfY:halfY))+'px');
   }
-  // Kartu utama dan profil diberi ruang sebelum memperkecil huruf.
-  let pageIndex=0,totalPages=1,previousCapacity=0;
-  const pager=rail.querySelector('.pv-pager'), indicator=pager.querySelector('.pv-count');
-  function allowedMenus(){
-    return menus.filter(item=>allowed.has(item.dataset.menu));
-  }
-  function cards(){
-    return [...menus.filter(el=>!el.hidden),profile];
-  }
-  function sequence(){
-    const items=cards();
-    return bottom()?items.reverse():items;
-  }
-  function planMenu(height,width,count){
-    const capacity=Math.max(1,Math.floor(height)-2);
-    const maxCols=Math.max(1,Math.min(4,Math.floor((width+4)/136)));
-    const minRow=width<116?38:30;
-    const n=count;
-    for(let cols=1;cols<=maxCols;cols++){
-      const fullRows=Math.ceil(n/cols);
-      const limit=Math.floor((capacity-minRow)/(minRow+4));
-      if(fullRows>limit&&cols<maxCols)continue;
-      const rows=Math.min(fullRows,Math.max(Math.ceil(2/cols),limit));
-      const step=capacity/(rows+1);
-      const widthGap=cols===1?10:Math.floor((width-cols*132)/(cols-1));
-      const gap=Math.max(4,Math.min(10,widthGap,Math.floor(step*.155),Math.floor((capacity-minRow*(rows+1))/rows)));
-      const row=Math.max(1,Math.min(50,Math.floor(4*(capacity-rows*gap)/(rows+1))/4));
-      const tileWidth=Math.min(242,(width-gap*(cols-1))/cols);
-      const slim=tileWidth<215;
-      const size=slim ? Math.min(13,Math.max(11.5,tileWidth*.084),row*.39) : Math.min(15.5,Math.max(14,row*.44));
-      return {cols,rows,gap,row,slim,size,slots:rows*cols-1};
-    }
-  }
-  function fit(){
-    const view=screenBox();
-    const px=(k,n)=>rail.style.setProperty(k,n+'px');
-    pan(view);
-    px('--visible-w',view.w);
-    px('--visible-h',view.h);
-    // Hitung ruang untuk pegangan SiGesit di sisi seberang sebelum memilih kolom.
-    rail.dataset.side=(anchor||dock).x>.5?'right':'left';
-    const css=getComputedStyle(rail);
-    const inset=Math.max(14,Math.min(26,view.w*.0165));
-    const h=parseFloat(css.maxHeight)||(view.h-2*inset);
-    const w=parseFloat(css.maxWidth)||(view.w-2*inset);
-    const list=allowedMenus();
-    const p=planMenu(h,w,list.length+1);
-    const perPage=p.slots;
-    totalPages=Math.ceil(list.length/perPage);
-    const selected=list.findIndex(b=>b.hasAttribute('aria-current'));
-    if(previousCapacity!==perPage||pageIndex<0){
-      pageIndex=Math.floor(Math.max(0,selected)/perPage);
-    }
-    pageIndex=Math.max(0,Math.min(totalPages-1,pageIndex));
-    previousCapacity=perPage;
-    const shown=new Set(list.slice(pageIndex*perPage,(pageIndex+1)*perPage));
-    for(const item of menus)item.hidden=!shown.has(item);
-    pager.hidden=totalPages<2;
-    if(pager.hidden){
-      nav.style.removeProperty('min-height');
-    }else{
-      // Tombol halaman tidak berpindah saat halaman terakhir berisi lebih sedikit tab.
-      nav.style.setProperty('min-height',(p.rows*p.row+(p.rows-1)*p.gap)+'px');
-      const count=(pageIndex+1)+' / '+totalPages;
-      if(indicator.textContent!==count)indicator.textContent=count;
-      indicator.setAttribute('aria-label','Halaman '+(pageIndex+1)+' dari '+totalPages);
-    }
-    px('--gap',p.gap);px('--row',p.row);
-    px('--type',Math.floor(Math.min(p.size,w*.135)*10)/10);
-    px('--lip',Math.min(15,Math.max(9,p.row*.307)));
-    px('--art',Math.min(p.slim?17:21,Math.floor(p.row*.55),w*.17));
-    px('--badge',Math.min(p.slim?16:20,Math.floor(p.row*.53)));
-    px('--avatar',Math.min(p.slim?21:30,Math.floor(p.row*.7),w*.21));
-    rail.style.setProperty('--cols',String(p.cols));
-    rail.style.setProperty('--deck',p.cols===1?'var(--rail-width)':(p.cols*236+(p.cols-1)*p.gap)+'px');
-    rail.toggleAttribute('data-slim',p.slim);
-    rail.toggleAttribute('data-narrow',w<144);
-    rail.toggleAttribute('data-compact',w<112 && isOpen());
-    rail.toggleAttribute('data-wide',p.cols>1);
-    rail.toggleAttribute('data-dense',p.row<38);
-  }
   function layout(){
+    const view=screenBox();
+    pan(view);
+    rail.style.setProperty('--visible-w',view.w+'px');
+    rail.style.setProperty('--visible-h',view.h+'px');
     rail.toggleAttribute('data-floating',!!anchor);
-    fit();
     // Menu selalu berada di atas halaman, termasuk dalam mode desktop di HP.
     const open=isOpen();
     if(open===shade.hidden){
@@ -488,122 +374,6 @@ function createRail(){
       content.inert=open;
     }
     place();coordinate();
-  }
-  function enterTiles(wait=0){
-    if(reduced||!handle.animate)return;
-    const origin=rectCenter(logo.getBoundingClientRect());
-    // Ukur semua posisi akhir sebelum mulai memindahkan ikon.
-    const tiles=sequence().map(button=>{
-      const tile=button.querySelector(".pv-tile-face");
-      const mark=tile.querySelector('svg')||tile.querySelector('.pv-rail-avatar');
-      return {tile,box:tile.getBoundingClientRect(),icon:mark?.getBoundingClientRect()};
-    });
-    tiles.forEach(({tile,box,icon},i)=>{
-      const delay=wait+i*60;
-      if(icon){
-        animateFlight(tile,box,icon,origin,i,true,wait);
-      }else{
-        // Judul dan pilihan peran hanya berisi teks.
-        animateTile(tile,[{opacity:0,transform:'translateX('+(right()?18:-18)+'px)'},{opacity:1,transform:'none'}],
-          {duration:240,delay,fill:'backwards'});
-      }
-    });
-  }
-  function moveHandle(from,opening){
-    if(reduced||!handle.animate)return;
-    const to=rectCenter(logo.getBoundingClientRect());
-    const dx=from.x-to.x,dy=from.y-to.y;
-    if(Math.abs(dx)+Math.abs(dy)<.5)return;
-    animateTile(handle,[
-      {transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}
-    ],{duration:Math.min(415,(opening?245:215)+Math.hypot(dx,dy)*.26),easing:'cubic-bezier(.34,0,.19,1)'});
-  }
-  // Satu lintasan untuk kedua arah. Saat membuka, putar balik gerak auto-hide.
-  function animateFlight(tile,box,icon,dest,index,opening=false,wait=0){
-    const r=box.height/2;
-    const x=icon?Math.max(r,Math.min(box.width-r,icon.left+icon.width/2-box.left)):box.width/2;
-    const dx=dest.x-box.left-x,dy=dest.y-box.top-r;
-    const clipped='inset(0px '+Math.max(0,box.width-x-r)+'px 0px '+Math.max(0,x-r)+'px round '+r+'px)';
-    const pos=(a,b,k)=>'translate3d('+a.toFixed(2)+'px,'+b.toFixed(2)+'px,0) scale('+k+')';
-    const arc=(right()?-1:1)*Math.min(18,Math.abs(dy)*.06);
-    const duration=430,labelDuration=105,delay=wait+index*60;
-    const origin=x+'px 50%';
-    const timing=opening?{direction:'reverse',fill:'backwards'}:{direction:'normal',fill:'forwards'};
-    if(opening){
-      tile.style.setProperty('--shine-at',(delay+duration-labelDuration)+'ms');
-    }else{
-      tile.style.transformOrigin=origin;
-      tile.style.zIndex=String(20+index);
-      tile.removeAttribute('data-lit');tile.removeAttribute('data-near');
-    }
-    // Ikon sudah terlihat saat kartu masih bulat. Tulisan dan angka muncul paling akhir.
-    const labelDelay=opening?delay+duration-labelDuration:delay;
-    for(const label of tile.querySelectorAll('span')){
-      if(label.classList.contains('pv-rail-avatar'))continue;
-      animateTile(label,[{opacity:1},{opacity:0}],{delay:labelDelay,duration:labelDuration,...timing});
-    }
-    const frames=[
-      {opacity:1,clipPath:'inset(0px 0px 0px 0px round '+(r*.62)+'px)',transform:pos(0,0,1),easing:'cubic-bezier(.24,.02,.36,1)'},
-      {offset:.38,opacity:1,clipPath:clipped,transform:pos(dx*.7+arc,dy*.025,.92),easing:'cubic-bezier(.32,.03,.6,.53)'},
-      {offset:.74,opacity:.76,clipPath:clipped,transform:pos(dx*.96+arc*.6,dy*.56,.54),easing:'cubic-bezier(.19,.37,.32,1)'},
-      {offset:.93,opacity:.46,clipPath:clipped,transform:pos(dx,dy*.99,.24)},
-      {opacity:0,clipPath:clipped,transform:pos(dx,dy,.08)}
-    ];
-    if(opening)frames.forEach((frame,n)=>{
-      frame.transformOrigin=origin;
-      frame.zIndex=String(20+index);
-      frame.pointerEvents='none';
-    });
-    return animateTile(tile,frames,{duration,delay,easing:'linear',...timing});
-  }
-  function prepareExit(automatic){
-    // Simpan geometri sebelum sidebar ditutup. Logo boleh berpindah saat daftar menciut.
-    const bounds=rail.getBoundingClientRect();
-    const tiles=sequence().reverse().map(item=>item.querySelector(".pv-tile-face"));
-    const states=tiles.map(node=>{
-      if(automatic){
-        const icon=node.querySelector('svg')||node.querySelector('.pv-rail-avatar');
-        return {box:node.getBoundingClientRect(),icon:icon?.getBoundingClientRect()};
-      }
-      const style=getComputedStyle(node);
-      return {opacity:style.opacity,transform:style.transform,clipPath:style.clipPath,
-        transformOrigin:style.transformOrigin,labels:[...node.querySelectorAll('span')].map(el=>getComputedStyle(el).opacity)};
-    });
-    const copy=rail.cloneNode(true);
-    for(const node of copy.querySelectorAll('[id]'))node.removeAttribute('id');
-    copy.removeAttribute('aria-label');copy.setAttribute('aria-hidden','true');copy.inert=true;
-    Object.assign(copy.style,{position:'fixed',pointerEvents:'none',left:bounds.left+'px',top:bounds.top+'px',
-      width:bounds.width+'px',height:bounds.height+'px',zIndex:'79'});
-    copy.querySelector('.pv-rail-brand').style.visibility='hidden';
-    copy.dataset.screen=innerWidth+'x'+innerHeight;
-    document.body.appendChild(copy);ghost=copy;
-    const originals=[...rail.querySelectorAll('.pv-tile-face')];
-    const replicas=[...copy.querySelectorAll('.pv-tile-face')];
-    const clear=()=>{
-      copy.remove();
-      if(ghost!==copy)return;
-      ghost=null;rail.removeAttribute('data-returning');
-      coordinate();
-    };
-    if(automatic)rail.setAttribute('data-returning','');
-    return dest=>{
-      let last;
-      tiles.forEach((tile,i)=>{
-        const target=replicas[originals.indexOf(tile)];
-        const state=states[i];
-        if(automatic){
-          last=animateFlight(target,state.box,state.icon,dest,i);
-        }else{
-          // Tutup cepat tanpa memunculkan nama yang belum terlihat.
-          target.style.clipPath=state.clipPath;target.style.transformOrigin=state.transformOrigin;
-          [...target.querySelectorAll('span')].forEach((el,j)=>el.style.opacity=state.labels[j]);
-          last=animateTile(target,[{opacity:state.opacity,transform:state.transform},
-            {opacity:0,transform:'translateX('+(right()?40:-40)+'px)'}],
-            {duration:145,delay:9*i,easing:'cubic-bezier(.42,0,.74,.53)',fill:'both'});
-        }
-      });
-      if(last)last.finished.then(clear,clear);else clear();
-    };
   }
   const pressed=new Set();
   let idleTimer=null;
@@ -616,7 +386,7 @@ function createRail(){
     idleTimer=setTimeout(()=>{
       if(!isOpen()||pressed.size||document.hidden)return;
       const restoreFocus=rail.contains(document.activeElement);
-      setOpen(false,true,true);
+      setOpen(false,true);
       if(restoreFocus)handle.focus({preventScroll:true});
     },menuIdleDelay);
   }
@@ -641,28 +411,12 @@ function createRail(){
   for(const type of ['pointermove','click','wheel','keydown','focusin']){
     rail.addEventListener(type,resetIdle,{capture:true,passive:true});
   }
-  function changePage(step){
-    if(!isOpen()||pager.hidden)return;
-    stopSequence();resetLight();
-    pageIndex=(pageIndex+step+totalPages)%totalPages;
-    layout();enterTiles();resetIdle();
-  }
-  pager.querySelector('.pv-prev').addEventListener('click',()=>changePage(-1));
-  pager.querySelector('.pv-next').addEventListener('click',()=>changePage(1));
-  function setOpen(open,animate=true,automatic=false,origin=null){
+  nav.addEventListener('scroll',resetIdle,{passive:true});
+  function setOpen(open,automatic=false){
     if(open)useMenu();
-    const moving=animate&&!reduced&&!!rail.animate&&open!==isOpen();
-    const from=origin||rectCenter(logo.getBoundingClientRect());
-    const spider=open&&!rail.hasAttribute('data-floating')?handle.getBoundingClientRect():null;
-    // Saat diseret daftar hanya dilipat sementara. Pertahankan posisi saat dilepas.
-    const returning=!open&&isOpen()&&!drag&&anchor&&!automatic;
-    const previous=returning?handle.getBoundingClientRect():null;
     const partner=companion?.launcher.dataset.edgeMotion?companion.launcher.getBoundingClientRect():null;
     cancelChange(handle);
     travel.stop();
-    const exit=moving&&!open?prepareExit(automatic):null;
-    if(!exit)stopSequence();
-    for(const item of [handle,...menus,profile,...nav.querySelectorAll('span')])animations.get(item)?.cancel();
     if(open&&!anchor)anchor=dock;
     // Saat idle, logo tetap terlihat sampai timer 30 detik mengubahnya ke laba-laba.
     if(!open&&isOpen()&&!drag&&anchor)anchor=automatic?dock:null;
@@ -670,81 +424,21 @@ function createRail(){
     if(!open)pressed.clear();
     if(!automatic)resetIdle();
     handle.setAttribute('aria-expanded',String(open));
-    handle.setAttribute('aria-label',open?'Tutup menu SiCepat':'Buka menu SiCepat');
-    resetLight();
+    handle.setAttribute('aria-label',open?'Tutup menu Vendor Livechat':'Buka menu SiCepat');
     layout();
-    if(moving){
-      // Ukur posisi akhir sebelum animasi tombol dimulai.
-      const target=rectCenter(logo.getBoundingClientRect());
-      if(exit)exit(target);
-      if(open){
-        // Saat logo digeser ke tengah, beri waktu untuk menempati sisi daftar.
-        const moved=Math.hypot(target.x-from.x,target.y-from.y);
-        enterTiles(moved>4?240:0);
+    if(open){
+      handle.focus({preventScroll:true});
+      // Pastikan menu aktif terlihat tanpa menggulir halaman di belakang panel.
+      nav.scrollTop=0;
+      const current=nav.querySelector('[aria-current=page]:not([hidden])');
+      if(current){
+        const bottom=current.getBoundingClientRect().bottom-nav.getBoundingClientRect().bottom;
+        if(bottom>0)nav.scrollTop=bottom+7;
       }
-      if(spider||previous)transfer(handle,spider||previous);
-      else if(anchor)moveHandle(from,open);
-      if(partner)transfer(companion.launcher,partner);
     }
+    if(partner)transfer(companion.launcher,partner);
   }
-  // Sorotan mengikuti jari. Tetangga ikut terangkat sedikit, tanpa menggeser tata letak.
-  let touch=null,point=null,pulse=0,swiped=false;
-  function resetLight(){
-    point=null;
-    for(const tile of [...menus,profile]){
-      tile.removeAttribute('data-lit');tile.removeAttribute('data-near');
-    }
-  }
-  function light(){
-    pulse=0;
-    if(!point||!isOpen()||reduced)return;
-    const row=cards(),boxes=row.map(el=>el.getBoundingClientRect());
-    const {x,y}=point;
-    let closest=-1,best=Infinity;
-    boxes.forEach((b,i)=>{
-      const dx=Math.max(0,b.left-x,x-b.right),dy=Math.max(0,b.top-y,y-b.bottom);
-      const d=dx*dx+dy*dy;
-      if(d<=64&&d<best){best=d;closest=i}
-    });
-    row.forEach((tile,i)=>{
-      tile.toggleAttribute('data-near',closest>=0&&Math.abs(i-closest)===1);
-      tile.toggleAttribute('data-lit',i===closest);
-      if(i!==closest)return;
-      const b=boxes[i];
-      tile.style.setProperty('--hot-x',(clamp01((x-b.left)/b.width)*100).toFixed(1)+'%');
-      tile.style.setProperty('--hot-y',(clamp01((y-b.top)/b.height)*100).toFixed(1)+'%');
-    });
-  }
-  function follow(e){
-    if(!e.isPrimary||reduced||!isOpen())return;
-    point={x:e.clientX,y:e.clientY};
-    if(!pulse)pulse=requestAnimationFrame(light);
-  }
-  function reveal(button){
-    if(!button)return;
-    for(const layer of button.querySelectorAll('span'))animations.get(layer)?.cancel();
-  }
-  nav.addEventListener('pointerdown',e=>{
-    if(!e.isPrimary)return;
-    reveal(e.target.closest('button'));
-    swiped=false;touch={x:e.clientX,y:e.clientY};
-    follow(e);
-  });
-  nav.addEventListener('pointermove',e=>{
-    if(touch&&Math.hypot(e.clientX-touch.x,e.clientY-touch.y)>12)swiped=true;
-    follow(e);
-  });
-  for(const type of ['pointerleave','pointercancel','pointerup']){
-    nav.addEventListener(type,()=>{touch=null;resetLight()});
-  }
-  nav.addEventListener('click',e=>{
-    if(swiped&&e.detail){e.preventDefault();e.stopPropagation()}
-    swiped=false;
-  },true);
-  motionQuery.addEventListener('change',()=>{if(reduced)clearChanges();resetLight();coordinate()});
-  function toggle(origin){
-    setOpen(!isOpen(),true,false,origin);
-  }
+  motionQuery.addEventListener('change',()=>{if(reduced)clearChanges();coordinate()});
   for(const item of menus)item.addEventListener('click',()=>{
     const key=item.dataset.menu;
     if(!session||!allowed.has(key)||item.hidden||!isOpen())return;
@@ -757,22 +451,15 @@ function createRail(){
     setOpen(false);handle.focus({preventScroll:true});
     session.onProfile();
   });
-  // Bila pengguna berpindah lewat Tab, fokus tidak perlu menunggu giliran animasi.
-  rail.addEventListener('focusin',e=>{
-    if(e.target!==handle&&e.target.matches(':focus-visible')){
-      animations.get(e.target)?.cancel();
-      reveal(e.target);
-    }
-  });
   handle.addEventListener('click',event=>{
     // Mouse dan aktivasi lewat keyboard tetap menggunakan click.
     if(event.detail&&(event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents))return;
-    if(!suppressClick||!event.detail)toggle();
+    if(!suppressClick||!event.detail)setOpen(!isOpen());
     suppressClick=false;
   });
   handle.addEventListener('pointerdown',event=>{
     if(!event.isPrimary||event.button!==0)return;
-    const c=rectCenter(logo.getBoundingClientRect());
+    const c=rectCenter(handle.getBoundingClientRect());
     rememberTrip();
     suppressClick=false;
     drag={id:event.pointerId,x:event.clientX,y:event.clientY,cx:c.x,cy:c.y,open:isOpen(),previous:anchor};
@@ -787,8 +474,7 @@ function createRail(){
       cancelChange(handle);
       travel.stop();
       suppressClick=true;rail.setAttribute('data-dragging','');
-      if(drag.open)setOpen(false,false);
-      else{stopSequence();animations.get(handle)?.cancel()}
+      if(drag.open)setOpen(false);
     }
     const side=handle.offsetWidth;
     const view=screenBox();
@@ -800,7 +486,7 @@ function createRail(){
     if(!drag||event.pointerId!==drag.id)return;
     const last=drag;drag=null;
     if(!suppressClick){
-      if(type==='pointerup'&&event.pointerType==='touch')toggle({x:last.cx,y:last.cy});
+      if(type==='pointerup'&&event.pointerType==='touch')setOpen(!isOpen());
       else{coordinate();armDock()}
       return;
     }
@@ -817,15 +503,13 @@ function createRail(){
     handle.addEventListener(type,event=>endDrag(type,event));
   }
   window.addEventListener('blur',()=>{
-    touch=null;swiped=false;resetLight();
     if(drag)endDrag('pointercancel',{pointerId:drag.id});
   });
   document.addEventListener('keydown',event=>{
     if(!session||event.defaultPrevented||document.querySelector('dialog[open]'))return;
-    if(isOpen()&&!pager.hidden&&rail.contains(document.activeElement)&&['PageDown','PageUp'].includes(event.key)){
+    if(isOpen()&&rail.contains(document.activeElement)&&['PageDown','PageUp'].includes(event.key)){
       event.preventDefault();
-      changePage(event.key==='PageDown'?1:-1);
-      pager.querySelector(event.key==='PageDown'?'.pv-next':'.pv-prev').focus({preventScroll:true});
+      nav.scrollBy(0,(event.key==='PageDown'?1:-1)*nav.clientHeight);
       return;
     }
     if(event.key==='Escape'){
@@ -836,9 +520,9 @@ function createRail(){
       const reachable=other&&other.getClientRects().length&&!companion.el.hasAttribute('data-no-room');
       const current=document.activeElement;
       if(reachable&&current===companion.el){
-        event.preventDefault();(event.shiftKey?profile:handle).focus({preventScroll:true});
+        event.preventDefault();(event.shiftKey?profile:handle).focus();
       }else if(event.shiftKey&&current===handle){
-        event.preventDefault();(reachable?other:profile).focus({preventScroll:true});
+        event.preventDefault();(reachable?other:profile).focus();
       }else if(!event.shiftKey&&current===profile){
         event.preventDefault();(reachable?other:handle).focus({preventScroll:true});
       }
@@ -847,16 +531,9 @@ function createRail(){
   function reflow(){
     if(!session)return;
     clearChanges();travel.stop();
-    const before=[innerWidth,innerHeight].join('x');
-    const focused=document.activeElement;
-    const wasInside=rail.contains(focused);
-    const geometry=()=>['--row','--gap','--art','--cols','--deck'].map(k=>rail.style.getPropertyValue?.(k)||rail.style[k]).join('/');
-    const previous=geometry();
     layout();
-    if((ghost&&ghost.dataset.screen!==before)||previous!==geometry()){
-      stopSequence();resetLight();coordinate();
-    }
-    if(wasInside&&(focused.hidden||(!focused.getClientRects().length)))handle.focus({preventScroll:true});
+    const focused=document.activeElement;
+    if(rail.contains(focused)&&!focused.getClientRects().length)handle.focus({preventScroll:true});
   }
   window.visualViewport?.addEventListener('resize',reflow);
   window.visualViewport?.addEventListener('scroll',()=>{
@@ -884,6 +561,7 @@ function createRail(){
     const unread={'reverse-auction':props.unread.auction,workspace:props.unread.topic,'live-chat':props.unread.chat};
     for(const item of menus){
       const key=item.dataset.menu;
+      item.hidden=!allowed.has(key);
       if(key===nextPage)item.setAttribute('aria-current','page');
       else item.removeAttribute('aria-current');
       const badge=item.querySelector('.pv-rail-badge');
@@ -905,16 +583,16 @@ function createRail(){
         photo.src=props.userAvatarUrl;avatar.replaceChildren(photo);
       }
     }
-    if(changed){travel.stop();pageIndex=-1;}
+    if(changed)travel.stop();
     if(first){
-      setOpen(false,false);
+      setOpen(false);
       requestAnimationFrame(()=>rail.setAttribute('data-ready',''));
     }else if(changed)layout();
   }
   function detach(token){
     queueMicrotask(()=>{
       if(owner!==token)return;
-      stopSequence();setOpen(false,false);clearTimeout(idleTimer);
+      setOpen(false);clearTimeout(idleTimer);
       session=owner=anchor=drag=null;
       travel.stop();
       clearTimeout(dockTimer);
@@ -926,7 +604,7 @@ function createRail(){
         const badge=item.querySelector('.pv-rail-badge');
         if(badge){badge.textContent='';badge.removeAttribute('aria-label');badge.hidden=true}
       }
-      pageIndex=-1;allowed.clear();
+      allowed.clear();
     });
   }
   return {sync,detach,bindPet};

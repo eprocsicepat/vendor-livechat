@@ -49,7 +49,7 @@ def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, start_lo
     p.set_default_timeout(4500)
     p.goto(SITE+'/#/'+(route_name or ('login' if role=='guest' else 'dashboard')),wait_until='domcontentloaded')
     if role!='guest' and not start_logged_out:
-        p.locator(HANDLE).wait_for()
+        p.locator(HANDLE).wait_for(timeout=15000)
         p.locator('sicepat-pet[data-spm-edge]').wait_for()
         p.evaluate('document.fonts.ready')
     return p,errors
@@ -82,6 +82,20 @@ def check(p,role,opened):
     x,y,w,h=status['main']
     assert abs(x)<=1 and abs(y)<=1 and abs(w-status['w'])<=1 and h>=status['h']-1,status
     assert status['inert']==opened,status
+    if opened:
+        style=p.locator(RAIL).evaluate("""r=>{
+          const group=r.querySelector('.pv-menu-group'), head=r.querySelector('.pv-section')
+          const row=group.querySelector('button:not([hidden])')
+          const active=group.querySelector('[aria-current=page]')
+          return [r.offsetWidth,head.innerText.trim(),getComputedStyle(head).fontSize,
+                  getComputedStyle(row.querySelector('.pv-rail-name')).fontSize,
+                  row.querySelector('svg').getBoundingClientRect().width,
+                  getComputedStyle(group.querySelector('.pv-rail-badge')).fontSize,
+                  getComputedStyle(group).rowGap,getComputedStyle(group).borderRadius,
+                  getComputedStyle(r).backgroundImage.includes('linear-gradient'),
+                  !!active && getComputedStyle(active).backgroundColor!=='rgba(0, 0, 0, 0)']
+        }""")
+        assert style==[228,'Vendor Livechat','13px','13px',16,'10px','2px','16px',True,True],style
     assert status['sw']<=status['w']+1,status
     if status.get('frame'):assert abs(status['frame']-status['h'])<=1,status
     return status['main']
@@ -141,9 +155,6 @@ def touch_desktop(b):
         return r['x']+r['width']/2,r['y']+r['height']/2
 
     def check_open():
-        # Measure the labels only after the existing staggered entrance has finished.
-        p.wait_for_function("""()=>[...document.querySelectorAll('.pv-rail .pv-tile-face')].every(
-              tile=>!tile.getAnimations().some(a=>a.playState==='running'&&a.effect.getTiming().iterations!==Infinity))""")
         check(p,'admin',True)
 
     def reading():
@@ -165,7 +176,11 @@ def touch_desktop(b):
         handle=p.locator(HANDLE)
         p.touchscreen.tap(*center(handle))
         check_open()
-        p.touchscreen.tap(*center(field))
+        # Tap over the portion of the search field outside the 228px panel.
+        rect=field.bounding_box()
+        x=rect['x']+rect['width']-12
+        assert x>p.locator(RAIL).bounding_box()['width']
+        p.touchscreen.tap(x,center(field)[1])
         check(p,'admin',False)
         assert not field.evaluate('el=>el.ownerDocument.activeElement===el')
         table.evaluate("el=>{el.ownerDocument.scrollingElement.scrollTop=2500; el.scrollLeft=290}")
@@ -182,7 +197,8 @@ def touch_desktop(b):
             assert reading()==before,(before,reading())
             check_open()
             assert reading()==before,(before,reading())
-            p.touchscreen.tap(95,520)
+            # Both left and right drawers leave the centre of the page shaded.
+            p.touchscreen.tap(610,520)
             p.wait_for_timeout(380)
             check(p,'admin',False)
             assert reading()==before,(before,reading())
@@ -216,12 +232,16 @@ def pinch_zoom(b):
               const v=visualViewport, pet=document.querySelector('sicepat-pet').getBoundingClientRect()
               const inside=b=>b.left>=v.offsetLeft-1&&b.top>=v.offsetTop-1&&
                 b.right<=v.offsetLeft+v.width+1&&b.bottom<=v.offsetTop+v.height+1
+              const nav=r.querySelector('nav'), frame=nav.getBoundingClientRect()
               const buttons=[...r.querySelectorAll('button')].filter(b=>b.getClientRects().length)
               const bad=buttons.filter(b=>{
+                if(nav.contains(b))nav.scrollTop+=b.getBoundingClientRect().top-frame.top
                 const a=b.getBoundingClientRect(), l=b.querySelector('.pv-rail-name')?.getBoundingClientRect()
                 return !inside(a)||(a.left<pet.right&&a.right>pet.left&&a.top<pet.bottom&&a.bottom>pet.top)||
-                  (l&&(l.top<a.top-1||l.bottom>a.bottom+1||l.left<a.left-1||l.right>a.right+1))
+                  (l&&(a.top<frame.top-1||a.bottom>frame.bottom+1||l.top<a.top-1||l.bottom>a.bottom+1||
+                    l.left<a.left-1||l.right>a.right+1||getComputedStyle(b).fontSize!=='13px'))
               })
+              nav.scrollTop=0
               return {bad:bad.map(b=>b.innerText),pet:inside(pet),keys:buttons.map(b=>b.dataset.menu).filter(Boolean),
                 profile:buttons.some(b=>b.classList.contains('pv-rail-profile'))}
             }""")
@@ -233,10 +253,6 @@ def pinch_zoom(b):
             for factor in (1.25,1.5,2,3,1.5):
                 scale(factor)
                 seen=page()
-                for _ in range(len(MENUS['admin'])-1):
-                    if seen==set(MENUS['admin']):break
-                    tap(p,RAIL+' .pv-next')
-                    seen.update(page())
                 assert seen==set(MENUS['admin']),(factor,w,h,seen)
             if w==390:
                 box=p.locator(RAIL+' [data-menu="projects"]').bounding_box()
@@ -244,7 +260,7 @@ def pinch_zoom(b):
                 p.wait_for_function("()=>location.hash==='#/projects'")
                 assert p.locator('sicepat-pet[data-spm-edge]').count()==1
             assert not errors,errors
-            print('PASS pinch zoom, pager and separate targets',w,h,flush=True)
+            print('PASS pinch zoom, scrollable menu and separate targets',w,h,flush=True)
         finally:p.context.close()
 
 def timing(b):

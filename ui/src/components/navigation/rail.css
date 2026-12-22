@@ -1,7 +1,7 @@
 /* Sidebar mengambang di atas semua rute tanpa mengubah lebar halaman. */
 @media screen {
 :root{
-  --rail-width:clamp(248px,19.4vw,274px);
+  --rail-width:228px;
   --rail-edge:clamp(16px,1.65vw,26px);
   --rail-top:calc(var(--rail-edge) + env(safe-area-inset-top));
   --rail-ease-out:cubic-bezier(.2,.78,.22,1);
@@ -26,12 +26,10 @@ html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
 /* Sidebar SiCepat */
 .pv-rail[hidden],.pv-rail [hidden],.rail-shade[hidden]{display:none!important}
 .pv-rail{
-  --red:#bf1232;--ink:#192f49;
-  /* Logo dan kartu menu memakai gradasi yang sama. */
+  --ink:#192f49;
   --tab-glass:linear-gradient(155deg,#ffffffde,#f5faffb8 55%,#f5fbffd0);
-  --gap:8px;--row:46px;--lip:14px;--cols:1;
-  --art:21px;--avatar:30px;--badge:20px;--type:15px;
-  gap:var(--gap);overflow:visible;pointer-events:none;-webkit-text-size-adjust:100%;text-size-adjust:100%;
+  --row:44px;--lip:13px;--art:21px;
+  overflow:visible;pointer-events:none;-webkit-text-size-adjust:100%;text-size-adjust:100%;
   --top-limit:max(12px,env(safe-area-inset-top));
   --btm-limit:max(12px,env(safe-area-inset-bottom));
   --left-limit:max(12px,env(safe-area-inset-left));
@@ -42,7 +40,7 @@ html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
   --usable-h:min(var(--screen-h),var(--visible-h,100vh));
   position:fixed;z-index:80;left:max(var(--rail-edge),var(--left-limit));
   top:calc(var(--rail-top) + var(--visible-y,0px));
-  width:var(--deck,var(--rail-width));
+  width:var(--rail-width);
   max-width:calc(var(--visible-w) - max(var(--left-limit),var(--rail-edge)) - max(var(--right-limit),var(--rail-edge)));
   max-height:calc(100vh - var(--rail-top) - var(--btm-limit));
   max-height:calc(var(--usable-h) - var(--rail-top) - max(var(--rail-edge),var(--btm-limit)));
@@ -58,28 +56,26 @@ html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
   top:calc(var(--visible-y,0px) + clamp(var(--top-limit),var(--y,12px),var(--usable-h) - var(--h,var(--row)) - var(--btm-limit)));
 }
 .pv-rail:not([aria-hidden]) button{pointer-events:auto}
-/* Setiap tombol membiaskan latar sendiri. Ruang antartombol tetap bening. */
 .pv-rail button{
   --rim:inset 0 1px 1px #ffffffe8,inset 1px 0 1px #ffffff85,inset -1px -1px 1px #f9fdffac;
   --cast:0 1px 2px #21446b19,0 4px 7px -3px #1a456f38,0 11px 21px -9px #164d872e;
   flex:none;position:relative;display:flex;align-items:center;
-  width:100%;min-height:var(--row);padding:6px 14px;gap:11px;
+  width:100%;padding:0;background:none;
   border:0;border-radius:var(--lip);cursor:pointer;touch-action:manipulation;
   -webkit-tap-highlight-color:transparent;text-align:left;font:inherit;color:inherit;
 }
-.pv-rail :is(button:not(.pv-rail-link),.pv-tile-face){
+.pv-rail[data-pv-menu=icon] .pv-rail-brand{
   background:var(--tab-glass);
   -webkit-backdrop-filter:blur(11px) saturate(120%);backdrop-filter:blur(11px) saturate(120%);
   box-shadow:var(--rim),var(--cast);
 }
-.pv-rail :is(button:not(.pv-rail-link),.pv-tile-face)::before{
+.pv-rail[data-pv-menu=icon] .pv-rail-brand::before{
   content:"";position:absolute;inset:0;pointer-events:none;
   border-radius:inherit;border:var(--lip) solid transparent;
   border-image:var(--glass-light) 96 / var(--lip) stretch;
   opacity:.48;
 }
 .pv-rail button:focus-visible{outline:2px solid #971631;outline-offset:2px}
-/* Ukuran logo mengikuti tinggi kartu saat menu terbuka atau sedang digeser. */
 .pv-rail .pv-rail-brand{
   width:var(--row);height:var(--row);min-height:0;
   align-self:flex-start;justify-content:center;padding:0;touch-action:none;cursor:grab;z-index:50;
@@ -96,155 +92,100 @@ html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
 .pv-rail[data-edge=bottom] .pv-hit{bottom:auto;top:0}
 .pv-rail[data-pv-menu=icon] .pv-hit{top:50%;bottom:auto;transform:translate(-50%,-50%)}
 .pv-rail .pv-rail-brand:active{cursor:grabbing}
-.pv-rail[data-edge=bottom] .pv-rail-brand{order:1}
 .pv-rail[data-side=right] .pv-rail-brand{align-self:flex-end}
 .pv-rail[data-pv-menu=icon]{width:var(--row);height:var(--row)}
 .pv-rail[data-pv-menu=icon] nav{display:none}
-.pv-rail-link svg{
-  flex:none;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;
-  stroke-linecap:round;stroke-linejoin:round;pointer-events:none
-}
-.pv-rail-dot{fill:#d21032}
-.pv-rail-name{font-size:.965rem;font-weight:600;line-height:1.23;overflow-wrap:anywhere}
-.pv-rail-name{min-width:0;flex:1 1 auto}
-.pv-rail-badge{
-  display:inline-grid;place-items:center;flex:none;min-width:20px;height:20px;padding:0 5px;
-  color:#fff;background:linear-gradient(155deg,#e52741,#c31230);font-size:.75rem;font-weight:700;
-  border-radius:12px;line-height:1;box-shadow:inset 0 1px 1px #ffffff4d,0 2px 4px #9f0a2821;
-}
-.pv-rail .pv-rail-link[aria-current=page]>.pv-tile-face{
-  --rim:inset 0 1px 1px #fffc, inset 0 -1px 1px #92032244;
-  --cast:0 2px 3px #90113727,0 7px 14px -5px #a006344d;
-  background:linear-gradient(148deg,#e02342ed,#c10a2be3 60%,#cb1136db);color:white;
-}
-.pv-rail-link[aria-current=page]>.pv-tile-face::before{opacity:.34}
-.pv-rail-link[aria-current=page] .pv-rail-badge{background:#fff;color:var(--red)}
-.pv-rail-link[aria-current=page] .pv-rail-dot{fill:white}
-.pv-rail-avatar{
-  display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#ffe5e9c9;
-  box-shadow:inset 0 1px 1px #fff,0 1px 3px #52182914;color:#8c2434;font-size:11px;font-weight:800;flex:none
-}
-.pv-rail .pv-rail-profile[aria-expanded=true]>.pv-tile-face{color:#99122a;background-color:#ffeff3a1}
-@media(hover:hover){
-  .pv-rail:not([data-dragging]) :is(button:not(.pv-rail-link):hover,.pv-rail-link:hover>.pv-tile-face){
-    --cast:0 2px 4px #23446f1f,0 8px 15px -5px #2045714a;
-    background-color:#ffffff63;
-  }
-  .pv-rail button:not([aria-current]):hover{color:#96122e}
-}
-/* Masing-masing baris selalu utuh, termasuk Profil dan pengaturan. */
-.pv-rail,.pv-rail nav{scrollbar-width:none}
+.pv-rail[data-pv-menu=icon] .pv-section{display:none}
 html:has(.rail-shade:not([hidden])){overflow:hidden}
-.pv-rail::-webkit-scrollbar,.pv-rail nav::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* Panel Vendor Livechat. Ukuran tulisan tetap sama ketika daftar perlu digulir. */
+.pv-rail[data-pv-menu=open]{
+  box-sizing:border-box;pointer-events:auto;container-type:inline-size;
+  left:var(--visible-x);top:var(--visible-y,0px);
+  width:min(var(--rail-width),var(--visible-w) - 34px - var(--edge-l) - var(--edge-r));
+  height:var(--usable-h);max-height:none;max-width:none;
+  padding:max(8px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
+  gap:6px;color:#fff;
+  font:400 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  background:
+    radial-gradient(420px 320px at 8% 96%,rgba(251,146,60,.32),transparent 65%),
+    radial-gradient(460px 380px at 105% 78%,rgba(244,114,182,.28),transparent 65%),
+    linear-gradient(178deg,#b82e36,#af272f 52%,#7e1b22);
+}
+.pv-rail[data-pv-menu=open][data-side=left]{left:calc(var(--visible-x) + var(--edge-l))}
+.pv-rail[data-pv-menu=open][data-side=right]{
+  left:calc(var(--visible-x) + var(--visible-w) - var(--edge-r));transform:translateX(-100%)
+}
+html[data-portal-theme=dark] .pv-rail[data-pv-menu=open]{
+  background:
+    radial-gradient(420px 320px at 8% 96%,rgba(251,146,60,.4),transparent 65%),
+    radial-gradient(460px 380px at 105% 78%,rgba(244,114,182,.4),transparent 65%),
+    linear-gradient(178deg,#57141b,#6e1a21 50%,#3d0f14)
+}
+.pv-rail[data-pv-menu=open] .pv-rail-brand{
+  width:100%;height:auto;padding:8px 12px;border-radius:999px;
+  background:rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.25);
+  color:white;font-weight:500;cursor:pointer
+}
+.pv-rail[data-pv-menu=open] :is(.pv-hit,.pv-face){display:none}
+.pv-rail[data-pv-menu=open] button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.pv-rail .pv-section,.pv-rail .pv-tile-face{
+  display:flex;width:100%;align-items:center;gap:10px;min-width:0
+}
+.pv-rail :is(.pv-section,.pv-tile-face) svg{
+  flex:none;width:16px;height:16px;fill:none;stroke:currentColor;
+  stroke-width:2;stroke-linecap:round;stroke-linejoin:round
+}
+.pv-rail .pv-section span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pv-rail .pv-section svg:last-child{width:15px;height:15px;color:rgba(255,255,255,.7)}
 .pv-rail nav{
-  flex:none;display:grid;justify-items:stretch;grid-template-columns:repeat(var(--cols),minmax(0,1fr));
-  grid-auto-rows:var(--row);gap:var(--gap);overflow:visible;touch-action:pinch-zoom;
+  display:flex;flex:1;flex-direction:column;gap:6px;min-height:0;
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+  touch-action:pan-y pinch-zoom
 }
-.pv-rail nav button{
-  width:100%;min-width:0;height:var(--row);min-height:0;
-  padding:0;touch-action:pinch-zoom;outline-offset:1px;
-  background:transparent;box-shadow:none
+.pv-rail nav::-webkit-scrollbar{display:none}
+.pv-menu-group{
+  display:flex;flex:none;flex-direction:column;gap:2px;padding:6px;
+  border-radius:16px;border:1px solid rgba(255,255,255,.16);
+  background:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)
 }
-/* Animasi hanya pada permukaan visual. Area ketuk tetap di posisi akhir. */
-.pv-rail .pv-tile-face{
-  position:relative;display:flex;align-items:center;pointer-events:none;
-  width:100%;height:100%;min-width:0;border-radius:inherit;
-  padding:0 var(--inset,14px);gap:var(--icon-gap,11px);
-  transition:box-shadow .2s var(--rail-ease-out),background-color .2s var(--rail-ease-out)
+.pv-rail .pv-rail-link{
+  padding:7px 10px;border-radius:10px;color:rgba(255,255,255,.8);
+  touch-action:pan-y pinch-zoom
 }
-.pv-rail .pv-rail-link svg{width:var(--art);height:var(--art)}
-.pv-rail .pv-rail-name{font-size:var(--type);line-height:1.15}
+.pv-rail .pv-rail-name{flex:1;min-width:0;overflow-wrap:anywhere}
 .pv-rail .pv-rail-badge{
-  margin-inline-start:auto;min-width:var(--badge);height:var(--badge);font-size:min(12px,calc(var(--badge)*.62));padding-inline:4px
+  flex:none;border-radius:999px;background:white;color:#af272f;
+  font-size:10px;font-weight:600;padding:1px 6px;line-height:1.5
 }
-.pv-rail .pv-rail-profile>.pv-tile-face{
-  padding-inline-start:calc(var(--inset,14px) + (var(--art) - var(--avatar)) / 2);
-  gap:calc(var(--icon-gap,11px) + (var(--art) - var(--avatar)) / 2);
-}
+.pv-rail .pv-rail-profile{margin-top:auto;border-radius:9px}
 .pv-rail .pv-rail-avatar{
-  width:var(--avatar);height:var(--avatar);font-size:min(11px,calc(var(--avatar)*.42))
+  flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;
+  overflow:hidden;background:white;color:#af272f;font-size:9px;line-height:1;font-weight:600
 }
-.pv-rail[data-slim] nav{--inset:8px;--icon-gap:5px}
-.pv-rail[data-slim] .pv-rail-badge{padding-inline:3px}
-.pv-rail[data-slim] .pv-rail-name{line-height:1.06}
-.pv-rail[data-dense] nav button{
-  --cast:0 1px 2px #1939561c,0 4px 6px -3px #23496f41,0 9px 16px -10px #1a4a7c42
+.pv-rail-avatar img{width:100%;height:100%;object-fit:cover}
+@media(hover:hover){
+  .pv-rail .pv-rail-link:hover{background:rgba(255,255,255,.1);color:white}
 }
-.pv-rail[data-dense] .pv-rail-link[aria-current]>.pv-tile-face{
-  --cast:0 2px 4px -1px #81143140,0 6px 12px -6px #b506394f
+.pv-rail .pv-rail-link:is([aria-current=page],[aria-expanded=true]){
+  background:rgba(255,255,255,.22);color:white;font-weight:500
 }
-
-.pv-rail .pv-rail-brand img,.pv-rail nav svg,.pv-rail-avatar{flex:none}
-
-/* Panah hanya muncul jika seluruh daftar tidak muat pada ukuran terbaca. */
-.pv-pager{
-  position:absolute;top:0;left:calc(var(--row) + var(--gap));height:var(--row);
-  width:min(154px,calc(100% - var(--row) - var(--gap)));
-  display:flex;align-items:center;justify-content:space-between;gap:3px
+/* Pada zoom tinggi, prioritaskan label dan jumlah pesan. */
+@container (max-width:180px){
+  .pv-rail .pv-rail-link{padding-inline:4px}
+  .pv-rail .pv-tile-face,.pv-rail .pv-section{gap:5px}
 }
-.pv-rail[data-side=right] .pv-pager{left:auto;right:calc(var(--row) + var(--gap))}
-.pv-rail[data-edge=bottom] nav{align-content:end}
-.pv-rail[data-edge=bottom] .pv-pager{top:auto;bottom:0}
-.pv-rail[data-pv-menu=icon] .pv-pager,.pv-rail[aria-hidden] .pv-pager{display:none}
-.pv-rail .pv-pager button{
-  padding:0;flex:0 1 var(--row);min-width:0;height:100%;justify-content:center
-}
-.pv-pager svg{width:min(100%,18px);height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.pv-count{white-space:nowrap;font-size:clamp(11px,var(--type),14px);font-variant-numeric:tabular-nums;font-weight:650}
-.pv-rail[data-narrow] nav{--inset:4px;--icon-gap:3px}
-.pv-rail[data-narrow] .pv-count{font-size:11px;word-spacing:-2px}
-.pv-rail[data-narrow] .pv-pager{gap:1px}
-.pv-rail[data-narrow] .pv-rail-badge{padding-inline:1px}
-/* Pada zoom tinggi, sisakan sasaran terpisah untuk logo dan kedua panah. */
-.pv-rail[data-compact] nav{--inset:2px;--icon-gap:2px}
-.pv-rail[data-compact] .pv-rail-brand{width:30%}
-.pv-rail[data-compact] .pv-hit{width:100%;height:100%}
-.pv-rail[data-compact] .pv-pager{width:64%;left:auto;right:0;gap:3px}
-.pv-rail[data-compact][data-side=right] .pv-pager{left:0;right:auto}
-.pv-rail[data-compact] .pv-count{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-.pv-rail[data-compact] .pv-rail-badge{
-  position:absolute;left:1px;top:1px;height:10px;min-width:10px;font-size:7px
-}
-.pv-rail .pv-rail-name,.pv-rail-badge,.pv-rail-avatar{
-  -webkit-text-size-adjust:none;text-size-adjust:none
+@container (max-width:140px){
+  .pv-rail[data-pv-menu=open] .pv-rail-brand{padding-inline:3px}
+  .pv-rail .pv-section{justify-content:center}
+  .pv-rail .pv-section span,.pv-rail .pv-tile-face svg,.pv-rail .pv-rail-avatar{display:none}
+  .pv-rail .pv-menu-group{padding-inline:2px}
+  .pv-rail .pv-tile-face{flex-wrap:wrap}
+  .pv-rail .pv-rail-name{flex-basis:48px}
 }
 
-/* Pantulan tipis bergerak satu kali di setiap kartu. */
-@media(prefers-reduced-motion:no-preference){
-  .pv-rail{--push:4px;--wave:1.5px;--start:100%;--end:0%}
-  .pv-rail[data-side=right]{--push:-4px;--wave:-1.5px;--start:0%;--end:100%}
-  .pv-rail[data-wide]{--push:0px;--wave:0px}
-  .pv-rail[data-pv-menu=open]:not([aria-hidden]) :is(.pv-rail-brand,.pv-tile-face)::after{
-    content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;
-    background:linear-gradient(112deg,transparent 34%,#f0fbff33 42%,#ffffff90 48%,#ffffff2b 51%,transparent 59%)
-               var(--start) 50% / 290% 100% no-repeat;
-    opacity:0;animation:glass-ray 570ms cubic-bezier(.31,.04,.28,.99) var(--shine-at,100ms) both;
-  }
-  @keyframes glass-ray{
-    0%{background-position:var(--start) 50%;opacity:0}
-    26%{opacity:.84}
-    68%{opacity:.6}
-    100%{background-position:var(--end) 50%;opacity:0}
-  }
-  .pv-rail .pv-tile-face::before{
-    border-radius:inherit;
-    background:radial-gradient(ellipse 43% 155% at var(--hot-x,50%) var(--hot-y,50%),#fff9,transparent) border-box;
-    background-size:0 0;background-repeat:no-repeat;
-  }
-  .pv-rail nav .pv-rail-link[data-near]{
-    translate:var(--wave) 0;scale:1.005;
-  }
-  .pv-rail nav .pv-rail-link[data-lit]{
-    z-index:2;translate:var(--push) 0;scale:1.017;
-    --cast:0 2px 5px #183d6421,0 9px 17px -6px #1a426850;
-  }
-  .pv-rail nav .pv-rail-link[data-lit]>.pv-tile-face::before{background-size:100% 100%;opacity:.75}
-  .pv-rail nav .pv-rail-link[data-lit]:active{scale:.982}
-  .pv-rail-link :is(svg,.pv-rail-avatar){
-    transition:transform 260ms cubic-bezier(.23,1.7,.38,1)
-  }
-  .pv-rail-link[data-lit] :is(svg,.pv-rail-avatar){transform:scale(1.12) rotate(-7deg)}
-}
 /* Dua lapisan sama besar. Setiap lapisan memuat logo dan warna kacanya. */
 .pv-rail-brand .pv-face{
   position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
@@ -278,7 +219,7 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
     background:var(--glass-glint),rgba(218,9,41,.84);
   }
   /* Pantulan tipis di garis 50% antara kedua warna kaca. */
-  .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand::after{
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand::after{
     content:"";position:absolute;inset:0;z-index:2;border-radius:inherit;pointer-events:none;
     background:linear-gradient(110deg,
       transparent 46.8%,#fff1ec12 48%,#ffffff36 49.3%,#ffffffdc 49.92%,
@@ -287,15 +228,15 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
     --falloff:linear-gradient(180deg,#0006,#000 32%,#000d 57%,#0004);
     -webkit-mask-image:var(--falloff);mask-image:var(--falloff);
   }
-  .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand .pv-face{
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face{
     display:grid;
     -webkit-mask-image:var(--mask);mask-image:var(--mask);
     -webkit-mask-size:var(--sweep-size);mask-size:var(--sweep-size);
     -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
   }
   /* Satu gerak untuk kedua logo, warna kaca, dan pantulan. */
-  .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand::after,
-  .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand .pv-face{
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand::after,
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face{
     animation:glass-diagonal var(--cycle) ease-in-out infinite;
   }
   @keyframes glass-diagonal{
@@ -303,14 +244,14 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
     42%,58%{background-position:0% 50%;-webkit-mask-position:0% 50%;mask-position:0% 50%}
   }
   @supports not ((mask-image:linear-gradient(black,transparent)) or (-webkit-mask-image:linear-gradient(black,transparent))){
-    .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand .pv-face{animation-name:edge-diagonal}
+    .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face{animation-name:edge-diagonal}
     @keyframes edge-diagonal{
       0%,8%,92%,100%{clip-path:polygon(var(--fixed) 0,-12% 0,-48% 100%,var(--fixed) 100%)}
       42%,58%{clip-path:polygon(var(--fixed) 0,148% 0,112% 100%,var(--fixed) 100%)}
     }
   }
-  .pv-rail[data-pv-menu=icon][data-dragging]:not([data-returning]) .pv-rail-brand::after,
-  .pv-rail[data-pv-menu=icon][data-dragging]:not([data-returning]) .pv-rail-brand .pv-face{
+  .pv-rail[data-pv-menu=icon][data-dragging] .pv-rail-brand::after,
+  .pv-rail[data-pv-menu=icon][data-dragging] .pv-rail-brand .pv-face{
     animation-play-state:paused
   }
 }
@@ -327,38 +268,30 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
     var(--usable-h) - var(--btm-limit) - var(--dock-height)));
   left:calc(var(--visible-x) + var(--edge-l));width:var(--dock-width);height:var(--dock-height);
 }
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-
-
-  .pv-rail :is(button:not(.pv-rail-link),.pv-rail-link:not([aria-current])>.pv-tile-face){background-color:#f3f8ffb3}
-}
 @media(prefers-reduced-transparency:reduce){
   .rail-shade{-webkit-backdrop-filter:none;backdrop-filter:none;background:#17386155}
   .pv-rail[data-pv-menu=icon] .pv-face-frost{background:#fff}
   .pv-rail[data-pv-menu=icon] .pv-face-crimson{background:#da0929}
-  .pv-rail :is(button:not(.pv-rail-link),.pv-tile-face){background-color:#eef6ff!important;backdrop-filter:none;-webkit-backdrop-filter:none}
-  .pv-rail .pv-rail-link[aria-current=page]>.pv-tile-face{background:#b61232!important}
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand{background-color:#eef6ff;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .pv-menu-group{background:#b6434b;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
 @media(forced-colors:active){
-  .pv-rail :is(button:not(.pv-rail-link),.pv-tile-face){background:Canvas;color:CanvasText;border:1px solid CanvasText}
+  .pv-rail .pv-rail-brand,.pv-rail .pv-rail-link{background:Canvas;color:CanvasText;border:1px solid ButtonText}
   .pv-rail :is(button:not(.pv-rail-link),.pv-tile-face)::before,.pv-rail :is(.pv-rail-brand,.pv-tile-face)::after,
-  .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand .pv-face-crimson{display:none}
-  .pv-rail[data-pv-menu=icon]:not([data-returning]) .pv-rail-brand .pv-face-frost{
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face-crimson{display:none}
+  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face-frost{
     animation:none;-webkit-mask:none;mask:none;background:Canvas
   }
   .pv-rail .pv-rail-brand .pv-bolt{forced-color-adjust:none}
   .pv-rail .pv-rail-badge{border:1px solid ButtonText}
-  .pv-rail .pv-rail-link[aria-current=page]>.pv-tile-face{color:HighlightText;background:Highlight}
+  .pv-rail .pv-rail-link[aria-current=page]{color:HighlightText;background:Highlight}
   .pv-rail button:focus-visible{outline-color:Highlight}
   .pv-rail-link[aria-current=page]{outline:2px solid Highlight;outline-offset:-2px}
 }
 @media(prefers-reduced-motion:no-preference){
-  .pv-rail button{
-    transition:translate 200ms var(--rail-ease-out),scale 260ms cubic-bezier(.2,1.65,.4,1),color 200ms var(--rail-ease-out),
-      background-color 200ms var(--rail-ease-out),box-shadow 200ms var(--rail-ease-out)
-  }
-  .pv-rail button:active{scale:.96;transition-duration:70ms;transition-timing-function:var(--rail-ease-out)}
-  .pv-rail[data-dragging] .pv-rail-brand{scale:1;transition:none}
+  .pv-rail .pv-rail-link{transition:background-color 150ms,color 150ms}
+  .pv-rail[data-pv-menu=open]{animation:pv-panel-in 180ms var(--rail-ease-out)}
+  @keyframes pv-panel-in{from{opacity:0}to{opacity:1}}
   .rail-shade{animation:shade-in 200ms var(--rail-ease-out)}
   @keyframes shade-in{from{opacity:0}to{opacity:1}}
 }
@@ -367,9 +300,6 @@ html:has(.rail-shade:not([hidden])){overflow:hidden}
 /* Tepi tombol tidak mengubah lebar halaman. Hanya satu kontrol yang aktif. */
 /* Pegangan SiGesit tetap di atas latar menu, di sisi berlawanan dari daftar. */
 sicepat-pet[data-spm-edge]{--pet-z-index:85!important}
-/* Pegangan 24px dan ruang untuk sorotan tombol saat disentuh. */
-.pv-rail[data-pv-menu=open][data-side=left]{--right-limit:calc(34px + var(--edge-r))}
-.pv-rail[data-pv-menu=open][data-side=right]{--left-limit:calc(34px + var(--edge-l))}
 .pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]){
   left:calc(var(--visible-x) + var(--visible-w) - var(--dock-width) - var(--edge-r))
 }
