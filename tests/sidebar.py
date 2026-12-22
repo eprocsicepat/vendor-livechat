@@ -119,7 +119,7 @@ def check(p,role,opened):
         style=p.locator(RAIL).evaluate("""r=>{
           const group=r.querySelector('.pv-menu-group'), head=r.querySelector('.pv-section')
           const active=group.querySelector('[aria-current=page]')
-          return [head.innerText.includes('Vendor Livechat'),getComputedStyle(head).fontSize,
+          return [head.innerText.includes('Menu utama'),getComputedStyle(head).fontSize,
                   getComputedStyle(group.querySelector('.pv-rail-badge')).fontSize,
                   getComputedStyle(group).rowGap,getComputedStyle(group).borderRadius,
                   getComputedStyle(r).backgroundImage.includes('linear-gradient'),
@@ -168,7 +168,10 @@ def sweep(browser,role,w,h):
         tap(p,RAIL+' .pv-rail-profile')
         drawer=p.locator('#portal-settings[open]')
         drawer.wait_for()
-        drawer.get_by_role('button',name='Notifikasi',exact=False).filter(has_text='perangkat').wait_for()
+        for route, label in [('live-chat','Live Chat'), ('notifications','Notifikasi')]:
+            assert p.locator(RAIL+' [data-menu="'+route+'"]:not([hidden])').count()==1
+            assert label not in drawer.locator('.settings-tile > span:first-of-type').evaluate_all(
+                "rows=>rows.map(e=>e.firstChild.textContent.trim())")
         assert drawer.evaluate("""(d,rail)=>{
           const row=getComputedStyle(d.querySelector('.settings-tile'))
           const panel=getComputedStyle(d)
@@ -181,7 +184,8 @@ def sweep(browser,role,w,h):
         drawer.locator('.pv-snow').wait_for()
         drawer.locator('input[type=search]').fill('privasi')
         drawer.get_by_role('button',name='Privasi Status Online').click()
-        drawer.locator('.settings-detail input[type=checkbox]').first.wait_for()
+        drawer.locator('.settings-detail').get_by_text('Status online',exact=True).wait_for()
+        assert not drawer.locator('.settings-detail input[type=checkbox]').count()
         p.keyboard.press('Escape')
         search=drawer.locator('input[type=search]')
         search.fill('')

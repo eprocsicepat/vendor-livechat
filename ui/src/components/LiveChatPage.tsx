@@ -127,6 +127,7 @@ export default function LiveChatPage({
   const [listViewportHeight, setListViewportHeight] = useState(520);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const conversationRef = useRef<HTMLElement>(null);
   const followEnd = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const contactSearchRef = useRef<HTMLInputElement | null>(null);
@@ -151,16 +152,6 @@ export default function LiveChatPage({
     simulationRole === 'vendor' ? activeVendor?.avatarUrl : activeProcurement?.avatarUrl;
   const currentUserRoleLabel =
     account.role === 'admin' ? 'Super Admin' : account.role === 'vendor' ? activeVendor?.company || 'Vendor' : 'Procurement';
-
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= 768) {
-        setInChatMobile(false);
-      }
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   useEffect(() => {
     if (messageSearchOpen) {
@@ -353,13 +344,18 @@ export default function LiveChatPage({
   };
 
   useEffect(() => {
-    const desktop=window.matchMedia('(min-width: 768px)');
-    const sync=()=>onActiveThreadVendorChange?.(!document.hidden && (desktop.matches || inChatMobile) && selectedTargetId ? activeThreadVendorId : null);
+    // Perubahan lebar sidebar juga bisa menyembunyikan percakapan tanpa resize jendela.
+    const conversation = conversationRef.current;
+    if (!conversation) return;
+    const sync = () => onActiveThreadVendorChange?.(
+      !document.hidden && conversation.clientWidth && selectedTargetId ? activeThreadVendorId : null
+    );
+    const observer = new ResizeObserver(sync);
+    observer.observe(conversation);
     sync();
-    desktop.addEventListener('change',sync);
     document.addEventListener('visibilitychange',sync);
     return ()=>{
-      desktop.removeEventListener('change',sync);
+      observer.disconnect();
       document.removeEventListener('visibilitychange',sync);
     };
   }, [selectedTargetId, activeThreadVendorId, inChatMobile, onActiveThreadVendorChange]);
@@ -425,9 +421,7 @@ export default function LiveChatPage({
     setInfoOpen(false);
     setShowEmojiPicker(false);
 
-    if (window.innerWidth < 768) {
-      setInChatMobile(true);
-    }
+    setInChatMobile(true);
   };
 
   useEffect(() => {
@@ -491,12 +485,12 @@ export default function LiveChatPage({
       />
 
       <div className="flex-1 flex flex-col min-h-0 min-w-0">
-        <div className="flex-1 flex flex-col p-0 min-h-0">
-          <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] lg:grid-cols-[340px_1fr] xl:grid-cols-[380px_1fr] flex-1 min-h-0 m-0 overflow-hidden relative bg-white text-[#212529]">
+        <div className="@container flex-1 flex flex-col p-0 min-h-0">
+          <div className="grid grid-cols-1 @min-[48rem]:grid-cols-[340px_1fr] @min-[62rem]:grid-cols-[380px_1fr] flex-1 min-h-0 m-0 overflow-hidden relative bg-white text-[#212529]">
             {/* Contacts Column */}
             <aside
               className={`${
-                inChatMobile ? 'hidden md:flex' : 'flex'
+                inChatMobile ? 'hidden @min-[48rem]:flex' : 'flex'
               } relative bg-[#f8f9fa] border-r border-[#dee2e6] flex-col min-h-0 overflow-hidden`}
             >
               {newChatOpen && simulationRole !== 'vendor' && (
@@ -613,7 +607,7 @@ export default function LiveChatPage({
                       </button>
                       <a href="#/live-chat-full" onClick={()=>setContactMenuOpen(false)} className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-[#f8f9fa]">
                         <i className="bi bi-chat-square-text text-[#6c757d]"/>
-                        <span>Semua fitur chat</span>
+                        <span>Antrean dan kinerja agen</span>
                       </a>
                       <div className="border-t border-[#dee2e6] my-1" />
                       <button
@@ -783,7 +777,7 @@ export default function LiveChatPage({
                                 }`}
                               >
                                 {item.lastFromMe && (
-                                  <i className="bi bi-check2-all text-[0.9rem] shrink-0 text-[#53bdeb]" />
+                                  <i className="bi bi-check2 text-[0.9rem] shrink-0 text-[#687883]" role="img" aria-label="Terkirim" title="Terkirim" />
                                 )}
                                 <span className="truncate">{item.preview}</span>
                               </span>
@@ -807,8 +801,9 @@ export default function LiveChatPage({
 
             {/* Conversation Column */}
             <section
+              ref={conversationRef}
               className={`${
-                inChatMobile ? 'flex' : 'hidden md:flex'
+                inChatMobile ? 'flex' : 'hidden @min-[48rem]:flex'
               } flex-col min-h-0 overflow-hidden`}
             >
               {!activeTarget ? (
@@ -839,7 +834,7 @@ export default function LiveChatPage({
                       title="Kembali ke daftar kontak"
                       aria-label="Kembali ke daftar kontak"
                       onClick={() => setInChatMobile(false)}
-                      className="md:hidden inline-flex bg-transparent border-0 text-[#6c757d] text-[1.1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-[#e9ecef] shrink-0"
+                      className="@min-[48rem]:hidden inline-flex bg-transparent border-0 text-[#6c757d] text-[1.1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-[#e9ecef] shrink-0"
                     >
                       <i className="bi bi-arrow-left" />
                     </button>
@@ -1196,7 +1191,7 @@ const MessageList = memo(function MessageList({
               <span className="shrink-0 flex items-center tabular-nums">
                 {msg.time}
                 {isMe && (
-                  <i className="bi bi-check2-all text-[#53bdeb] text-[0.85rem] ml-[0.2rem]" />
+                  <i className="bi bi-check2 text-[#536675] text-[0.85rem] ml-[0.2rem]" role="img" aria-label="Terkirim" title="Terkirim" />
                 )}
               </span>
             </div>

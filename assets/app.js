@@ -3934,6 +3934,14 @@ document.addEventListener("change",event=>{
   }
 });
 document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&!event.defaultPrevented&&!event.isComposing&&!document.querySelector("dialog[open]")){
+    const modal=$("#modal-root .modal");
+    if(modal&&!modal.querySelector("form,input,textarea,select,[contenteditable]")){
+      event.preventDefault();
+      closeModal();
+      return;
+    }
+  }
   if(event.target.matches?.('#message-input, form[data-form="support-message"] textarea, form[data-form="admin-support-message"] textarea')&&event.key==="Enter"&&!matchMedia("(pointer: coarse)").matches&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){
     event.preventDefault();event.target.closest("form")?.requestSubmit();
   }

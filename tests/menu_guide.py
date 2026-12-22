@@ -53,8 +53,13 @@ def first_login(browser, role, width, height, motion='reduce'):
     try:
         page.locator('.partner-login').wait_for()
         session = auth_routes(page, role)
+        page.evaluate("role=>localStorage.setItem('portal:si-gesit:enabled:v1:qa-'+role,'1')",role)
         sign_in(page, role)
         path = assert_signed_in(page, role)
+        page.locator(PET+'[data-mode=expanded]').wait_for()
+        page.wait_for_timeout(1100)
+        assert not page.locator(GUIDE).count()
+        assert not page.locator(PET).locator('.bubble').is_visible()
         open_guide(page)
         dialog = page.locator(GUIDE)
         assert 'laba-laba' not in dialog.inner_text()

@@ -268,12 +268,14 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const resumed=el.hidden&&!hidden;
       if(el.hidden!==hidden)el.hidden=hidden;
       if(routeChanged){
+        const firstPage=!activePage||activePage==='login'||activePage==='register';
         if(activePage)el.closeCompanion({quiet:false});
         activePage=next;placePending=true;
         const key=context(role,next);
-        el.setPage(key,{epoch,announce:key!=='dashboard'&&key!=='login'});
-        // Public forms and listings stay clear of automatic dialogue. Manual gestures still work.
-        el.setStoryEnabled(!['home','projects','project','login','register','live-chat','live-chat-full','reverse-auction'].includes(next));
+        // Keep the landing page quiet even when the user previously expanded the pet.
+        const quiet=firstPage||['home','projects','project','login','register','live-chat','live-chat-full','reverse-auction'].includes(next);
+        el.setStoryEnabled(!quiet);
+        el.setPage(key,{epoch,announce:!quiet&&key!=='dashboard'&&key!=='login'});
       }
       if(hidden)return;
       // restore() unhides the pet, so defer mode changes until all pauses end.
@@ -304,6 +306,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       root.querySelector('.panel')?.setAttribute('aria-label','Si Gesit');
       const style=document.createElement('style');
       style.textContent=':host([data-size=small]){font:400 var(--spm-ui-size)/1.5 var(--spm-ui-font)} :host([data-size=small][data-mode=expanded]){width:clamp(76px, min(24vw, 19dvh), 144px)} :host([data-size=small]) .stage{height:clamp(70px,min(28vw,21dvh),162px)!important} .reduce{position:absolute;right:0;top:0;width:26px;height:26px;z-index:1;background:#fff;color:#94152c;box-shadow:0 1px 5px #0002;border:1px solid #e3d6d9;border-radius:50%;font:600 17px/1 system-ui;pointer-events:auto;padding:0} @media print{:host{display:none!important}}';
+      style.textContent+=':host([data-size=small]) :is(.bubble,.bubble-note,.companion-head,.companion-head .companion-context,.companion-controls button){font-family:var(--spm-ui-font);font-size:var(--spm-ui-size);letter-spacing:normal}';
       root.append(style);
       const reduce=document.createElement('button');
       reduce.className='reduce';reduce.type='button';reduce.textContent='−';reduce.title='Kecilkan Si Gesit';

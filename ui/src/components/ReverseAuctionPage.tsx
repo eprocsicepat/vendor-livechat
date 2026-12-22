@@ -650,16 +650,6 @@ export default function ReverseAuctionPage({
     }
   }, [selectedId]);
 
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= 768) {
-        setInDetailMobile(false);
-      }
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
   // Close active modal on Escape
   useEffect(() => {
     const anyModal =
@@ -851,9 +841,7 @@ export default function ReverseAuctionPage({
       simulationRole === 'vendor' ? 'Di Ikuti' : 'Semua');
     setAuctionSearch('');
     setCurrentTab('ringkasan');
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setInDetailMobile(true);
-    }
+    setInDetailMobile(true);
     requestAnimationFrame(() => {
       auctionButtonRefs.current[match.id]?.scrollIntoView({ block: 'nearest' });
     });
@@ -952,14 +940,13 @@ export default function ReverseAuctionPage({
 
   const formIsEdit = editMode && !!selectedAuction;
   const formLegacyEdit = formIsEdit && !selectedAuction!.specItems?.length;
+  const showDetail = inDetailMobile && (createMode || Boolean(selectedAuction));
 
   const handleSelectAuction = (id: string) => {
     setCreateMode(false);
     setEditMode(false);
     setSelectedId(id);
-    if (window.innerWidth < 768) {
-      setInDetailMobile(true);
-    }
+    setInDetailMobile(true);
   };
 
   const resetAuctionForm = () => {
@@ -985,9 +972,7 @@ export default function ReverseAuctionPage({
     setCreateMode(true);
     setEditMode(false);
     setSelectedId('');
-    if (window.innerWidth < 768) {
-      setInDetailMobile(true);
-    }
+    setInDetailMobile(true);
   };
 
   const openEditForm = () => {
@@ -1016,9 +1001,7 @@ export default function ReverseAuctionPage({
     setEditReason('');
     setCreateMode(false);
     setEditMode(true);
-    if (window.innerWidth < 768) {
-      setInDetailMobile(true);
-    }
+    setInDetailMobile(true);
   };
 
   const openBidForm = () => {
@@ -1033,9 +1016,7 @@ export default function ReverseAuctionPage({
     }
     setTaxMode("ppn");
     setBidMode(true);
-    if (window.innerWidth < 768) {
-      setInDetailMobile(true);
-    }
+    setInDetailMobile(true);
   };
 
   const changeAuctionState = async (newState: AuctionStatus) => {
@@ -1628,12 +1609,12 @@ export default function ReverseAuctionPage({
         onSignOut={onSignOut}
       />
 
-      <div className="flex-1 flex overflow-hidden min-w-0 min-h-0">
+      <div className="@container flex-1 flex overflow-hidden min-w-0 min-h-0">
         {/* MASTER PANEL: DAFTAR SUBMIT PENAWARAN */}
         <section
           className={`${
-            inDetailMobile ? 'hidden md:flex' : 'flex'
-          } w-full md:w-72 lg:w-80 xl:w-96 bg-white border-r border-slate-200 flex-col shrink-0 min-h-0 overflow-hidden no-print`}
+            showDetail ? 'hidden @min-[48rem]:flex' : 'flex'
+          } w-full @min-[48rem]:w-80 @min-[62rem]:w-96 bg-white border-r border-slate-200 flex-col shrink-0 min-h-0 overflow-hidden no-print`}
         >
           <div className="p-3 border-b border-slate-200 space-y-2.5 shrink-0">
             {simulationRole === 'procurement' && (
@@ -1738,7 +1719,7 @@ export default function ReverseAuctionPage({
         {/* DETAIL PANEL: WORKSPACE AUCTION TERPILIH */}
         <main
           className={`${
-            inDetailMobile ? 'flex' : 'hidden md:flex'
+            showDetail ? 'flex' : 'hidden @min-[48rem]:flex'
           } flex-1 flex-col overflow-hidden bg-slate-50 min-w-0 min-h-0`}
         >
           {createMode || formIsEdit ? (
@@ -1748,7 +1729,7 @@ export default function ReverseAuctionPage({
                   type="button"
                   onClick={() => { setCreateMode(false); setEditMode(false); setInDetailMobile(false); }}
                   aria-label="Kembali ke daftar"
-                  className="md:hidden text-slate-500 bg-transparent border-0 cursor-pointer text-base"
+                  className="@min-[48rem]:hidden text-slate-500 bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
@@ -2140,9 +2121,9 @@ export default function ReverseAuctionPage({
               <header className="px-4 py-3 bg-white border-b border-slate-200 flex items-center gap-3 shrink-0">
                 <button
                   type="button"
-                  onClick={() => { setBidMode(false); setInDetailMobile(false); }}
+                  onClick={() => setBidMode(false)}
                   aria-label="Kembali ke detail"
-                  className="md:hidden text-slate-500 bg-transparent border-0 cursor-pointer text-base"
+                  className="@min-[48rem]:hidden text-slate-500 bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
@@ -2281,15 +2262,15 @@ export default function ReverseAuctionPage({
             <>
               {/* Header Auction Terpilih */}
               <div className="bg-white border-b border-slate-200 px-4 sm:px-6 pt-4 sm:pt-5 pb-0 shrink-0">
-                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3.5 pb-4">
-                  <div className="space-y-1.5 min-w-0 w-full lg:w-auto lg:flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3.5 pb-4">
+                  <div className="space-y-1.5 min-w-0 flex-[1_1_15rem] [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
                       <button
                         type="button"
                         onClick={() => setInDetailMobile(false)}
-                        className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium border-0 cursor-pointer no-print"
+                        className="@min-[48rem]:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium border-0 cursor-pointer no-print"
                       >
-                        <i className="bi bi-arrow-left" /> Daftar
+                        <i className="bi bi-arrow-left" aria-hidden="true" /> Daftar
                       </button>
                       <StatusBadge status={selectedAuction.status} extended={simulationRole === 'procurement' && wasExtended(selectedAuction)} />
                       <span className="font-mono">
@@ -2309,7 +2290,7 @@ export default function ReverseAuctionPage({
                   </div>
 
                   {/* Timer & Kontrol */}
-                  <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 w-full lg:w-auto lg:shrink-0 pt-2.5 lg:pt-0 border-t border-slate-100 lg:border-t-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 w-full lg:w-auto lg:grow max-w-full min-w-0 pt-2.5 lg:pt-0 border-t border-slate-100 lg:border-t-0">
                     <div className="text-left lg:text-right lg:pr-3 lg:border-r lg:border-slate-200">
                       <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
                         Sisa Waktu
@@ -2507,10 +2488,10 @@ export default function ReverseAuctionPage({
                 }
               >
                 {currentTab === 'ringkasan' && (
-                  <div className="space-y-4 sm:space-y-5 max-w-5xl">
+                  <div className="@container space-y-4 sm:space-y-5 max-w-5xl">
                     {/* KPI Mini */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
-                      <div className="py-3.5 sm:py-0 sm:pr-4">
+                    <div className="grid grid-cols-1 @min-[32rem]:grid-cols-3 divide-y @min-[32rem]:divide-y-0 @min-[32rem]:divide-x divide-slate-200 [overflow-wrap:anywhere]">
+                      <div className="py-3.5 @min-[32rem]:py-0 @min-[32rem]:pr-4">
                         <span className="text-[11px] text-slate-500">
                           {vendorFinalResult ? 'Penawaran saya (Incl. PPN)' : 'Penawaran Terendah (Incl. PPN)'}
                         </span>
@@ -2519,7 +2500,7 @@ export default function ReverseAuctionPage({
                             lowestIncl === null ? 'Belum ada bid' : formatMoney(lowestIncl)}
                         </div>
                       </div>
-                      <div className="py-3.5 sm:py-0 sm:px-4">
+                      <div className="py-3.5 @min-[32rem]:py-0 @min-[32rem]:px-4">
                         <span className="text-[11px] text-slate-500">{vendorFinalResult ? 'Peringkat akhir saya' : 'Partisipasi Vendor'}</span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-slate-900 mt-0.5">
                           {vendorFinalResult
@@ -2529,7 +2510,7 @@ export default function ReverseAuctionPage({
                             : `${invitedVendorTotal} Vendor Diundang`}
                         </div>
                       </div>
-                      <div className="py-3.5 sm:py-0 sm:pl-4">
+                      <div className="py-3.5 @min-[32rem]:py-0 @min-[32rem]:pl-4">
                         <span className="text-[11px] text-slate-500">{vendorFinalResult ? 'Jumlah bid saya' : 'Total Bid Masuk'}</span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-slate-900 mt-0.5">
                           {totalBidCount} Bid
@@ -2591,7 +2572,7 @@ export default function ReverseAuctionPage({
                       )}
 
                       {/* Versi Mobile: Kartu Key-Value Bertema Terang */}
-                      <div className="md:hidden p-3 space-y-3 bg-slate-50/50">
+                      <div className="@min-[38rem]:hidden p-3 space-y-3 bg-slate-50/50">
                         {selectedAuction.bids.length === 0 ? (
                           <div className="py-6 text-center text-xs text-slate-400">
                             Belum ada penawaran yang masuk.
@@ -2680,7 +2661,7 @@ export default function ReverseAuctionPage({
                       </div>
 
                       {/* Versi Desktop: Tabel Lengkap */}
-                      <div className="hidden md:block overflow-x-auto">
+                      <div className="hidden @min-[38rem]:block overflow-x-auto">
                         <table className="w-full text-xs text-left border-collapse">
                           <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
                             <tr>
@@ -2749,7 +2730,7 @@ export default function ReverseAuctionPage({
                       <p className="text-slate-600 m-0 mb-3">
                         Pastikan seluruh informasi berikut tercantum dalam dokumen penawaran Anda.
                       </p>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 md:divide-x md:divide-slate-200">
+                      <div className="grid grid-cols-1 @min-[32rem]:grid-cols-2 gap-5 sm:gap-6 @min-[32rem]:divide-x divide-slate-200">
                         <div>
                           <p className="font-semibold text-slate-800 m-0 mb-1.5">Spesifikasi wajib</p>
                           <ol className="list-decimal pl-4 m-0 space-y-1 text-slate-600">
@@ -2763,7 +2744,7 @@ export default function ReverseAuctionPage({
                             <li>Garansi atau warranty</li>
                           </ol>
                         </div>
-                        <div className="md:pl-6">
+                        <div className="@min-[32rem]:pl-6">
                           <p className="font-semibold text-slate-800 m-0 mb-1.5">Informasi tambahan</p>
                           <ol className="list-decimal pl-4 m-0 space-y-1 text-slate-600">
                             <li>Kop surat berisi nama perusahaan, alamat, email, nomor kontak, tanda tangan, atau stempel</li>

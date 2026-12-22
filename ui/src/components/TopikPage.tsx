@@ -122,6 +122,7 @@ export default function TopikPage({
   });
   const [project, setProject] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
+  const closeInfoRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const scrollTopic = useRef<string | null>(null);
@@ -190,6 +191,17 @@ export default function TopikPage({
     setInfoOpen(false);
   }, [selectedTopicId]);
 
+  useEffect(() => {
+    if (!infoOpen) return;
+    const trigger = document.activeElement;
+    closeInfoRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected && !document.querySelector('dialog[open]')) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
+  }, [infoOpen]);
+
   const canWrite =
     !!selectedTopic &&
     selectedTopic.canRead &&
@@ -240,8 +252,8 @@ export default function TopikPage({
         {/* Daftar topik (kiri) */}
         <section
           className={`${
-            conversationOpen ? 'hidden md:flex' : 'flex'
-          } w-full md:w-80 lg:w-96 bg-white border-r border-[#dee2e6] flex-col shrink-0 min-h-0 overflow-hidden`}
+            conversationOpen ? 'hidden @min-[48rem]:flex' : 'flex'
+          } w-full @min-[48rem]:w-80 @min-[60rem]:w-96 bg-white border-r border-[#dee2e6] flex-col shrink-0 min-h-0 overflow-hidden`}
         >
           <div className="topic-tools p-3 border-b border-[#dee2e6] space-y-2.5 shrink-0">
             <div className="flex items-center justify-between gap-2">
@@ -369,8 +381,15 @@ export default function TopikPage({
 
         {/* Chat topik (kanan) */}
         <main
+          onKeyDown={event => {
+            if (infoOpen && event.key === 'Escape' && !event.defaultPrevented &&
+                !document.querySelector('dialog[open],[aria-modal="true"]')) {
+              event.stopPropagation();
+              setInfoOpen(false);
+            }
+          }}
           className={`${
-            conversationOpen ? 'flex' : 'hidden md:flex'
+            conversationOpen ? 'flex' : 'hidden @min-[48rem]:flex'
           } relative flex-1 flex-col overflow-hidden bg-[#f8f9fa] min-w-0 min-h-0`}
         >
           {creating ? <TopicCreateForm onCancel={()=>setCreating(false)} onCreated={topic=>{setCreating(false);setSearch('');setFilter('Semua');setProject('');onTopicCreated(topic)}}/> : !selectedTopic ? (
@@ -390,7 +409,7 @@ export default function TopikPage({
                   type="button"
                   onClick={() => onSelectTopic(null)}
                   aria-label="Kembali ke daftar topik"
-                  className="md:hidden text-[#495057] bg-transparent border-0 cursor-pointer text-base"
+                  className="@min-[48rem]:hidden text-[#495057] bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
@@ -416,7 +435,7 @@ export default function TopikPage({
                   type="button"
                   onClick={() => onSelectTopic(null)}
                   aria-label="Tutup percakapan"
-                  className="hidden md:inline-flex text-[#6c757d] hover:text-[#212529] bg-transparent border-0 cursor-pointer text-base"
+                  className="hidden @min-[48rem]:inline-flex text-[#6c757d] hover:text-[#212529] bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-x-lg" />
                 </button>
@@ -525,6 +544,7 @@ export default function TopikPage({
                   <button
                     type="button"
                     aria-label="Tutup info topik"
+                    ref={closeInfoRef}
                     onClick={() => setInfoOpen(false)}
                     className="bg-transparent border-0 text-[#c2c7d0] hover:text-white text-[1.1rem] p-[0.4rem] cursor-pointer rounded-full hover:bg-white/10"
                   >

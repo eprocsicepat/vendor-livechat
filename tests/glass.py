@@ -163,6 +163,20 @@ def routes(browser,w,h):
                 p.locator('[aria-label="Tutup form"]').click()
             elif key == 'workspace':
                 glass(p,'div:has(>section:not(.no-print)+main)>section>div:last-child>button',blur=False)
+            elif key == 'timeline':
+                heading=target.locator('.hero h1').first
+                heading.wait_for()
+                assert heading.evaluate('e=>getComputedStyle(e).fontSize')=='18px'
+            elif key == 'notifications':
+                target.locator('#stage-settings [data-setting="notification-help"]').click()
+                modal=target.locator('#modal-root .modal')
+                modal.wait_for()
+                assert modal.evaluate("""(e,font)=>[...e.querySelectorAll('h2,button,p')].every(node=>{
+                    const c=getComputedStyle(node)
+                    return c.fontFamily===font && c.fontSize===(node.matches('h2')?'18px':'13px')
+                })""",family)
+                p.keyboard.press('Escape')
+                modal.wait_for(state='hidden')
             elif key == 'saving':
                 glass(p,'section[aria-labelledby="saving-title"]>section>div.bg-white')
                 p.locator('section[aria-labelledby="saving-title"] details summary').click()

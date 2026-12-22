@@ -1,5 +1,5 @@
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
-import {ArrowLeft, Check, FileUp, Pointer, LayoutDashboard, MessageCircle, PanelLeft, X} from 'lucide-react';
+import {ArrowLeft, Check, FileUp, Pointer, LayoutDashboard, Menu, MessageCircle, PanelLeft, X} from 'lucide-react';
 import sky from './menu-sky.svg';
 import './menu-guide.css';
 
@@ -108,7 +108,7 @@ function GuideDialog({onConfirm}: {onConfirm: () => void}) {
       </button>
       <div id="guide-sample" inert={!practice} role="group" aria-label="Contoh menu">
         <button type="button" aria-label="Tutup contoh menu" onClick={toggle}>
-          <MessageCircle size={16} aria-hidden="true"/>Vendor Livechat<X size={15} aria-hidden="true"/>
+          <Menu size={16} aria-hidden="true"/>Menu utama<X size={15} aria-hidden="true"/>
         </button>
         {examples.map(({name,icon:Icon},index) =>
           <button type="button" key={name} ref={index === 0 ? first : undefined}

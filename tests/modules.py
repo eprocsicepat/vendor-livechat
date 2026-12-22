@@ -93,6 +93,8 @@ def chat(p,role,sent):
         p.locator(CONTACT).filter(has_text='Vendor 000').wait_for()
     p.locator(CONTACT).first.click()
     p.locator(MESSAGE).nth(1).wait_for()
+    assert p.locator('.portal-chat section [aria-label="Terkirim"]').count()
+    assert not p.locator('.portal-chat section .bi-check2-all').count()
     fits(p,'.portal-chat section',MESSAGE,MESSAGE+'>> nth=1','[aria-label="Kirim pesan"]')
     p.get_by_label('Cari pesan',exact=True).click()
     p.locator('input[aria-label="Cari dalam obrolan"]').fill('jadwal')
@@ -109,7 +111,7 @@ def chat(p,role,sent):
     p.get_by_label('Kirim pesan',exact=True).click()
     p.locator(".portal-chat section").get_by_text('Balasan uji',exact=True).first.wait_for()
     assert sent==['Balasan uji'],sent
-    if p.viewport_size['width']<768:
+    if p.get_by_label('Kembali ke daftar kontak').is_visible():
         p.get_by_label('Kembali ke daftar kontak').click()
         p.locator(CONTACT).first.wait_for()
 
@@ -121,6 +123,7 @@ def topics(p,sent):
     assert p.locator(CARD).count()==12
     assert 'privat-terkunci' not in p.locator('.topic-list').inner_text()
     assert p.locator(CARD).nth(3).locator('.topic-count').count()==0
+    assert p.locator('.topic-count').first.evaluate('e=>getComputedStyle(e).fontSize')=='13px'
     p.get_by_label('Filter project').select_option('p0')
     assert p.locator(CARD).count()==6
     p.get_by_role('button',name='Closed',exact=True).click()
@@ -137,8 +140,10 @@ def topics(p,sent):
     p.locator(".portal-topics main").get_by_text('Balasan uji',exact=True).first.wait_for()
     assert sent==['Balasan uji','topic'],sent
     p.get_by_label('Buka info topik').click()
-    p.get_by_label('Tutup info topik').click()
-    back='Kembali ke daftar topik' if p.viewport_size['width']<768 else 'Tutup percakapan'
+    p.get_by_label('Tutup info topik').wait_for()
+    p.keyboard.press('Escape')
+    p.get_by_label('Tutup info topik').wait_for(state='hidden')
+    back='Kembali ke daftar topik' if p.get_by_label('Kembali ke daftar topik').is_visible() else 'Tutup percakapan'
     p.get_by_label(back,exact=True).click()
     p.locator('.portal-topics[data-view=cards]').wait_for()
     assert p.get_by_label('Filter project').input_value()=='p0'
@@ -152,7 +157,7 @@ def topics(p,sent):
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
-        for role,w,h in [('admin',360,740),('vendor',390,844),('admin',740,360),('procurement',1366,900)]:
+        for role,w,h in [('admin',360,740),('vendor',390,844),('admin',740,360),('vendor',768,1024),('procurement',1366,900)]:
             print("Testing",role,w,flush=True)
             page,errors=setup(browser,role,w,h)
             try:

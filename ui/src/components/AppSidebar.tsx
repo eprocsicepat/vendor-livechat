@@ -1,6 +1,6 @@
 import {
-  ArrowLeft, Bell, ChevronRight, CircleHelp, CircleUserRound, Compass, KeyRound, Keyboard,
-  LockKeyhole, LogOut, MessageCircle, Search, Snowflake, type LucideIcon,
+  ArrowLeft, ChevronRight, CircleHelp, CircleUserRound, Compass, KeyRound, Keyboard,
+  LockKeyhole, LogOut, Search, Snowflake, type LucideIcon,
 } from 'lucide-react';
 import {getAuctionBadge} from '../auctionBadge';
 import {availableLinks} from '../portalLinks';
@@ -33,7 +33,7 @@ export interface AppSidebarProps {
 type SettingDetailId = 'profile' | 'account' | 'privacy' | 'shortcuts' | 'help';
 
 interface SettingsMenuItem {
-  id: SettingDetailId | 'chat' | 'notif' | 'menu-guide' | 'snow';
+  id: SettingDetailId | 'menu-guide' | 'snow';
   icon: LucideIcon;
   title: string;
   subtitle: string;
@@ -130,8 +130,6 @@ export default function AppSidebar({
   const [snow,setSnow]=useState(()=>{
     try{return localStorage.getItem('portal:sidebar:snow')!=='off'}catch{return true}
   });
-  const [readReceipts, setReadReceipts] = useState(true);
-  const [onlineVisible, setOnlineVisible] = useState(true);
 
   const initials =
     userName
@@ -201,14 +199,14 @@ export default function AppSidebar({
       id: 'profile',
       icon: CircleUserRound,
       title: 'Profil',
-      subtitle: 'Nama, foto profil, nama pengguna',
+      subtitle: role === 'vendor' ? 'Data vendor, telepon, dan PIN pemulihan' : 'Nama dan peran akun',
       action: () => setActiveSettingTab('profile'),
     },
     {
       id: 'account',
       icon: KeyRound,
       title: 'Akun',
-      subtitle: 'Notifikasi keamanan, info akun',
+      subtitle: 'Status sesi dan ganti akun',
       action: () => setActiveSettingTab('account'),
     },
     {
@@ -217,27 +215,6 @@ export default function AppSidebar({
       title: 'Privasi',
       subtitle: 'Status Online, tanda dibaca',
       action: () => setActiveSettingTab('privacy'),
-    },
-    {
-      id: 'chat',
-      icon: MessageCircle,
-      title: 'Live Chat',
-      subtitle: 'Buka ruang obrolan Procurement',
-      action: () => {
-        setSettingsOpen(false);
-        setActiveSettingTab(null);
-        onNavigate('live-chat');
-      },
-    },
-    {
-      id: 'notif',
-      icon: Bell,
-      title: 'Notifikasi',
-      subtitle: 'Suara, notifikasi perangkat, dan tema',
-      action: () => {
-        setSettingsOpen(false);
-        onNavigate('notifications');
-      },
     },
     {
       id: 'shortcuts',
@@ -250,7 +227,7 @@ export default function AppSidebar({
       id: 'help',
       icon: CircleHelp,
       title: 'Bantuan dan masukan',
-      subtitle: 'Pusat Bantuan, hubungi kami, Kebijakan Privasi',
+      subtitle: 'Email dan nomor telepon dukungan',
       action: () => setActiveSettingTab('help'),
     },
   ];
@@ -323,7 +300,7 @@ export default function AppSidebar({
                 <div>
                   <span className="block text-[0.72rem] settings-muted">Peran akun</span>
                   <span className="settings-value">
-                    {simulationRole === 'procurement' ? 'Tim Procurement' : 'Mitra Vendor'}
+                    {role === 'admin' ? 'Super Admin' : 'Tim Procurement'}
                   </span>
                 </div>
                 <div>
@@ -359,24 +336,10 @@ export default function AppSidebar({
 
           {activeSettingTab === 'privacy' && (
             <div className="space-y-3">
-              <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
-                <span>Tampilkan status Online</span>
-                <input
-                  type="checkbox"
-                  checked={onlineVisible}
-                  onChange={(e) => setOnlineVisible(e.target.checked)}
-                  className="accent-[#d01f3c] w-4 h-4 cursor-pointer"
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
-                <span>Laporan dibaca (centang biru)</span>
-                <input
-                  type="checkbox"
-                  checked={readReceipts}
-                  onChange={(e) => setReadReceipts(e.target.checked)}
-                  className="accent-[#d01f3c] w-4 h-4 cursor-pointer"
-                />
-              </label>
+              <p className="m-0 settings-value font-semibold">Status online</p>
+              <p className="m-0 settings-muted">Portal menampilkan ketersediaan saat Anda aktif. Pilihan untuk menyembunyikan status belum tersedia.</p>
+              <p className="m-0 settings-value font-semibold">Laporan dibaca</p>
+              <p className="m-0 settings-muted">Tanda centang menunjukkan pesan terkirim. Penerima belum tentu sudah membacanya.</p>
             </div>
           )}
 
