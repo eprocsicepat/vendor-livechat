@@ -29,6 +29,52 @@ MEASURE = """panel=>{
      heights:[...new Set(parts.filter(e=>e.innerText?.trim()&&rect(e).height>22&&rect(e).height<60).map(e=>round(rect(e).height)))].sort((a,b)=>a-b)};
 }"""
 
+def check_actions(actions, *, equal=False):
+    buttons=actions.locator(':scope > button')
+    assert buttons.count()==2
+    first,second=buttons.evaluate_all('els=>els.map(e=>e.getBoundingClientRect().toJSON())')
+    assert first['height']==second['height']>=38 and first['top']==second['top'],(first,second)
+    assert abs(second['left']-first['right']-8)<1,(first,second)
+    if equal:
+        assert abs(first['width']-second['width'])<1,(first,second)
+
+
+def check_recovery(browser):
+    p,errors=setup(browser,'guest',320,568,start_logged_out=True)
+    try:
+        p.locator('.partner-form > button.login-secondary').click()
+        dialog=p.locator('.login-dialog[open]')
+        actions=dialog.locator('.login-dialog-actions')
+        actions.wait_for()
+        check_actions(actions)
+        assert actions.evaluate('e=>e.getBoundingClientRect().bottom<=Math.min(innerHeight,e.closest("dialog").getBoundingClientRect().bottom)')
+        actions.locator('.login-secondary').click()
+        assert not errors,errors
+    finally:
+        p.context.close()
+
+
+def check_last_row(p,selector):
+    # Scroll to the real end of the list, including any nested scroll region.
+    p.locator(selector).last.evaluate("""el=>{
+      for(let box=el.parentElement;box;box=box.parentElement)
+        if(['auto','scroll'].includes(getComputedStyle(box).overflowY))box.scrollTop=box.scrollHeight;
+      document.scrollingElement.scrollTop=document.scrollingElement.scrollHeight;
+    }""")
+    # A virtual contact list replaces its rows after scrolling.
+    p.wait_for_timeout(250)
+    assert p.locator(selector).last.evaluate("""el=>{
+      const r=el.getBoundingClientRect();
+      const menu=document.querySelector('.pv-rail[data-pv-menu=closed] .pv-rail-brand');
+      const pet=document.querySelector('sicepat-pet')?.shadowRoot?.querySelector('.launcher');
+      return r.height>0 && r.bottom<=innerHeight+1 && [menu,pet].every(btn=>{
+        if(!btn?.getClientRects().length)return true;
+        const b=btn.getBoundingClientRect();
+        return r.right<=b.left || b.right<=r.left || r.bottom<=b.top || b.bottom<=r.top;
+      });
+    }"""),selector
+
+
 def audit(browser,role,w,h,out,baseline):
     p,errors=setup(browser,role,w,h)
     p.set_default_timeout(14000)
@@ -91,6 +137,17 @@ def audit(browser,role,w,h,out,baseline):
             elif key=='reverse-auction':
                 p.locator('section.no-print').get_by_text('Pengadaan alat kantor 1',exact=True).first.wait_for()
             collect(key,target.locator(PANEL[key]))
+            if not baseline and w<768:
+                last={'dashboard':'#dash-detail article','workspace':modules.CARD,
+                      'reverse-auction':'section.no-print>div:last-child>button',
+                      'live-chat':modules.CONTACT}.get(key)
+                if last:
+                    check_last_row(p,last)
+                if key=='live-chat' and role=='admin':
+                    p.set_viewport_size(dict(width=740,height=360))
+                    check_last_row(p,modules.CONTACT)
+                    assert p.locator(modules.CONTACT).last.bounding_box()['height']==56
+                    p.set_viewport_size(dict(width=w,height=h))
         open_menu(p)
         tap(p,RAIL+' .pv-rail-profile')
         dialog=p.locator('#portal-settings[open]')
@@ -99,6 +156,11 @@ def audit(browser,role,w,h,out,baseline):
             dialog.get_by_role('button',name=re.compile('^'+re.escape(label))).click()
             assert dialog.locator('.settings-head strong').inner_text()==label
             collect(key,dialog.locator('.settings-detail'))
+            if not baseline and role=='vendor' and key=='profile':
+                dialog.get_by_text('Edit profil',exact=True).click()
+                dialog.locator('input[type=checkbox]').check()
+                check_actions(dialog.locator('.settings-detail form'),equal=True)
+                dialog.get_by_text('Batal',exact=True).click()
             p.keyboard.press('Escape')
         dialog.get_by_role('button',name='Panduan menu').click()
         collect('guide',p.locator('#spm-menu-guide[open] .guide-actions'))
@@ -118,6 +180,8 @@ if __name__=='__main__':
     failed=[]
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
+        if not args.baseline:
+            check_recovery(browser)
         for w in args.widths:
             h=634 if w>=1200 else 900 if w>=768 else 740
             for role in args.roles:

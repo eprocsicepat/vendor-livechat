@@ -49,7 +49,21 @@
 .login-dialog {position:fixed;inset:0;margin:auto;padding:24px;max-height:90dvh;overflow:auto;width:min(400px,calc(100vw - 32px));border:1px solid #dce1e8;border-radius:14px;background:white;color:var(--ink);box-shadow:0 14px 55px #1320392b;}
 .login-dialog::backdrop {background:#19233966}
 .login-dialog h2 {font-size:21px;font-weight:700;margin:0 0 8px}.login-dialog p{font-size:14px}
-.login-dialog form,.login-dialog-actions{display:grid;gap:12px}
+.login-dialog form{display:grid;gap:var(--spm-gap,12px)}
+.login-dialog-actions{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);
+  gap:var(--spm-gap-action,8px)
+}
+.login-dialog-actions > button{min-width:0;padding-inline:var(--spm-gap-action,8px)}
+@media screen {
+  .partner-login .login-dialog{
+    padding:var(--spm-pad,16px);max-height:calc(100dvh - 24px);overscroll-behavior:contain
+  }
+}
+@media screen and (max-width:480px){
+  .partner-login .login-dialog{padding:var(--spm-gap,12px)}
+  body:has(sicepat-pet[data-mode=expanded]) .partner-form .login-intro{padding-inline-end:20vw}
+}
 .stage-heading {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .stage-heading h2{margin:0}.stage-heading>button {font-size:25px;width:36px;height:36px;cursor:pointer;}
 .stage-roles{display:flex;gap:5px}.stage-picker legend{font-size:12px;font-weight:650;margin-bottom:5px}
@@ -76,7 +90,7 @@
   .partner-form .login-field{font-size:11px}
   .partner-form .login-field input:not([type=hidden]){font-size:12px;min-height:36px}
   .partner-form .login-primary,.partner-form .login-secondary{min-height:32px;padding-block:6px;font-size:11px}
-  .partner-form .login-verification{padding:12px;width:120px}
+  .partner-form .login-verification{padding:12px}
   .partner-form .login-verification:has(:checked){width:min(100%,235px)}
   .partner-form .login-verification-trigger{line-height:1.2}
 }

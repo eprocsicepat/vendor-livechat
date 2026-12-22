@@ -77,7 +77,16 @@
   #root section:has(>#saving-title) article {overflow-wrap:anywhere}
   #root section:has(>#saving-title) article > div {overflow:auto}
   #root section:has(>#saving-title) article td > span:last-child {min-width:0}
+  #root section:has(>#saving-title) > section > div > table :is(th,td):nth-child(2) {
+    min-width:7.5rem;
+    overflow-wrap:break-word;
+    word-break:normal;
+  }
   #root section:has(>#saving-title) > section > div > table tbody td:last-child {white-space:nowrap}
+  #root section:has(>#saving-title) nav {
+    gap:var(--spm-gap-action,8px);
+    padding-inline:0;
+  }
   @container (max-width:63.999rem) {
     #root section:has(>#saving-title) article td {padding:4px 0;gap:var(--spm-gap-action,8px)}
     #root section:has(>#saving-title) article td > span:last-child {text-align:right}
@@ -100,7 +109,14 @@
     #root section:has(>#saving-title) > div.bg-white > div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
     #root section:has(>#saving-title) > div.bg-white > div > label {grid-column:1/-1}
     #root section:has(>#saving-title) input[type=date] {padding-inline:4px}
-    #root section:has(>#saving-title) :is(th,td) {padding:8px 6px}
+    #root section:has(>#saving-title) :is(th,td) {padding:8px 4px}
+    #root section:has(>#saving-title) > section > div > table th:first-child {width:1%}
+    #root section:has(>#saving-title) > section > div > table :is(th,td):nth-child(2) {min-width:5.75rem}
+    #root section:has(>#saving-title) > section > div > table th {overflow-wrap:normal;word-break:normal}
+  }
+  @container saving (max-width:320px) {
+    #root section:has(>#saving-title) :is(th,td) {padding-inline:3px}
+    #root section:has(>#saving-title) > section > div > table :is(th,td):nth-child(2) {min-width:5.25rem}
   }
 
   /* Master data screens. Keep table sorting, row actions and pagination distinct from the form. */
@@ -126,6 +142,9 @@
   #root section:has(#fltItemSearch,#fltAddrSearch) + section > div.border-t {
     padding:var(--spm-gap,12px) var(--page-pad);
     gap:var(--spm-gap-action,8px);
+  }
+  #root section:has(#fltItemSearch,#fltAddrSearch) + section > div.border-t :is(button,select) {
+    min-height:var(--spm-control-h,38px);
   }
   @container catalog (max-width:430px) {
     #root section:has(#fltItemSearch,#fltAddrSearch) :is(.grid + div,div:has(>h2) > div) {
@@ -184,6 +203,27 @@
 @media screen and (max-width:340px) {
   #root :is(.pv-dashboard, section:has(>#saving-title), main:has(#fltItemSearch,#fltAddrSearch)) {--page-pad:8px}
   #root .pv-dashboard .dash-cards {gap:var(--spm-gap-action,8px)}
+}
+/* Leave the final record and pagination clear of the collapsed mobile menu. */
+@media screen and (max-width:767px) {
+  #root section:has(>#saving-title),
+  #root main:has(#fltItemSearch,#fltAddrSearch) > div.space-y-4 {
+    padding-block-end:var(--spm-mobile-clearance,76px);
+  }
+  @media (max-width:679px), (min-height:521px) {
+    #root .pv-dashboard > main:has(#dash-detail) {padding-block-end:var(--spm-mobile-clearance,76px)}
+  }
+  @media (min-width:680px) and (max-height:520px) {
+    #root .pv-dashboard .pv-kpi-layout > .dash-cards,
+    #root .pv-dashboard #dash-detail {padding-block-end:var(--spm-mobile-clearance,76px)}
+  }
+}
+/* The open rail narrows the tablet content area. Leave a landing spot below the last row. */
+@media screen and (min-width:768px) and (max-width:1003px) {
+  body:has(sicepat-pet[data-mode=minimized]) #root .pv-dashboard #dash-detail[data-kpi=po],
+  body:has(sicepat-pet[data-mode=minimized]) #root main:has(#fltItemSearch,#fltAddrSearch) > div.space-y-4 {
+    padding-block-end:64px;
+  }
 }
 @media screen and (min-width:761px) {
   #root .partner-login .partner-form :is(.login-primary,.login-secondary,.login-field input) {min-height:var(--spm-control-h,38px)}

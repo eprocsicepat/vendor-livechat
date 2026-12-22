@@ -13,6 +13,7 @@ Gunakan ukuran dalam piksel CSS. Variabel bersama ditetapkan di `ui/public/porta
 | Ruang dalam kartu dan tepi halaman | `--spm-pad` | 16 px, 12 px pada ruang sempit |
 | Kontrol utama satu baris | `--spm-control-h` | 38 px |
 | Sudut kartu biasa | `--spm-radius` | 12 px |
+| Ruang gulir akhir bila ada tombol menu melayang | `--spm-mobile-clearance` | 76 px ditambah area aman bawah perangkat |
 
 Pada layar sangat sempit, ruang luar 8 px dapat membantu menjaga tombol dan tabel tetap terjangkau. Pertahankan area sentuh besar untuk pemicu menu dan login seluler. Biarkan label dua baris memperbesar tinggi bila perlu. Ukuran ikon, angka KPI, lencana, kontrol dalam tab, tombol tabel, serta daftar virtual punya kebutuhan sendiri. `--spm-control` menyimpan warna.
 
@@ -20,6 +21,8 @@ Pada layar sangat sempit, ruang luar 8 px dapat membantu menjaga tombol dan tabe
 
 - Sejajarkan tepi kiri dan kanan panel utama. Gunakan satu sumber jarak di tiap baris atau kolom. Hindari penjumlahan gap dan margin antarelemen. Beri kolom fleksibel lebar minimum nol. Judul dan kategori panjang boleh turun baris tanpa menimpa kartu tetangga.
 - Untuk ruang percakapan, cek lebar aktual setelah dikurangi sidebar. Ukur daftar dan detail. Pertahankan baris virtual kontak staf 56 px. Jaga tombol kirim dan tombol menu melayang tidak bertumpuk.
+- Gulir sampai akhir daftar dan periksa posisi kartu, nilai terakhir, navigasi halaman serta tombol aksi terhadap menu dan Si Gesit. Tambahkan ruang pada wadah yang bergulir, tanpa memperbesar jarak antarbaris. Ulangi di layar mendatar dan tablet dengan sidebar terbuka.
+- Di lebar 320 px, cek tombol pemulihan akun dan Edit profil dengan pilihan PIN terbuka. Pasangan tombol harus tampil sejajar dengan jarak 8 px. Batalkan tanpa mengirim formulir.
 - Pertahankan sidebar merah, logo putih, sudut kanan 22 px, serta pilihan efek salju. Daftar menu dan pengaturan berjarak 2 px di dalam kelompok. Ikon, awal teks dan target tindakan sejajar. Panduan hanya dibuka manual.
 - Tabel lebar dapat bergulir di panelnya. Pastikan kolom aksi terakhir bisa dicapai. Jaga pengguliran dialog dan fokus keyboard. Jangan memotong konten dengan menyembunyikan overflow seluruh halaman.
 - Periksa CSS yang dimuat belakangan. Dashboard memiliki berkas tersendiri dan aturan lebar kontainer. Perubahan bersama di `ui/src/spacing-forms.css` dan `ui/src/spacing-panes.css` dimuat lewat `ui/src/index.css`. Update memakai dokumen srcdoc. Gaya layar modul tertanam termasuk dialog di luar #app ada di `assets/views/modules-v5.css`.

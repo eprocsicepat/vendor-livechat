@@ -234,6 +234,7 @@ body:has(>#root) { background:var(--spm-solid) }
   --spm-pad:16px;
   --spm-control-h:38px;
   --spm-radius:12px;
+  --spm-mobile-clearance:calc(76px + env(safe-area-inset-bottom,0px));
 }
 html body{
   font-family:var(--spm-ui-font);font-size:var(--spm-ui-size);line-height:1.5;

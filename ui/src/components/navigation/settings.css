@@ -84,7 +84,19 @@ body:has(#portal-settings[open]){overflow:hidden}
 .settings-detail .settings-rule.rounded-lg{border-radius:var(--spm-radius)}
 .settings-detail dl>div+div{margin-block-start:var(--spm-gap-action)}
 .settings-detail .settings-muted+dd{margin-top:2px}
-.settings-detail form .settings-action+button{margin-left:var(--spm-gap-action)}
+#portal-settings .settings-detail form{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--spm-gap) var(--spm-gap-action)
+}
+#portal-settings .settings-detail form>*{margin:0;min-width:0}
+#portal-settings .settings-detail form>:is(label,p){grid-column:1/-1}
+#portal-settings .settings-detail form>label:has(>input[type=checkbox]){
+  display:flex;align-items:center;gap:var(--spm-gap-action)
+}
+#portal-settings .settings-detail form>button{width:100%;border-radius:var(--spm-radius)}
+#portal-settings .settings-detail form .settings-action+button{
+  border:1px solid #ffffff80;background:#ffffff14;color:white;font-weight:600
+}
+#portal-settings .settings-detail form .settings-action+button:hover{background:#ffffff29}
 .settings-detail [role=status]:empty{margin:0}
 @media(max-width:480px){.settings-detail{padding:var(--spm-gap)}}
 .settings-detail .settings-avatar{height:50px;width:50px}

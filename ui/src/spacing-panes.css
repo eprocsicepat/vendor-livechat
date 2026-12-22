@@ -180,3 +180,51 @@
     padding:8px;
   }
 }
+/* Area gulir akhir menjaga kartu terakhir bebas dari Si Gesit dan tombol menu.
+   Ruang tambahan ada pada wadah, supaya posisi baris kontak virtual tetap akurat. */
+@media screen {
+  #root .portal-topics[data-view=cards] .topic-list {
+    padding-bottom:var(--spm-mobile-clearance,60px);
+    scroll-padding-bottom:var(--spm-mobile-clearance,60px);
+  }
+}
+@media screen and (max-width:1003px) {
+  #root .portal-topics[data-view=list] .topic-list,
+  #root div:has(>section.no-print+main)>section>div:last-child {
+    padding-bottom:var(--spm-mobile-clearance,60px);
+    scroll-padding-bottom:var(--spm-mobile-clearance,60px);
+  }
+}
+@media screen and (max-width:767px) {
+  /* Peluncur di layar chat berada lebih tinggi agar tidak menutupi penulisan pesan. */
+  #root .portal-chat aside>div.flex-1.overflow-y-auto {
+    padding-bottom:calc(var(--spm-mobile-clearance,76px) + 64px);
+    scroll-padding-bottom:calc(var(--spm-mobile-clearance,76px) + 64px);
+  }
+}
+@media screen and (min-width:540px) and (max-width:767px) and (max-height:520px) {
+  /* Di layar mendatar, sisakan sisi kiri dan kanan agar lebih banyak kontak terlihat. */
+  #root .portal-chat aside>div.flex-1.overflow-y-auto {
+    padding-inline:calc(68px + env(safe-area-inset-left,0px)) calc(60px + env(safe-area-inset-right,0px));
+    padding-bottom:var(--pane-gap);
+    scroll-padding-bottom:var(--pane-gap);
+  }
+}
+@media screen and (min-width:650px) and (max-width:767px) {
+  /* Panel satu kolom mendatar cukup lebar untuk menyejajarkan filter dan pencarian. */
+  #root .portal-topics[data-view=list] .topic-tools,
+  #root .portal-chat aside:not(.hidden) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(300px,1fr);
+  }
+  #root .portal-chat aside:not(.hidden) {
+    grid-template-rows:auto auto auto minmax(0,1fr);
+  }
+  #root .portal-chat aside>div:not(.flex-wrap):not(:has(>div>[aria-label="Cari kontak"])) {
+    grid-column:1/-1;
+  }
+  #root .portal-chat aside>div.flex-wrap {
+    padding:0 var(--pane-pad) var(--pane-gap) 0;
+  }
+  #root .portal-topics[data-view=cards] .topic-tools {gap:var(--action-gap)}
+}

@@ -338,3 +338,18 @@ html[data-theme=dark] #stage-settings>button { color:var(--spm-ink) }
   .portal-directory .directory-heading button { width:100% }
   .portal-directory .directory-filter-buttons .btn { padding-inline:4px }
 }
+/* Sisakan ruang gulir bagi menu seluler dan Si Gesit sesudah baris terakhir. */
+@media screen and (max-width:767px) {
+  body:has(> .timeline .item, #app:not([hidden]) :is(.project-card,.user-table,.admin-table)) {
+    padding-bottom:var(--spm-mobile-clearance,76px)
+  }
+}
+@media screen and (max-width:767px) and (max-height:380px) {
+  body:has(#stage-settings:not([hidden])) {padding-bottom:var(--spm-mobile-clearance,76px)}
+}
+/* Posisi Si Gesit di Antrean mengikuti posisi yang lebih tinggi di ruang chat. */
+@media screen {
+  body:has(#app:not([hidden]) .inbox-only .support-inbox-row) {
+    padding-bottom:calc(var(--spm-mobile-clearance,76px) + 64px)
+  }
+}
