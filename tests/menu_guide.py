@@ -1,4 +1,4 @@
-"""Login, relogin, refresh, navigation and replay with the offline portal fixtures, no real accounts."""
+"""Verify manual-only help after sign-in with offline portal fixtures, no real accounts."""
 import os
 from playwright.sync_api import sync_playwright
 from sidebar import setup, tap, open_menu, RAIL, SITE
@@ -32,20 +32,33 @@ def auth_routes(page, role):
     return session
 
 
+def assert_signed_in(page, role):
+    path = 'reverse-auction' if role == 'vendor' else 'dashboard'
+    page.wait_for_url('**/#/'+path)
+    page.locator(RAIL).wait_for()
+    assert not page.locator(GUIDE).count()
+    return path
+
+
+def open_guide(page):
+    open_menu(page)
+    tap(page, RAIL+' .pv-rail-profile')
+    page.locator('#portal-settings').get_by_role('button',name='Panduan menu').click()
+    page.locator(GUIDE).wait_for()
+    assert not page.locator('#portal-settings[open]').count()
+
+
 def first_login(browser, role, width, height, motion='reduce'):
     page, errors = setup(browser, role, width, height, motion, start_logged_out=True, route_name='login')
     try:
         page.locator('.partner-login').wait_for()
         session = auth_routes(page, role)
-        # Existing users may have confirmed the old, once-per-account guide.
-        page.evaluate('(key)=>localStorage.setItem(key,"yes")', 'portal:menu-guide:v1:qa-'+role)
         sign_in(page, role)
+        path = assert_signed_in(page, role)
+        open_guide(page)
         dialog = page.locator(GUIDE)
-        dialog.wait_for()
         assert 'laba-laba' not in dialog.inner_text()
         page.locator('.guide-character svg image').first.wait_for(state='attached')
-        path = 'reverse-auction' if role == 'vendor' else 'dashboard'
-        page.wait_for_url('**/#/'+path)
         assert not page.locator('.pv-edge-fx').count()
         assert not page.locator(PET).is_visible()
         assert dialog.evaluate('''d=>{
@@ -85,13 +98,6 @@ def first_login(browser, role, width, height, motion='reduce'):
             tap(page, '#guide-confirm')
             page.locator(PET).wait_for()
         open_menu(page)
-        tap(page, RAIL+' .pv-rail-profile')
-        page.locator('#portal-settings').get_by_role('button',name='Panduan menu').click()
-        dialog.wait_for()
-        assert not page.locator('#portal-settings[open]').count()
-        tap(page,'#guide-confirm')
-        page.locator(PET).wait_for()
-        open_menu(page)
         tap(page, RAIL+' [data-menu="live-chat"]')
         page.wait_for_url('**/#/live-chat')
         assert not dialog.count()
@@ -110,8 +116,9 @@ def first_login(browser, role, width, height, motion='reduce'):
         assert session['user'] is None
         page.goto(SITE+'/#/login')
         sign_in(page, role)
-        dialog.wait_for()
-        # Refresh during the guide must not trigger another display either.
+        assert_signed_in(page, role)
+        open_guide(page)
+        # A manually opened guide must also stay closed after refresh.
         page.reload()
         page.locator(PET).wait_for()
         assert not dialog.count()
@@ -130,10 +137,9 @@ def first_login(browser, role, width, height, motion='reduce'):
         assert not dialog.count()
         session.pop('sessionExpiresAt')
         sign_in(page, role)
-        dialog.wait_for()
-        tap(page, '#guide-confirm')
+        assert_signed_in(page, role)
         assert not errors, errors
-        print('PASS login, practice, replay, navigation, tabs, refresh, logout, expiry, relogin',role,width,height,flush=True)
+        print('PASS manual-only guide, login, navigation, tabs, refresh, logout, expiry, relogin',role,width,height,flush=True)
     finally:
         page.context.close()
 
@@ -160,8 +166,7 @@ def access(browser):
         for field in ('password','confirmation'):
             page.locator('input[name='+field+']').fill('fixture-password')
         tap(page,'.login-form .login-primary')
-        page.locator(GUIDE).wait_for()
-        tap(page,'#guide-confirm')
+        assert_signed_in(page, 'vendor')
         page.reload()
         page.locator(PET).wait_for()
         assert not page.locator(GUIDE).count()
@@ -182,8 +187,7 @@ def registration(browser):
         frame.locator('button').wait_for()
         session['user'] = dict(id='qa-vendor',name='QA vendor',role='vendor')
         frame.locator('button').evaluate('()=>parent.postMessage({signedIn:true}, location.origin)')
-        page.locator(GUIDE).wait_for()
-        tap(page,'#guide-confirm')
+        assert_signed_in(page, 'vendor')
         page.reload()
         page.locator(PET).wait_for()
         assert not page.locator(GUIDE).count() and not errors, errors

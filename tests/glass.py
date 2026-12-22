@@ -123,12 +123,22 @@ def routes(browser,w,h):
         fixtures(p)
         plain_background(p)
         assert set(PANEL) == set(MENUS['admin'])
+        family=p.locator(RAIL).evaluate("r=>getComputedStyle(r).fontFamily")
         for key,selector in PANEL.items():
             open_menu(p)
             tap(p,RAIL+' [data-menu="'+key+'"]')
             p.wait_for_function("v=>location.hash==='#/'+v",arg=key)
             target = p.frame_locator('#root main iframe') if key in FRAMES else p
             glass(target,selector)
+            # Check the actual document for embedded pages, not just the parent.
+            mismatches=target.locator(selector).first.evaluate("""(panel,family)=>{
+              const css=el=>el.ownerDocument.defaultView.getComputedStyle(el)
+              const fields=[...panel.querySelectorAll('label,button,input,textarea,select,th,td')]
+              return fields.filter(el=>el.getClientRects().length && !el.matches('[aria-hidden=true],.bi,.icon') &&
+                (css(el).fontFamily!==family || css(el).fontSize!=='13px')
+              ).map(el=>[el.tagName,el.className,css(el).fontFamily,css(el).fontSize]).slice(0,3)
+            }""",family)
+            assert not mismatches,(key,mismatches)
             if key == 'dashboard':
                 assert p.locator(KPI).count() == 4
                 glass(p,KPI)

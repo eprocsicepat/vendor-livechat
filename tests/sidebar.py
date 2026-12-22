@@ -94,6 +94,11 @@ def check(p,role,opened):
         titles:links.every(b=>!!b.title),frame:main.querySelector('iframe')?.getBoundingClientRect().height}
     }""")
     assert status['buttonFits'],status
+    if desktop or opened:
+        assert p.locator(RAIL).evaluate("""r=>{
+          const css=getComputedStyle(r)
+          return css.borderTopRightRadius==='22px' && css.borderBottomRightRadius==='22px'
+        }""")
     assert status['inert']==status['shade']==(opened and not desktop),status
     assert sorted(status['keys'])==sorted(MENUS[role]),status
     assert not p.locator('.pv-edge-fx,.pv-spider-rest,[data-edge-motion],sicepat-pet[data-spm-edge]').count()
@@ -155,17 +160,37 @@ def sweep(browser,role,w,h):
             check(p,role,desktop)
             assert not errors,(key,errors[:3])
         open_menu(p)
+        # On mobile the rail becomes the round launcher while settings is open.
+        style=p.locator(RAIL).evaluate("""r=>{
+          const s=getComputedStyle(r)
+          return [s.backgroundImage,s.borderRadius,s.fontFamily,r.offsetWidth]
+        }""")
         tap(p,RAIL+' .pv-rail-profile')
         drawer=p.locator('#portal-settings[open]')
         drawer.wait_for()
         drawer.get_by_role('button',name='Notifikasi',exact=False).filter(has_text='perangkat').wait_for()
-        assert drawer.evaluate("""d=>{
+        assert drawer.evaluate("""(d,rail)=>{
           const row=getComputedStyle(d.querySelector('.settings-tile'))
           const panel=getComputedStyle(d)
-          return panel.backgroundImage==='none' && panel.backgroundColor==='rgba(0, 0, 0, 0)' &&
-            panel.boxShadow==='none' && d.matches(':modal') && row.backgroundImage.includes('gradient') &&
-            row.boxShadow!=='none' && d.scrollWidth<=d.clientWidth+1
-        }""")
+          const group=getComputedStyle(d.querySelector('.settings-list'))
+          return d.matches(':modal') && panel.backgroundImage===rail[0] &&
+            panel.backgroundImage.includes('linear-gradient') && panel.borderRadius===rail[1] && d.offsetWidth===rail[3] &&
+            row.fontFamily===rail[2] && row.fontSize==='13px' && group.rowGap==='2px' &&
+            row.backgroundImage==='none' && d.scrollWidth<=d.clientWidth+1
+        }""",style)
+        drawer.locator('.pv-snow').wait_for()
+        drawer.locator('input[type=search]').fill('privasi')
+        drawer.get_by_role('button',name='Privasi Status Online').click()
+        drawer.locator('.settings-detail input[type=checkbox]').first.wait_for()
+        p.keyboard.press('Escape')
+        search=drawer.locator('input[type=search]')
+        search.fill('')
+        for item in ['Akun','Pintasan keyboard','Bantuan dan masukan']:
+            drawer.get_by_role('button',name=item).first.click()
+            drawer.locator('.settings-detail').wait_for()
+            assert drawer.get_by_role('button',name='Kembali').evaluate('b=>document.activeElement===b')
+            p.keyboard.press('Escape')
+            search.wait_for()
         p.keyboard.press('Escape')
         p.locator('dialog[open]').wait_for(state='hidden')
         check(p,role,desktop)

@@ -32,7 +32,7 @@ background:radial-gradient(ellipse at 85% 84%,#fffc 0%,#fff0 47%),linear-gradien
 #guide-sample{
   position:absolute;left:4%;top:50%;transform:translateY(-50%);z-index:2;width:min(215px,61%);
   display:grid;gap:2px;padding:7px;border-radius:16px;background:linear-gradient(165deg,#b82e36,#9f2735);
-  color:white;font:400 13px/1.5 "Segoe UI",Arial,sans-serif
+  color:white;font:400 var(--spm-ui-size)/1.5 var(--spm-ui-font)
 }
 #guide-sample button{border-radius:10px;display:flex;align-items:center;gap:7px;padding:6px;text-align:left}
 #guide-sample button:first-child{border-radius:999px;background:#ffffff38;font-weight:500;margin-bottom:3px}

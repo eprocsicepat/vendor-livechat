@@ -5,7 +5,7 @@ import PortalPet from './components/DashboardPet';
 import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
 import AppSidebar from './components/AppSidebar';
-import {reloadAfterSignIn, takeLoginGuide} from './loginGuide';
+import {reloadAfterSignIn} from './loginGuide';
 import {MenuGuide} from './components/navigation/MenuGuide';
 import {watchSessionExpiry} from './sessionExpiry';
 import {useAuctionBadge} from './auctionBadge';
@@ -90,7 +90,6 @@ export default function App() {
       if(!current)return;
       setCaptcha({captchaSiteKey:session.captchaSiteKey || '',localChallenge:session.localChallenge===true});
       if(session.user || session.passwordChangeRequired) cancelExpiry.current=watchSessionExpiry(session);
-      setGuideOpen(takeLoginGuide() && !!session.user && !session.passwordChangeRequired);
       setPerson(session.user || null);
       setRestricted(Boolean(session.passwordChangeRequired));
       setReady(true);
@@ -238,7 +237,6 @@ export default function App() {
   },[people]);
   // Start with a fresh session even when the credential response included a user.
   function verifyAfterLogin(){
-    history.replaceState({...history.state,showLoginGuide:true},'');
     cancelExpiry.current?.();
     setSessionFailed(false);setReady(false);setGuideOpen(false);setError('');
     setPerson(null);setPeople([]);setAgentPresence(null);setRestricted(false);

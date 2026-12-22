@@ -5,7 +5,8 @@
   font-display:swap;
 }
 :root {
-  --pv-caption:.75rem; --pv-label:.78125rem; --pv-body:.8125rem; --pv-field:.84375rem;
+  --pv-caption:var(--spm-ui-size); --pv-label:var(--spm-ui-size);
+  --pv-body:var(--spm-ui-size); --pv-field:var(--spm-ui-size);
   --pv-subtitle:.875rem; --pv-title:1rem; --pv-total:1.0625rem;
   --pv-ink:#202530;
   --pv-muted:#59697b;

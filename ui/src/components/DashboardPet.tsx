@@ -303,7 +303,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const root=el.shadowRoot!;
       root.querySelector('.panel')?.setAttribute('aria-label','Si Gesit');
       const style=document.createElement('style');
-      style.textContent=':host([data-size=small][data-mode=expanded]){width:clamp(76px, min(24vw, 19dvh), 144px)} :host([data-size=small]) .stage{height:clamp(70px,min(28vw,21dvh),162px)!important} .reduce{position:absolute;right:0;top:0;width:26px;height:26px;z-index:1;background:#fff;color:#94152c;box-shadow:0 1px 5px #0002;border:1px solid #e3d6d9;border-radius:50%;font:600 17px/1 system-ui;pointer-events:auto;padding:0} @media print{:host{display:none!important}}';
+      style.textContent=':host([data-size=small]){font:400 var(--spm-ui-size)/1.5 var(--spm-ui-font)} :host([data-size=small][data-mode=expanded]){width:clamp(76px, min(24vw, 19dvh), 144px)} :host([data-size=small]) .stage{height:clamp(70px,min(28vw,21dvh),162px)!important} .reduce{position:absolute;right:0;top:0;width:26px;height:26px;z-index:1;background:#fff;color:#94152c;box-shadow:0 1px 5px #0002;border:1px solid #e3d6d9;border-radius:50%;font:600 17px/1 system-ui;pointer-events:auto;padding:0} @media print{:host{display:none!important}}';
       root.append(style);
       const reduce=document.createElement('button');
       reduce.className='reduce';reduce.type='button';reduce.textContent='−';reduce.title='Kecilkan Si Gesit';

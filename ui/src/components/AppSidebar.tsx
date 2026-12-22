@@ -1,3 +1,7 @@
+import {
+  ArrowLeft, Bell, ChevronRight, CircleHelp, CircleUserRound, Compass, KeyRound, Keyboard,
+  LockKeyhole, LogOut, MessageCircle, Search, Snowflake, type LucideIcon,
+} from 'lucide-react';
 import {getAuctionBadge} from '../auctionBadge';
 import {availableLinks} from '../portalLinks';
 import {useMenuGuide} from './navigation/MenuGuide';
@@ -30,7 +34,7 @@ type SettingDetailId = 'profile' | 'account' | 'privacy' | 'shortcuts' | 'help';
 
 interface SettingsMenuItem {
   id: SettingDetailId | 'chat' | 'notif' | 'menu-guide' | 'snow';
-  icon: string;
+  icon: LucideIcon;
   title: string;
   subtitle: string;
   action: () => void;
@@ -140,6 +144,12 @@ export default function AppSidebar({
   const role = portalRole || (userRoleLabel === 'Super Admin' ? 'admin' : simulationRole);
   const owner = useRef({});
   const dialog = useRef<HTMLDialogElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+
+  function goBack() {
+    if (activeSettingTab) setActiveSettingTab(null);
+    else setSettingsOpen(false);
+  }
 
   useLayoutEffect(() => {
     const permissions: PageRoute[] = ['dashboard', 'reverse-auction', ...availableLinks(role).map(([key]) => key)];
@@ -160,11 +170,15 @@ export default function AppSidebar({
     node.showModal();
     return () => node.close();
   }, [settingsOpen]);
+  useLayoutEffect(() => {
+    // The previously focused list item unmounts when a detail view opens.
+    if (settingsOpen) backButton.current?.focus({preventScroll:true});
+  }, [settingsOpen, activeSettingTab]);
 
   const settingsItems: SettingsMenuItem[] = [
     {
       id: 'menu-guide',
-      icon: 'bi-compass',
+      icon: Compass,
       title: 'Panduan menu',
       subtitle: 'Cara membuka dan menciutkan sidebar',
       action: () => {
@@ -175,7 +189,7 @@ export default function AppSidebar({
     },
     {
       id: 'snow',
-      icon: 'bi-snow',
+      icon: Snowflake,
       title: 'Efek salju',
       subtitle: snow ? 'Aktif di area merah sidebar' : 'Nonaktif',
       action: () => {
@@ -185,28 +199,28 @@ export default function AppSidebar({
     },
     {
       id: 'profile',
-      icon: 'bi-person-circle',
+      icon: CircleUserRound,
       title: 'Profil',
       subtitle: 'Nama, foto profil, nama pengguna',
       action: () => setActiveSettingTab('profile'),
     },
     {
       id: 'account',
-      icon: 'bi-key',
+      icon: KeyRound,
       title: 'Akun',
       subtitle: 'Notifikasi keamanan, info akun',
       action: () => setActiveSettingTab('account'),
     },
     {
       id: 'privacy',
-      icon: 'bi-lock',
+      icon: LockKeyhole,
       title: 'Privasi',
       subtitle: 'Status Online, tanda dibaca',
       action: () => setActiveSettingTab('privacy'),
     },
     {
       id: 'chat',
-      icon: 'bi-chat-left-text',
+      icon: MessageCircle,
       title: 'Live Chat',
       subtitle: 'Buka ruang obrolan Procurement',
       action: () => {
@@ -217,7 +231,7 @@ export default function AppSidebar({
     },
     {
       id: 'notif',
-      icon: 'bi-bell',
+      icon: Bell,
       title: 'Notifikasi',
       subtitle: 'Suara, notifikasi perangkat, dan tema',
       action: () => {
@@ -227,14 +241,14 @@ export default function AppSidebar({
     },
     {
       id: 'shortcuts',
-      icon: 'bi-keyboard',
+      icon: Keyboard,
       title: 'Pintasan keyboard',
       subtitle: 'Tindakan cepat',
       action: () => setActiveSettingTab('shortcuts'),
     },
     {
       id: 'help',
-      icon: 'bi-question-circle',
+      icon: CircleHelp,
       title: 'Bantuan dan masukan',
       subtitle: 'Pusat Bantuan, hubungi kami, Kebijakan Privasi',
       action: () => setActiveSettingTab('help'),
@@ -251,22 +265,28 @@ export default function AppSidebar({
   return (
     <dialog ref={dialog} id="portal-settings" className="portal-settings no-print"
       aria-label="Profil dan pengaturan"
-      onCancel={e => {
+      onKeyDown={e => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
         e.preventDefault();
-        if (activeSettingTab) setActiveSettingTab(null);
-        else setSettingsOpen(false);
+        e.stopPropagation();
+        goBack();
+      }}
+      onCancel={e => {
+        if (!e.cancelable) { setSettingsOpen(false); return; }
+        e.preventDefault();
+        goBack();
       }}
       onClick={e => {
-        if (e.target === e.currentTarget) {
+        if (e.target !== e.currentTarget) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) {
           setSettingsOpen(false);
         }
       }}>
+      <canvas className="pv-snow" aria-hidden="true" hidden/>
       <div className="settings-head">
-        <button type="button" aria-label="Kembali" onClick={()=>{
-          if (activeSettingTab) setActiveSettingTab(null);
-          else setSettingsOpen(false);
-        }}>
-          <i className="bi bi-arrow-left" aria-hidden="true"/>
+        <button type="button" ref={backButton} aria-label="Kembali" onClick={goBack}>
+          <ArrowLeft size={18} aria-hidden="true"/>
         </button>
         {activeSettingMeta ? <strong>{activeSettingMeta.title}</strong> : <>
           <span className="settings-avatar" aria-hidden="true">
@@ -395,18 +415,20 @@ export default function AppSidebar({
       ) : (
         <>
           <label className="settings-search">
-            <i className="bi bi-search" aria-hidden="true"/>
+            <Search size={16} aria-hidden="true"/>
             <input type="search" value={settingsQuery} onChange={e=>setSettingsQuery(e.target.value)}
               placeholder="Cari pengaturan" aria-label="Cari pengaturan"/>
           </label>
           <ul className="settings-list">
             {filteredSettings.map(item=>(
               <li key={item.id}>
-                <button type="button" className="settings-tile" onClick={item.action}
+                <button type="button" className="settings-tile" title={item.subtitle} onClick={item.action}
                   role={item.id==='snow'?'switch':undefined} aria-checked={item.id==='snow'?snow:undefined}>
-                  <i className={'bi '+item.icon} aria-hidden="true"/>
-                  <span><strong>{item.title}</strong><small>{item.subtitle}</small></span>
-                  <i className={item.id==='snow' ? 'bi '+(snow?'bi-toggle-on':'bi-toggle-off') : 'bi bi-chevron-right'} aria-hidden="true"/>
+                  <item.icon size={16} aria-hidden="true"/>
+                  <span>{item.title}<small className="sr-only"> {item.subtitle}</small></span>
+                  {item.id==='snow'
+                    ? <span className="settings-switch" aria-hidden="true"/>
+                    : <ChevronRight size={14} aria-hidden="true"/>}
                 </button>
               </li>
             ))}
@@ -417,7 +439,7 @@ export default function AppSidebar({
                 if (onSignOut) onSignOut();
                 else onNavigate('login');
               }}>
-                <i className="bi bi-box-arrow-right" aria-hidden="true"/>
+                <LogOut size={16} aria-hidden="true"/>
                 <strong>Keluar</strong>
               </button>
             </li>

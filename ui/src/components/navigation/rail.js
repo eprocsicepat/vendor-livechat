@@ -19,12 +19,17 @@ function createRail(){
   const profile=rail.querySelector('.pv-rail-profile');
   const avatar=profile.querySelector('.pv-rail-avatar');
   const canvas=rail.querySelector('.pv-snow');
-  let stopSnow=null;
+  let snowLayer=null,stopSnow=null;
   function updateSnow(){
-    const visible=session?.snow&&!session.profileOpen&&(desktop.matches||drawer);
-    canvas.hidden=!visible;
-    if(visible&&!stopSnow)stopSnow=startSnow(canvas);
-    if(!visible&&stopSnow){stopSnow();stopSnow=null}
+    const target=session?.profileOpen?content.querySelector('#portal-settings .pv-snow'):
+      desktop.matches||drawer?canvas:null;
+    const next=session?.snow?target:null;
+    if(snowLayer===next)return;
+    stopSnow?.();
+    if(snowLayer)snowLayer.hidden=true;
+    snowLayer=next;
+    if(next)next.hidden=false;
+    stopSnow=next?startSnow(next):null;
   }
   const desktop=matchMedia('(min-width: 768px)');
   let session=null, owner=null, allowed=new Set();
