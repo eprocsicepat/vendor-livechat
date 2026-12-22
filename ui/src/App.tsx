@@ -1,14 +1,7 @@
 import {CaptchaContext} from './components/GoogleCaptcha';
-import Catalog from './components/Catalog';
-import TimelineView from './components/TimelineView';
 import FeatureView from './components/FeatureView';
-import ReverseAuctionReal from './components/ReverseAuctionReal';
-import SavingPage from './components/SavingPage';
-import TopikReal from './components/TopikReal';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import DashboardPage from './components/DashboardPage';
+import { Component, type ReactNode, lazy, Suspense, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PortalPet from './components/DashboardPet';
-import LiveChatReal from './components/LiveChatReal';
 import LoginPage from './components/LoginPage';
 import PublicHomePage from './components/PublicHomePage';
 import AppSidebar from './components/AppSidebar';
@@ -16,13 +9,38 @@ import {reloadAfterSignIn, takeLoginGuide} from './loginGuide';
 import {MenuGuide} from './components/navigation/MenuGuide';
 import {watchSessionExpiry} from './sessionExpiry';
 import {useAuctionBadge} from './auctionBadge';
-import {useNativeNotifications} from './nativeNotifications';
+import {publishAgentAvailability,useNativeNotifications} from './nativeNotifications';
 import {setBadgeAccount} from './unread';
 import type {PageRoute, ProcurementMember, VendorContact} from './types/chat';
 
+const Catalog=lazy(()=>import('./components/Catalog'));
+const TimelineView=lazy(()=>import('./components/TimelineView'));
+const SavingPage=lazy(()=>import('./components/SavingPage'));
+const TopikReal=lazy(()=>import('./components/TopikReal'));
+const ReverseAuctionReal=lazy(()=>import('./components/ReverseAuctionReal'));
+const DashboardPage=lazy(()=>import('./components/DashboardPage'));
+const LiveChatReal=lazy(()=>import('./components/LiveChatReal'));
+
+// A previous tab may request a chunk from an older release. Never reload
+// automatically or repeat a form submission if a screen cannot be loaded.
+class ScreenBoundary extends Component<{page:PageRoute; children:ReactNode}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true}}
+  componentDidUpdate(previous:Readonly<{page:PageRoute;children:ReactNode}>){
+    if(this.state.failed&&previous.page!==this.props.page)this.setState({failed:false});
+  }
+  render(){
+    if(!this.state.failed)return this.props.children;
+    return <main className="p-4">
+      <p role="alert">Halaman ini belum berhasil dibuka. Periksa koneksi Anda.</p>
+      <button className="mt-2 rounded bg-slate-900 px-4 py-2 text-white" type="button" onClick={()=>location.reload()}>Muat ulang halaman</button>
+    </main>;
+  }
+}
+
 type Person = {id:string;name:string;role:'vendor'|'procurement'|'admin';online?:number};
-async function api(path:string, data?:unknown) {
-  const response=await fetch('/api/'+path, data===undefined ? {} : {
+async function api(path:string, data?:unknown, signal?:AbortSignal) {
+  const response=await fetch('/api/'+path, data===undefined ? {signal} : {
     method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
   });
   const result=await response.json();
@@ -66,7 +84,9 @@ export default function App() {
   const [page,setPage]=useState<PageRoute>(readRoute());
   useEffect(()=>{
     let current=true;
-    api('session').then(session=>{
+    const controller=new AbortController();
+    const timeout=window.setTimeout(()=>controller.abort(),20000);
+    api('session',undefined,controller.signal).then(session=>{
       if(!current)return;
       setCaptcha({captchaSiteKey:session.captchaSiteKey || '',localChallenge:session.localChallenge===true});
       if(session.user || session.passwordChangeRequired) cancelExpiry.current=watchSessionExpiry(session);
@@ -74,8 +94,8 @@ export default function App() {
       setPerson(session.user || null);
       setRestricted(Boolean(session.passwordChangeRequired));
       setReady(true);
-    }).catch(()=>{if(current)setSessionFailed(true)});
-    return ()=>{current=false;cancelExpiry.current?.()};
+    }).catch(()=>{if(current)setSessionFailed(true)}).finally(()=>window.clearTimeout(timeout));
+    return ()=>{current=false;window.clearTimeout(timeout);controller.abort();cancelExpiry.current?.()};
   },[sessionAttempt]);
   useEffect(()=>{
     if(!person || restricted || page!=='live-chat')return;
@@ -112,6 +132,7 @@ export default function App() {
         if(!response.ok)return;
         const data=await response.json() as {serverTime:number;vendors:{id:string;expiresAt:number}[]};
         if(!controller.signal.aborted && Array.isArray(data.vendors)){
+          publishAgentAvailability(person.id,data,start);
           setAgentPresence({accountId:person.id,vendors:Object.fromEntries(data.vendors.map(v=>[v.id,start+v.expiresAt-data.serverTime]))});
         }
       }catch{/* Existing presence indicators expire if the request fails. */}
@@ -209,9 +230,21 @@ export default function App() {
     const destination=topic ? '#/workspace/'+topic[2] : location.hash==='#/login/support' ? '#/live-chat' : defaultPage;
     location.replace(destination);
   },[person,restricted,page]);
-  const rows=people.map(p=>({...p,initials:p.name.split(' ').map(w=>w[0]).slice(0,2).join(''),avatarUrl:'',email:'',phone:'',colorClass:'bg-[#cff4fc] text-[#087990]' as const,online:Boolean(p.online),muted:false,fav:false}));
-  const vendors:VendorContact[]=rows.filter(p=>p.role==='vendor').map(p=>({...p,company:p.name,baseTime:'',baseUnread:0,basePreview:'',assignedProcurementId:'',defaultMessages:[]}));
-  const procurementMembers:ProcurementMember[]=rows.filter(p=>p.role==='procurement').map(p=>({...p,title:'Procurement',section:'Tim Procurement'}));
+  const {vendors,procurementMembers}=useMemo(()=>{
+    const rows=people.map(p=>({...p,initials:p.name.split(' ').map(w=>w[0]).slice(0,2).join(''),avatarUrl:'',email:'',phone:'',colorClass:'bg-[#cff4fc] text-[#087990]' as const,online:Boolean(p.online),muted:false,fav:false}));
+    const vendors:VendorContact[]=rows.filter(p=>p.role==='vendor').map(p=>({...p,company:p.name,baseTime:'',baseUnread:0,basePreview:'',assignedProcurementId:'',defaultMessages:[]}));
+    const procurementMembers:ProcurementMember[]=rows.filter(p=>p.role==='procurement').map(p=>({...p,title:'Procurement',section:'Tim Procurement'}));
+    return {vendors,procurementMembers};
+  },[people]);
+  // Start with a fresh session even when the credential response included a user.
+  function verifyAfterLogin(){
+    history.replaceState({...history.state,showLoginGuide:true},'');
+    cancelExpiry.current?.();
+    setSessionFailed(false);setReady(false);setGuideOpen(false);setError('');
+    setPerson(null);setPeople([]);setAgentPresence(null);setRestricted(false);
+    setPetSession('verified');
+    setSessionAttempt(n=>n+1);
+  }
   async function logout(destination:'home'|'login'='home'){
     try {await api('logout',{});cancelExpiry.current?.();setGuideOpen(false);setPerson(null);setPeople([]);setRestricted(false);location.hash=destination==='home'?'/':'/login';setPage(destination);setError('');}catch(e){setError(String(e));}
   }
@@ -222,16 +255,18 @@ export default function App() {
   }
   const renderRoute=()=>{
   const notice=error && <p role="alert" className="p-3 text-red-800">{error}</p>;
+  if(!ready&&!sessionFailed&&page==='home')return <PublicHomePage signedIn={false} pending/>;
   if(!ready)return sessionFailed ? <main className="p-4">
     <p role="alert">Sesi belum berhasil diperiksa. Periksa koneksi Anda lalu coba lagi.</p>
     <button type="button" className="mt-2 rounded bg-slate-900 px-4 py-2 text-white" onClick={()=>{setSessionFailed(false);setSessionAttempt(n=>n+1)}}>Coba lagi</button>
   </main> : <p role="status">Memuat portal…</p>;
-  if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired/></CaptchaContext.Provider></>;
+  if(restricted)return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage onAuthenticated={verifyAfterLogin} passwordChangeRequired/></CaptchaContext.Provider></>;
   if(page==='home')return <>{notice}<PublicHomePage signedIn={Boolean(person)}/></>;
   if(!person){
     if(['register','projects','project'].includes(page))return <div className="min-h-dvh bg-[#f8f9fa]"><nav className="flex items-center justify-between px-4 py-2 text-[#a91d32] font-semibold"><a href="#/">← Halaman utama</a><a href="#/login">Masuk ke portal</a></nav><FeatureView page={page} onRegistered={()=>reloadAfterSignIn('#/login')}/></div>;
-    return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage passwordChangeRequired={false}/></CaptchaContext.Provider></>;
+    return <>{notice}<CaptchaContext.Provider value={captcha}><LoginPage onAuthenticated={verifyAfterLogin} passwordChangeRequired={false}/></CaptchaContext.Provider></>;
   }
+  if(page==='login')return <p role="status">Memuat portal…</p>;
   if(new URLSearchParams(location.search).get('view')==='conversation' || /^#\/(?:livechat|live-chat)\/.+/.test(location.hash))return <FeatureView page={page}/>;
   const roleRestricted=(person.role!=='admin' && page==='categories') || (page==='saving' && person.role!=='admin' && person.role!=='procurement') || (person.role==='vendor' && ['users','announcement','vendor','barang','alamat'].includes(page));
   const common={userName:person.name,userRoleLabel:person.role==='admin'?'Super Admin':person.role,portalRole:person.role,simulationRole:person.role==='admin'?'procurement' as const:person.role,
@@ -257,12 +292,10 @@ export default function App() {
       onOpenLiveChat={page==='notifications' && person.role==='vendor' ? ()=>navigate('live-chat') : undefined}/>
   </main></div>;
   };
-  // Mount only for the signed-in portal. The login route redirects to its real destination.
-  if(page==='login')return content();
   return <MenuGuide key={person.id} open={guideOpen} setOpen={setGuideOpen}>{content()}</MenuGuide>;
   };
   const verified=ready&&!restricted&&petSession!=='guest'?person:null;
-  return <>{renderRoute()}
+  return <><ScreenBoundary page={page}><Suspense fallback={<p role="status">Memuat portal…</p>}>{renderRoute()}</Suspense></ScreenBoundary>
     {ready&&import.meta.env.VITE_SI_GESIT==='1'&&
       <PortalPet page={restricted?'login':page} accountId={verified?.id} role={verified?.role}
         pending={Boolean(person&&!restricted&&petSession==='pending')}/>}

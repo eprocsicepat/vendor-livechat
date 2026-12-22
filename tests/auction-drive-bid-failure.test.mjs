@@ -75,7 +75,7 @@ test('a vendor can submit and read the complete PDF during a Drive outage and ar
   const add = (sql,...args)=>statements.push(db.prepare(sql).bind(...args));
   for (const [id,role] of [['admin','admin'],['vendor','vendor'],['outsider','vendor']]) {
     add("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES (?,?,?,'h','s',?,1)",id,id,id,role);
-    add('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,1,253402300799000)',createHash('sha256').update(id).digest('base64'),id);
+    add('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES (?,?,unixepoch()*1000,253402300799000)',createHash('sha256').update(id).digest('base64'),id);
   }
   add("INSERT INTO auction_rfqs(id,reference,title,specification,created_by,created_at) VALUES ('r','001','RFQ','Supply','admin',1)");
   add("INSERT INTO auctions(id,rfq_id,status,currency,deadline,created_by,created_at) VALUES ('a','r','live','IDR',253402300799000,'admin',1)");

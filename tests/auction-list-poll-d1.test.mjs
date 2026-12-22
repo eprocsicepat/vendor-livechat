@@ -78,7 +78,7 @@ async function setup(db, ref) {
   for (const role of ['procurement','vendor']) {
     add('INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES(?,?,?,?,?,?,1)',
       role,role,role,'fixture','fixture',role);
-    add('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,1,253402300799000)',
+    add('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,unixepoch()*1000,253402300799000)',
       createHash('sha256').update('local-'+role).digest('base64'),role);
   }
   for (let n=1; n<=count; n++) {

@@ -42,7 +42,7 @@ async function setup(t) {
     const token = createHash('sha256').update('local-'+id).digest('base64');
     seed.push(
       db.prepare("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES(?,?,?,'x','x',?,1)").bind(id,id,id,role),
-      db.prepare('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,1,253402300799000)').bind(token,id),
+      db.prepare('INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,unixepoch()*1000,253402300799000)').bind(token,id),
     );
   }
   seed.push(

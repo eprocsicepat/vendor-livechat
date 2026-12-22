@@ -24,7 +24,11 @@ export default function FeatureView({page,onOpenLiveChat,onRegistered}:{page:str
   useEffect(()=>{
     function message(event:MessageEvent){
       if(event.origin!==location.origin||event.source!==frame.current?.contentWindow)return;
-      if(event.data?.portalUnread){const {topic}=event.data.portalUnread;updateUnread(topic,window.portalUnread?.chat||0);return;}
+      if(event.data?.portalUnread){
+        // Settings do not load the directory, so the native badges own the count.
+        if(page!=='notifications')updateUnread(event.data.portalUnread.topic,window.portalUnread?.chat||0);
+        return;
+      }
       if(event.data?.signedIn){
         if(page==='register' && onRegistered)onRegistered();
         else {history.replaceState(null,'','#/login');location.reload();}
@@ -50,6 +54,7 @@ export default function FeatureView({page,onOpenLiveChat,onRegistered}:{page:str
   },[page,onRegistered]);
   return <>
     <iframe ref={frame} title="Fitur portal" className="w-full h-dvh border-0" src={src}
+      data-portal-feature={page}
       data-portal-contact={onOpenLiveChat ? 'true' : undefined}/>
     {onOpenLiveChat && <div className="relative z-0">
       <HubungiProcurementWidget mode="portal" onOpenLiveChat={onOpenLiveChat}/>

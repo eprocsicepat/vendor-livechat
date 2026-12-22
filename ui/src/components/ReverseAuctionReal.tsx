@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReverseAuctionPage from './ReverseAuctionPage';
+import { createAuctionClock } from './auctionClock';
 import { bidTotals, formatAuctionMoney } from '../auctionMoney';
 import { getVendorAliasForAuction } from '../data/auctions';
 import type {
@@ -254,6 +255,7 @@ export default function ReverseAuctionReal({
   const { company } = splitVendorName(person.name);
 
   const [rows, setRows] = useState<AuctionRow[]>([]);
+  const [clock] = useState(createAuctionClock);
   const [serverTime, setServerTime] = useState(() => Date.now());
   const [detail, setDetail] = useState<RoomDetail | null>(null);
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
@@ -317,10 +319,13 @@ export default function ReverseAuctionReal({
       );
       if (!current()) return;
       confirmViewer?.(data.user?.id, data.user?.role);
-      if (data.auctions) setRows(data.auctions);
+      if (data.auctions) {
+        setRows(data.auctions);
+        setServerTime(data.serverTime);
+      }
+      clock.sync(data.serverTime);
       listRevisionRef.current = data.listRevision ?? null;
       if (!document.hidden && data.badge) window.dispatchEvent(new CustomEvent('auction-list-visible', { detail: data.badge }));
-      setServerTime(data.serverTime);
       if (initialUuidRef.current && data.auctions) {
         const match = data.auctions.find((a) => a.id === initialUuidRef.current);
         if (match) {
@@ -331,8 +336,8 @@ export default function ReverseAuctionReal({
       if (!data.selectedDetail) {
         revisionRef.current = null;
         setDetail(null);
-        setQuestions([]);
-        setDiscussionRows([]);
+        setQuestions(prev => prev.length ? [] : prev);
+        setDiscussionRows(prev => prev.length ? [] : prev);
       } else if (!data.selectedDetail.unchanged) {
         revisionRef.current = null;
         setDetail(data.selectedDetail);
@@ -357,7 +362,7 @@ export default function ReverseAuctionReal({
     } finally {
       if (activeRequest.current === request) activeRequest.current = null;
     }
-  }, [showError, beginViewerCheck]);
+  }, [showError, beginViewerCheck, clock]);
 
   refreshRef.current = refresh;
 
@@ -766,6 +771,7 @@ export default function ReverseAuctionReal({
         masterAddresses={masterAddresses}
         invitableVendors={invitableVendors}
         auctions={auctions}
+        clock={clock}
         selectedAuctionDetails={selectedAuctionDetails}
         detailReference={detail?.auction.reference}
         onSelectedAuctionChange={handleSelectedAuctionChange}

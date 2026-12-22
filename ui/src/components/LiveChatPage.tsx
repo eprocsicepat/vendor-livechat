@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -126,6 +127,7 @@ export default function LiveChatPage({
   const [listViewportHeight, setListViewportHeight] = useState(520);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const followEnd = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const contactSearchRef = useRef<HTMLInputElement | null>(null);
   const messageSearchInputRef = useRef<HTMLInputElement | null>(null);
@@ -207,12 +209,12 @@ export default function LiveChatPage({
   }, [contactMenuOpen, showEmojiPicker, infoOpen, messageSearchOpen, newChatOpen]);
 
   const newChatItems = useMemo(() => {
+    if (!newChatOpen) return [];
     const q = newChatQuery.trim().toLowerCase();
     return (directoryVendors ?? [])
       .filter((v) => !q || v.name.toLowerCase().includes(q) || v.company.toLowerCase().includes(q))
-      .slice()
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
-  }, [directoryVendors, newChatQuery]);
+  }, [directoryVendors, newChatQuery, newChatOpen]);
 
   const listItems: ContactListItem[] = useMemo(() => {
     if (simulationRole === 'vendor') {
@@ -373,7 +375,10 @@ export default function LiveChatPage({
   }, [activeTarget, activeThreadVendorId, threads, vendors]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    followEnd.current = true;
+  }, [selectedTargetId]);
+  useEffect(() => {
+    if (followEnd.current) messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [selectedTargetId, activeMessages.length]);
 
   useEffect(() => {
@@ -441,6 +446,7 @@ export default function LiveChatPage({
     const recipient=activeThreadVendorId;
     if (!trimmed || !recipient || pendingSends.current.has(recipient)) return;
     pendingSends.current.add(recipient);
+    followEnd.current = true;
     setSending(new Set(pendingSends.current));
     setShowEmojiPicker(false);
     try{
@@ -461,12 +467,11 @@ export default function LiveChatPage({
     }
   };
 
-  const visibleMessages = activeMessages.filter((m) =>
-    messageSearchQuery
-      ? m.text.toLowerCase().includes(messageSearchQuery.toLowerCase()) ||
-        m.senderName.toLowerCase().includes(messageSearchQuery.toLowerCase())
-      : true
-  );
+  const visibleMessages = useMemo(() => {
+    const q = messageSearchQuery.toLowerCase();
+    return !q ? activeMessages : activeMessages.filter(m =>
+      m.text.toLowerCase().includes(q) || m.senderName.toLowerCase().includes(q));
+  }, [activeMessages, messageSearchQuery]);
 
   return (
     <div className="h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row overflow-hidden">
@@ -940,7 +945,10 @@ export default function LiveChatPage({
                     </div>
                   )}
 
-                  <div className="flex-1 overflow-y-auto px-[4%] py-4 bg-[#f8f9fa] min-h-0">
+                  <div className="flex-1 overflow-y-auto px-[4%] py-4 bg-[#f8f9fa] min-h-0"
+                    onScroll={({currentTarget: box}) => {
+                      followEnd.current = box.scrollHeight - box.clientHeight - box.scrollTop < 48;
+                    }}>
                     {visibleMessages.length === 0 ? (
                       <div className="h-full flex flex-col items-center justify-center text-center text-[#6c757d] px-4">
                         <p className="text-[0.9rem] m-0">
@@ -950,50 +958,7 @@ export default function LiveChatPage({
                         </p>
                       </div>
                     ) : (
-                      visibleMessages.map((msg, idx) => {
-                        const isMe = msg.sender === simulationRole;
-                        const picLabel =
-                          msg.sender === 'procurement'
-                            ? `PIC: ${msg.senderName}${
-                                msg.senderRoleLabel ? ` (${msg.senderRoleLabel})` : ''
-                              }`
-                            : `${msg.senderName}${
-                                msg.senderRoleLabel ? ` · ${msg.senderRoleLabel}` : ''
-                              }`;
-
-                        return (
-                          <div
-                            key={`${activeTarget.id}-${idx}`}
-                            className={`flex mb-2.5 ${isMe ? 'justify-end' : 'justify-start'}`}
-                          >
-                            <div
-                              className={`min-w-[140px] max-w-[88%] sm:max-w-[70%] px-[0.7rem] pt-[0.45rem] pb-[0.45rem] rounded-[7.5px] text-[0.9rem] leading-[1.4] whitespace-pre-wrap break-words ${
-                                isMe
-                                  ? 'bg-[#d01f3c] text-white rounded-tr-none'
-                                  : 'bg-white border border-[#dee2e6] rounded-tl-none'
-                              }`}
-                            >
-                              <div>{msg.text}</div>
-
-                              <div
-                                className={`flex items-center justify-between gap-4 mt-[0.3rem] pt-[0.2rem] border-t text-[0.68rem] ${
-                                  isMe
-                                    ? 'border-white/20 text-white/85'
-                                    : 'border-[#eef0f2] text-[#6c757d]'
-                                }`}
-                              >
-                                <span className="font-semibold truncate">{picLabel}</span>
-                                <span className="shrink-0 flex items-center tabular-nums">
-                                  {msg.time}
-                                  {isMe && (
-                                    <i className="bi bi-check2-all text-[#53bdeb] text-[0.85rem] ml-[0.2rem]" />
-                                  )}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
+                      <MessageList messages={visibleMessages} target={activeTarget.id} role={simulationRole}/>
                     )}
                     <div ref={messagesEndRef} />
                   </div>
@@ -1188,3 +1153,56 @@ export default function LiveChatPage({
   );
 }
 
+// Keep full history available for browser search, assistive technology and scrolling.
+const offscreenMessage = {contentVisibility:'auto', containIntrinsicBlockSize:'auto 74px'} as const;
+const MessageList = memo(function MessageList({
+  messages: visibleMessages, target, role,
+}: {messages:ThreadMessage[]; target:string; role:SimulationRole}) {
+  return (
+    visibleMessages.map((msg, idx) => {
+      const isMe = msg.sender === role;
+      const picLabel =
+        msg.sender === 'procurement'
+          ? `PIC: ${msg.senderName}${
+              msg.senderRoleLabel ? ` (${msg.senderRoleLabel})` : ''
+            }`
+          : `${msg.senderName}${
+              msg.senderRoleLabel ? ` · ${msg.senderRoleLabel}` : ''
+            }`;
+
+      return (
+        <div
+          key={`${target}-${idx}`}
+          style={visibleMessages.length > 100 ? offscreenMessage : undefined}
+          className={`flex mb-2.5 ${isMe ? 'justify-end' : 'justify-start'}`}
+        >
+          <div
+            className={`min-w-[140px] max-w-[88%] sm:max-w-[70%] px-[0.7rem] pt-[0.45rem] pb-[0.45rem] rounded-[7.5px] text-[0.9rem] leading-[1.4] whitespace-pre-wrap break-words ${
+              isMe
+                ? 'bg-[#d01f3c] text-white rounded-tr-none'
+                : 'bg-white border border-[#dee2e6] rounded-tl-none'
+            }`}
+          >
+            <div>{msg.text}</div>
+
+            <div
+              className={`flex items-center justify-between gap-4 mt-[0.3rem] pt-[0.2rem] border-t text-[0.68rem] ${
+                isMe
+                  ? 'border-white/20 text-white/85'
+                  : 'border-[#eef0f2] text-[#6c757d]'
+              }`}
+            >
+              <span className="font-semibold truncate">{picLabel}</span>
+              <span className="shrink-0 flex items-center tabular-nums">
+                {msg.time}
+                {isMe && (
+                  <i className="bi bi-check2-all text-[#53bdeb] text-[0.85rem] ml-[0.2rem]" />
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    })
+  );
+});

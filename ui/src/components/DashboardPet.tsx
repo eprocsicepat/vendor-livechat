@@ -105,14 +105,31 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     let childEvents:AbortController|undefined;
     const pauses=new Set<string>();
     const queue=()=>{if(!frame&&!signal.aborted)frame=requestAnimationFrame(()=>{frame=0;sync()})};
+    // Reuse node lists on scroll. Rectangles are always measured in the current viewport.
+    const selectors=new WeakMap<Document,{labels:NodeListOf<Element>;controls:NodeListOf<Element>}>();
+    function candidates(doc:Document){
+      let value=selectors.get(doc);
+      if(!value){
+        value={
+          labels:doc.querySelectorAll('h1,h2,h3,h4,p,label,small,span,strong,time,td,th'),
+          controls:doc.querySelectorAll('input:not([type=hidden]),textarea,select,button,a[href],[role=button],[contenteditable=true]')
+        };
+        selectors.set(doc,value);
+      }
+      return value;
+    }
     const observer=new MutationObserver(changes=>{
       // Ignore clocks and text-only updates. The animation is isolated in its shadow root.
-      if(changes.some(m=>m.type==='attributes'||Array.from(m.addedNodes).some(n=>n.nodeType===1)||Array.from(m.removedNodes).some(n=>n.nodeType===1)))queue();
+      if(changes.some(m=>m.type==='attributes'||Array.from(m.addedNodes).some(n=>n.nodeType===1)||Array.from(m.removedNodes).some(n=>n.nodeType===1))){
+        selectors.delete(document);
+        if(child)selectors.delete(child);
+        queue();
+      }
     });
     // A newly navigated iframe can already have a Document but no documentElement.
     // Observe the Document so insertion/replacement of its root is also covered.
     const observe=(d:Document)=>observer.observe(d,{childList:true,subtree:true,attributes:true,
-      attributeFilter:['hidden','aria-busy','aria-modal','aria-hidden','open','role','data-settings-open','type','disabled']});
+      attributeFilter:['hidden','aria-busy','aria-modal','aria-hidden','open','role','data-settings-open','type','disabled','href','contenteditable']});
     function listen(d:Document,s:AbortSignal){
       for(const evt of ['focusin','focusout','load','visibilitychange'])d.addEventListener(evt,queue,{capture:true,signal:s});
       d.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=window.setTimeout(queue,140)},{capture:true,passive:true,signal:s});
@@ -176,7 +193,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         if(!preferred){
           // Prefer open space over instructions and numeric labels. Measure layout only.
           const range=doc.createRange();
-          for(const item of doc.querySelectorAll('h1,h2,h3,h4,p,label,small,span,strong,time,td,th')){
+          for(const item of candidates(doc).labels){
             if(labels.length>260)break;
             const b=item.getBoundingClientRect();
             if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
@@ -189,7 +206,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
             }
           }
         }
-        for(const item of doc.querySelectorAll('input:not([type=hidden]),textarea,select,button,a[href],[role=button],[contenteditable=true]')){
+        for(const item of candidates(doc).controls){
           const b=item.getBoundingClientRect();
           if(!b.width||!b.height||b.top+dy>y+h||b.bottom+dy<y)continue;
           boxes.push({left:b.left+dx,right:b.right+dx,top:b.top+dy,bottom:b.bottom+dy});
@@ -275,7 +292,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       }
       if(!el.hasAttribute('data-spm-edge')&&!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs,topInset);
     }
-    import('./sicepat-pet.js').then(()=>{
+    // The menu guide can still request the same module immediately.
+    const mount=()=>import('./sicepat-pet.js').then(()=>{
       if(signal.aborted)return;
       const el=pet=document.createElement('sicepat-pet') as Pet;
       el.setAttribute('size','small');el.classList.add('no-print');
@@ -324,7 +342,18 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       if(storageKey)navigation().bindPet(el,signal,()=>{placePending=true;sync()},preferred);
       sync();
     }).catch(()=>{if(!signal.aborted){stop();setFailed(true)}});
-    return stop;
+    let paint=0,idle=0,timer=0;
+    const start=()=>{if(!signal.aborted)void mount()};
+    paint=requestAnimationFrame(()=>{paint=requestAnimationFrame(()=>{
+      if(typeof window.requestIdleCallback==='function')idle=window.requestIdleCallback(start,{timeout:1200});
+      else timer=window.setTimeout(start,120);
+    })});
+    return ()=>{
+      cancelAnimationFrame(paint);
+      if(idle)window.cancelIdleCallback?.(idle);
+      window.clearTimeout(timer);
+      stop();
+    };
   },[role,storageKey,attempt]);
   if(!failed)return null;
   return <button type="button" className="fixed bottom-3 right-3 z-20 rounded-full border bg-white p-2 text-sm text-red-800" onClick={()=>{setFailed(false);setAttempt(n=>n+1)}}>Muat ulang Si Gesit</button>;

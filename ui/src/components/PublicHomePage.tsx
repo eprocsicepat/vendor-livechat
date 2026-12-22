@@ -1,3 +1,4 @@
+import logo from '../assets/images/partner-mark.webp';
 import {memo, useEffect, useMemo, useState} from 'react';
 import {formatAuctionCountdown} from '../auctionTime';
 import HubungiProcurementWidget from './HubungiProcurementWidget';
@@ -91,7 +92,7 @@ const TopicCard = memo(function TopicCard({topic, signedIn}: {topic: PublicTopic
   );
 });
 
-export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
+export default function PublicHomePage({signedIn,pending=false}: {signedIn: boolean;pending?:boolean}) {
   const [topics, setTopics] = useState<PublicTopic[] | null>(null);
   const [auctions, setAuctions] = useState<PublicAuction[] | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -100,6 +101,7 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if(pending)return;
     const controller = new AbortController();
     async function loadTopics() {
       try {
@@ -152,18 +154,18 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [attempt,signedIn]);
+  }, [attempt,signedIn,pending]);
 
   return (
     <div className="min-h-dvh bg-white text-slate-900 flex flex-col">
       <header className="h-[50px] sm:h-[64px] bg-white border-b border-slate-200 px-3 sm:px-8 flex items-center justify-between gap-3 sm:gap-8 shrink-0">
         <a href="/" aria-label="SiCepat Ekspres E-Procurement" className="inline-flex items-center shrink-0">
-          <img src="/assets/aistudio/FA_2022_SiCepat_Ekspres_taglines_RGB_-_2024-03_3cccaf5e.png"
+          <img src={logo} width="420" height="131"
             alt="SiCepat Ekspres — Ketika Semua Jadi Mudah" className="h-6 sm:h-10 w-auto max-w-[140px] sm:max-w-[210px] object-contain" />
         </a>
-        <a href={signedIn ? '#/dashboard' : '#/login'} className="px-3.5 py-1.5 sm:px-5 sm:py-2 bg-[#a91d32] hover:bg-[#8f182a] text-white text-xs sm:text-sm font-semibold rounded-full transition-colors whitespace-nowrap shrink-0">
+        {pending?<span role="status" className="text-sm text-slate-600">Memuat portal…</span>:<a href={signedIn ? '#/dashboard' : '#/login'} className="px-3.5 py-1.5 sm:px-5 sm:py-2 bg-[#a91d32] hover:bg-[#8f182a] text-white text-xs sm:text-sm font-semibold rounded-full transition-colors whitespace-nowrap shrink-0">
           {signedIn ? 'Buka Dasbor' : 'Masuk / Daftar'}
-        </a>
+        </a>}
       </header>
       <main className="flex-1 flex flex-col">
         <section className="bg-white border-b border-slate-200 flex items-center justify-center px-4 py-4 sm:px-8 sm:py-5">
@@ -211,7 +213,7 @@ export default function PublicHomePage({signedIn}: {signedIn: boolean}) {
           </div>
         </section>
       </main>
-      <HubungiProcurementWidget mode={signedIn ? 'portal' : 'public'} onOpenLiveChat={() => { window.location.hash = '/live-chat'; }} />
+      {!pending&&<HubungiProcurementWidget mode={signedIn ? 'portal' : 'public'} onOpenLiveChat={() => { window.location.hash = '/live-chat'; }} />}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {notifyNativeChat} from '../nativeNotifications';
 import {updateUnread,chatReadKey,chatReadAt,markChatRead} from '../unread';
 import LiveChatPage from './LiveChatPage';
+import {appendSent, mergeInbox, snapshotQueue} from './chatRefresh';
 import type {
   DirectThread,
   PageRoute,
@@ -69,8 +70,8 @@ type Timestamps = Record<string, number>;
 const DESK_ID = 'procurement-desk';
 const PRESENCE_INTERVAL = 45_000;
 
-async function api(path: string, data?: unknown, method?: string) {
-  const response = await fetch('/api/' + path, data === undefined && !method ? {} : {
+async function api(path: string, data?: unknown, method?: string, signal?: AbortSignal) {
+  const response = await fetch('/api/' + path, data === undefined && !method ? {signal} : {
     method: method || 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data ?? {}),
@@ -89,15 +90,11 @@ const messageTimestamp = new Intl.DateTimeFormat('id-ID', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
-function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-}
-
-function fmtListTime(ms: number): string {
+const listTime = new Intl.DateTimeFormat('id-ID', {hour: '2-digit', minute: '2-digit'});
+const listDate = new Intl.DateTimeFormat('id-ID', {day: 'numeric', month: 'short'});
+function fmtListTime(ms: number, today: string): string {
   const d = new Date(ms);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return fmtTime(ms);
-  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+  return d.toDateString() === today ? listTime.format(d) : listDate.format(d);
 }
 
 function loadJson<T>(key: string): T {
@@ -170,9 +167,11 @@ export default function LiveChatReal({
 
   const toastTimer = useRef<number | undefined>(undefined);
   const convRef = useRef<SupportConversation | null>(null);
-  const activeVendorRef = useRef<string | null>(null);
   const rowsRef = useRef<InboxRow[]>([]);
   const refreshRef = useRef<() => void>(() => {});
+  const invalidateRead = useRef<() => void>(() => {});
+  const changedIds = useRef<Set<string> | null>(new Set());
+  const detailRead = useRef<{vendor:string; request:() => void; invalidate:() => void} | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
   const startRequest = useRef(new Map<string,{id:string;text:string}>());
   useEffect(() => () => {
@@ -181,7 +180,6 @@ export default function LiveChatReal({
   }, []);
 
   convRef.current = conversation;
-  activeVendorRef.current = activeVendor;
   rowsRef.current = rows;
 
   function showToast(message: string) {
@@ -190,44 +188,60 @@ export default function LiveChatReal({
     toastTimer.current = window.setTimeout(() => setToast(''), 4500);
   }
 
-  function scheduleRefresh() {
-    window.clearTimeout(refreshTimer.current);
-    refreshTimer.current = window.setTimeout(() => refreshRef.current(), 400);
+  function scheduleRefresh(ids?: string[]) {
+    if (!ids) changedIds.current = null;
+    else for (const id of ids) changedIds.current?.add(id);
+    if (refreshTimer.current !== undefined) return;
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = undefined;
+      refreshRef.current();
+    }, 400);
   }
 
-  function toThreadMessage(m: SupportMessage): ThreadMessage {
-    const name = m.sender_name || (m.sender_role === 'vendor' ? 'Vendor' : 'Procurement');
-    const member = m.sender_role === 'procurement'
-      ? procurementMembers.find((x) => x.name === name)
-      : undefined;
-    return {
-      sender: m.sender_role,
-      senderName: name,
-      senderRoleLabel: m.sender_role === 'procurement' ? member?.section ?? 'Procurement' : undefined,
-      text: m.body,
-      time: messageTimestamp.format(m.created_at) + ' WIB',
+  // Message lists are immutable. Reuse their projection on inbox, presence and read-state changes.
+  const project = useMemo(() => {
+    const sections = new Map<string,string | undefined>();
+    for (const member of procurementMembers) {
+      if (!sections.has(member.name)) sections.set(member.name, member.section);
+    }
+    const cache = new WeakMap<SupportMessage[], ThreadMessage[]>();
+    return (messages: SupportMessage[], cleared: number) => {
+      const previous = cache.get(messages);
+      if (previous) return previous;
+      const result: ThreadMessage[] = [];
+      for (const m of messages) {
+        if (m.created_at <= cleared) continue;
+        const name = m.sender_name || (m.sender_role === 'vendor' ? 'Vendor' : 'Procurement');
+        result.push({
+          sender: m.sender_role,
+          senderName: name,
+          senderRoleLabel: m.sender_role === 'procurement' ? sections.get(name) ?? 'Procurement' : undefined,
+          text: m.body,
+          time: messageTimestamp.format(m.created_at) + ' WIB',
+        });
+      }
+      cache.set(messages, result);
+      return result;
     };
-  }
+  }, [procurementMembers]);
 
   // ---- Vendor: muat percakapan + pesan, presence heartbeat ----
   useEffect(() => {
     if (!isVendor) return;
-    let stopped = false;
-    const refresh = async () => {
-      try {
-        const r = await api('live-chat/current?history=0');
-        if (stopped) return;
+    const controller = new AbortController();
+    const refresh = snapshotQueue(
+      () => api('live-chat/current?history=0', undefined, undefined, controller.signal),
+      r => {
         hasSnapshot.current = true;
         setConversation(r.conversation || null);
         setVendorMessages(r.messages || []);
-      } catch (e) {
-        if (!stopped) showToast((e as Error).message);
-      } finally {
-        if (!stopped) setReady(true);
-      }
-    };
-    refreshRef.current = () => void refresh();
-    void refresh();
+        setReady(true);
+      },
+      e => { showToast(e.message); setReady(true); },
+    );
+    invalidateRead.current = refresh.invalidate;
+    refreshRef.current = refresh.request;
+    void refresh.request();
     const heartbeat = window.setInterval(() => {
       const c = convRef.current;
       if (c && c.status !== 'closed') {
@@ -235,7 +249,8 @@ export default function LiveChatReal({
       }
     }, PRESENCE_INTERVAL);
     return () => {
-      stopped = true;
+      refresh.stop();
+      controller.abort();
       window.clearInterval(heartbeat);
     };
   }, [isVendor, person.id]);
@@ -265,35 +280,24 @@ export default function LiveChatReal({
   // ---- Procurement: inbox + heartbeat agen + WS antrean ----
   useEffect(() => {
     if (isVendor) return;
-    let stopped = false;
-    const refresh = async () => {
-      try {
-        const r = await api('admin/live-chat/conversations?status=all');
-        if (stopped) return;
-        const inbox: InboxRow[] = r.conversations || [];
+    const controller = new AbortController();
+    const refresh = snapshotQueue(
+      async () => {
+        const touched = changedIds.current;
+        changedIds.current = new Set();
+        const r = await api('admin/live-chat/conversations?status=all', undefined, undefined, controller.signal);
+        return {inbox: (r.conversations || []) as InboxRow[], touched};
+      },
+      ({inbox, touched}) => {
         hasSnapshot.current = true;
-        setRows(inbox);
-        const openVendor = activeVendorRef.current;
-        if (openVendor) {
-          const row = (r.conversations || []).find((x: InboxRow) => x.vendor_id === openVendor);
-          if (row) {
-            const detail = await api(`live-chat/conversations/${encodeURIComponent(row.id)}`);
-            if (!stopped && detail.conversation) {
-              setLoaded((prev) => ({
-                ...prev,
-                [openVendor]: { conv: detail.conversation, messages: detail.messages || [] },
-              }));
-            }
-          }
-        }
-      } catch (e) {
-        if (!stopped) showToast((e as Error).message);
-      } finally {
-        if (!stopped) setReady(true);
-      }
-    };
-    refreshRef.current = () => void refresh();
-    void refresh();
+        setRows(prev => mergeInbox(prev, inbox, touched));
+        setReady(true);
+      },
+      e => { changedIds.current = null; showToast(e.message); setReady(true); },
+    );
+    invalidateRead.current = refresh.invalidate;
+    refreshRef.current = refresh.request;
+    void refresh.request();
     let disposed = false;
     let ws: WebSocket | null = null;
     let retry: number | undefined;
@@ -301,8 +305,17 @@ export default function LiveChatReal({
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       ws = new WebSocket(`${proto}://${location.host}/api/admin/live-chat/ws`);
       ws.onmessage = event => {
-        try {const notice=JSON.parse(event.data);if(notice.type==='support_started' && typeof notice.conversationId==='string')notifyNativeChat(notice.conversationId);}catch{}
-        scheduleRefresh();
+        let ids: string[] | undefined;
+        try {
+          const notice = JSON.parse(event.data);
+          if (typeof notice.conversationId === 'string') {
+            ids = [notice.conversationId];
+            if (notice.type === 'support_started') notifyNativeChat(notice.conversationId);
+          } else if (Array.isArray(notice.conversationIds) && notice.conversationIds.every((id:unknown) => typeof id === 'string')) {
+            ids = notice.conversationIds;
+          } else if (notice.presenceChanged === true) ids = [];
+        } catch { /* Unknown events still require a full refresh. */ }
+        scheduleRefresh(ids);
       };
       ws.onclose = () => {
         if (!disposed) retry = window.setTimeout(connect, 3000);
@@ -310,40 +323,47 @@ export default function LiveChatReal({
     };
     connect();
     return () => {
-      stopped = true;
+      refresh.stop();
+      controller.abort();
       disposed = true;
       window.clearTimeout(retry);
       ws?.close();
     };
-  }, [isVendor]);
+  }, [isVendor, person.id]);
 
   // ---- Procurement: muat pesan saat kontak dipilih ----
+  const activeRow = useMemo(() => rows.find(r => r.vendor_id === activeVendor), [rows, activeVendor]);
+  const conversationId = activeRow?.id;
   useEffect(() => {
-    if (isVendor || !activeVendor) return;
-    const row = rowsRef.current.find((r) => r.vendor_id === activeVendor);
-    if (!row) return;
-    let stopped = false;
-    void api(`live-chat/conversations/${encodeURIComponent(row.id)}`)
-      .then((detail) => {
-        if (stopped || !detail.conversation) return;
+    if (isVendor || !activeVendor || !conversationId) return;
+    const controller = new AbortController();
+    const refresh = snapshotQueue(
+      () => api(`live-chat/conversations/${encodeURIComponent(conversationId)}`, undefined, undefined, controller.signal),
+      detail => {
+        if (!detail.conversation) return;
         setLoaded((prev) => ({
           ...prev,
           [activeVendor]: { conv: detail.conversation, messages: detail.messages || [] },
         }));
-      })
-      .catch((e) => {
-        if (!stopped) showToast((e as Error).message);
-      });
+      },
+      e => showToast(e.message),
+    );
+    detailRead.current = {vendor: activeVendor, ...refresh};
     return () => {
-      stopped = true;
+      refresh.stop();
+      controller.abort();
+      detailRead.current = null;
     };
-  }, [isVendor, activeVendor]);
+  }, [isVendor, activeVendor, conversationId]);
+  // Same contact: coalesce rather than aborting every slow read during a burst.
+  useEffect(() => { detailRead.current?.request(); }, [activeRow]);
 
   // ---- Kirim pesan ----
   async function sendVendorMessage(text: string) {
     let conv = convRef.current;
     if (!conv || conv.status === 'closed') {
       const r = await api('live-chat/conversations', {});
+      invalidateRead.current();
       conv = r.conversation;
       setConversation(conv);
       if (r.messages) setVendorMessages(r.messages);
@@ -351,20 +371,24 @@ export default function LiveChatReal({
     if (!conv) throw new Error('Percakapan tidak tersedia.');
     try {
       const r = await api(`live-chat/conversations/${encodeURIComponent(conv.id)}/messages`, { body: text });
-      setVendorMessages((prev) => [...prev, r.message]);
+      invalidateRead.current();
+      setVendorMessages((prev) => appendSent(prev, r.message));
     } catch (e) {
       if ((e as Error & { code?: string }).code !== 'SUPPORT_INACTIVE') throw e;
       const renewed = await api('live-chat/conversations', {});
+      invalidateRead.current();
       setConversation(renewed.conversation);
       if (renewed.messages) setVendorMessages(renewed.messages);
       const r = await api(`live-chat/conversations/${encodeURIComponent(renewed.conversation.id)}/messages`, { body: text });
-      setVendorMessages((prev) => [...prev, r.message]);
+      invalidateRead.current();
+      setVendorMessages((prev) => appendSent(prev, r.message));
     }
   }
 
   async function sendProcurementMessage(vendorId: string, text: string) {
     const row = rowsRef.current.find((r) => r.vendor_id === vendorId);
-    const conv = loaded[vendorId]?.conv ?? row;
+    const detail = loaded[vendorId]?.conv;
+    const conv = !row || (detail?.id === row.id && detail.updated_at >= row.updated_at) ? detail : row;
     if (!conv) {
       if(!hasSnapshot.current || !directoryVendors.some(v=>v.id===vendorId))throw new Error('Percakapan tidak ditemukan.');
       let request=startRequest.current.get(vendorId);
@@ -374,6 +398,7 @@ export default function LiveChatReal({
       }
       await api('admin/live-chat/conversations',{vendorId,body:text,requestId:request.id});
       startRequest.current.delete(vendorId);
+      invalidateRead.current();
       scheduleRefresh();
       return;
     }
@@ -384,17 +409,19 @@ export default function LiveChatReal({
       await api(`admin/live-chat/conversations/${encodeURIComponent(conv.id)}/claim`, {});
     }
     const r = await api(`live-chat/conversations/${encodeURIComponent(conv.id)}/messages`, { body: text });
+    if (detailRead.current?.vendor === vendorId) detailRead.current.invalidate();
+    invalidateRead.current();
     setLoaded((prev) => {
       const existing = prev[vendorId];
       return {
         ...prev,
         [vendorId]: {
           conv: existing?.conv ?? (conv as SupportConversation),
-          messages: [...(existing?.messages ?? []), r.message],
+          messages: appendSent(existing?.messages ?? [], r.message),
         },
       };
     });
-    scheduleRefresh();
+    scheduleRefresh([conv.id]);
   }
 
   async function handleSendMessage(vendorId: string, text: string) {
@@ -426,7 +453,11 @@ export default function LiveChatReal({
     () => vendorMessages.filter((m) => m.created_at > vendorClear),
     [vendorMessages, vendorClear]
   );
-  const vendorUnread=visibleVendorMessages.filter(m=>m.sender_role==='procurement' && m.created_at>(readAt[person.id]||0)).length;
+  const vendorUnread = useMemo(() => visibleVendorMessages.reduce((count,m) =>
+    count + Number(m.sender_role === 'procurement' && m.created_at > (readAt[person.id] || 0)), 0),
+    [visibleVendorMessages, readAt, person.id]);
+  const today = new Date().toDateString();
+  const listTimes = useMemo(() => rows.map(row => fmtListTime(row.last_message_at ?? row.created_at, today)), [rows, today]);
   useEffect(() => {
     if(!hasSnapshot.current)return;
     const unread=isVendor?vendorUnread:rows.filter(r=>r.awaiting_reply && (r.last_message_at??r.created_at)>(readAt[r.vendor_id]||0)).length;
@@ -435,13 +466,13 @@ export default function LiveChatReal({
 
   const threads: Record<string, DirectThread> = useMemo(() => {
     if (isVendor) {
-      const mapped = visibleVendorMessages.map(toThreadMessage);
+      const mapped = project(visibleVendorMessages, vendorClear);
       const last = visibleVendorMessages[visibleVendorMessages.length - 1];
       return {
         [person.id]: {
           messages: mapped,
           messageCount: mapped.length,
-          lastTime: last ? fmtListTime(last.created_at) : '',
+          lastTime: last ? fmtListTime(last.created_at, today) : '',
           unreadForVendor: vendorUnread,
           unreadForProcurement: 0,
           updatedAt: last?.created_at ?? 0,
@@ -452,16 +483,16 @@ export default function LiveChatReal({
       };
     }
     const result: Record<string, DirectThread> = {};
-    for (const row of rows) {
+    for (const [i, row] of rows.entries()) {
       const entry = loaded[row.vendor_id];
       const clear = clearedAt[row.vendor_id] ?? 0;
-      const rawMessages = entry ? entry.messages.filter((m) => m.created_at > clear) : [];
+      const messages = entry ? project(entry.messages, clear) : [];
       const lastActivity = row.last_message_at ?? row.created_at;
       const unread = row.awaiting_reply && lastActivity > (readAt[row.vendor_id] ?? 0) ? 1 : 0;
       result[row.vendor_id] = {
-        messages: rawMessages.map(toThreadMessage),
-        messageCount: entry ? rawMessages.length : undefined,
-        lastTime: fmtListTime(lastActivity),
+        messages,
+        messageCount: entry ? messages.length : undefined,
+        lastTime: listTimes[i],
         unreadForVendor: 0,
         unreadForProcurement: unread,
         updatedAt: lastActivity,
@@ -487,14 +518,14 @@ export default function LiveChatReal({
     }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVendor, person.id, visibleVendorMessages, vendorUnread, rows, loaded, readAt, clearedAt, procurementMembers, pickedVendors]);
+  }, [isVendor, person.id, visibleVendorMessages, vendorUnread, rows, loaded, readAt, clearedAt, project, pickedVendors, listTimes, today, vendorClear]);
 
   const conversationVendors: VendorContact[] = useMemo(() => {
     if (isVendor) {
       const own=directoryVendors.find(v=>v.id===person.id);
       return [own || {id:person.id,name:person.name,initials:initialsOf(person.name),company:person.name,avatarUrl:'',email:'',phone:'',colorClass:'bg-[#cff4fc] text-[#087990]' as const,online:true,muted:false,fav:false,baseTime:'',baseUnread:0,basePreview:'',assignedProcurementId:'',defaultMessages:[]}];
     }
-    const contacts: VendorContact[]=rows.map((row) => {
+    const contacts: VendorContact[]=rows.map((row, i) => {
       const entry = loaded[row.vendor_id];
       return {
         id: row.vendor_id,
@@ -508,7 +539,7 @@ export default function LiveChatReal({
         online: (onlineUntil[row.vendor_id] ?? 0) > Date.now(),
         muted: Boolean(prefs[row.vendor_id]?.muted),
         fav: Boolean(prefs[row.vendor_id]?.fav),
-        baseTime: fmtListTime(row.last_message_at ?? row.created_at),
+        baseTime: listTimes[i],
         baseUnread: 0,
         basePreview: row.last_message ?? '',
         assignedProcurementId: row.assigned_to ?? '',
@@ -526,7 +557,7 @@ export default function LiveChatReal({
       }
     }
     return contacts;
-  }, [isVendor, person.id, person.name, directoryVendors, directoryTarget, pickedVendors, rows, loaded, prefs, onlineUntil]);
+  }, [isVendor, person.id, person.name, directoryVendors, directoryTarget, pickedVendors, rows, loaded, prefs, onlineUntil, listTimes]);
 
   function handleStartChat(vendorId: string) {
     setPickedVendors((prev) => (prev.includes(vendorId) ? prev : [...prev, vendorId]));

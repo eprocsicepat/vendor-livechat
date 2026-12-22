@@ -200,6 +200,7 @@ function syncAnnouncementLayout(){
   }
 }
 
+let firstAnnouncement;
 function initAnnouncement(){
   try{
     const saved=localStorage.getItem("vdp-announcement-paused");
@@ -224,7 +225,7 @@ function initAnnouncement(){
     const trigger=desktopNavigation.matches?$('#portal-sidebar [data-action="edit-announcement"]'):$("#portal-menu-toggle");
     if(document.activeElement===document.body)trigger?.focus({preventScroll:true});
   });
-  void refreshAnnouncement();
+  firstAnnouncement=refreshAnnouncement();
 }
 
 async function refreshAnnouncement(invalidated=false){
@@ -634,6 +635,7 @@ function header(){
   portalNotifications.updateControls();
 }
 function render(){
+  if(state.page!=="users"||state.passwordChangeRequired||!isProc())userRender?.stop();
   document.documentElement.classList.toggle("hide-announcement",["livechat","timeline"].includes(state.page));
   document.documentElement.toggleAttribute("data-timeline-page",["timeline","team"].includes(state.page));
   const auctionPage = !state.needsSetup && !state.passwordChangeRequired && (
@@ -676,6 +678,7 @@ function render(){
   else if(state.page==="chat"&&state.topic){app.innerHTML=chatView();connectSocket(state.topic.id);}
   else if(state.page==="locked"&&state.topic) app.innerHTML=lockedTopicView();
   else if(state.page==="users"&&isProc()) app.innerHTML=usersView();
+  else if(state.page==="projects"&&notificationPanel())app.replaceChildren(document.createTextNode(""));
   else if(state.page==="profile"&&state.user) app.innerHTML=profileView();
   else if(state.page==="categories"&&state.user?.role==="admin") app.innerHTML=categoriesView();
   else if(state.page==="workspace"&&state.user) {
@@ -1255,14 +1258,17 @@ function usersView(){
       </div>
       <span class="vendor-total" id="vendor-total" aria-live="polite">Total ${state.vendorTotal} vendor</span>
     </div>
-    <div id="user-results">${userRows()}</div>`;
+    <div id="user-results">${userRows($("#user-results tbody")?.rows.length)}</div>`;
 }
 function userPhone(phone){
   if(!phone)return "—";
   const digits=String(phone).replace(/[ ()+-]/g,"").replace(/^0/,"62");
   return /^[1-9]\d{7,14}$/.test(digits) ? `<a href="https://wa.me/${digits}" target="_blank" rel="noopener noreferrer">${esc(phone)}</a>` : esc(phone);
 }
-function userRows(){
+let userRender=null;
+function userRows(retain=0){
+  userRender?.stop();
+  userRender=null;
   const admin=state.user?.role==="admin";
   const term=state.userSearch.trim().toLowerCase();
   const users=state.users.filter(user=>{
@@ -1270,9 +1276,63 @@ function userRows(){
     return [user.name,user.username,user.role,user.status,user.supplier_code].some(value=>String(value??"").toLowerCase().includes(term));
   });
   if(!users.length)return `<div class="card empty" role="status"><strong>${term?"Tidak ada pengguna yang cocok dengan pencarian.":state.supplierFilter==="missing"?"Semua vendor sudah memiliki kode supplier SAP.":state.supplierFilter==="filled"?"Belum ada vendor dengan kode supplier SAP.":"Belum ada pengguna."}</strong></div>`;
+  // Preserve the original table and append its next rows before they enter
+  // the viewport. Never replace selected controls while scrolling.
+  const batch=64;
+  const initial=Math.max(batch,retain);
+  if(users.length>initial){
+    let offset=initial;
+    const owner=state.user;
+    const source=state.users;
+    let observer;
+    const more=(all=false)=>{
+      if(userRender!==job)return;
+      if(state.user!==owner||state.users!==source||state.page!=="users"){job.stop();return;}
+      const body=$("#user-results tbody");
+      if(!body||!body.isConnected)return;
+      observer?.disconnect();
+      const end=all?users.length:Math.min(users.length,offset+batch);
+      if(end>offset)body.insertAdjacentHTML("beforeend",userRowMarkup(users.slice(offset,end),admin));
+      offset=end;
+      if(offset===users.length)job.stop();
+      else watch(body);
+    };
+    const watch=body=>{
+      if(!("IntersectionObserver" in window)){more(true);return;}
+      observer=new IntersectionObserver(entries=>{
+        if(entries.some(e=>e.isIntersecting))more();
+      },{rootMargin:"800px 0px"});
+      observer.observe(body.lastElementChild);
+    };
+    const focus=event=>{
+      if(event.target.closest?.("#user-results tbody tr")?.matches("tr:nth-last-child(-n+3)"))more();
+    };
+    const reveal=()=>more(true);
+    const find=event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="f")reveal();};
+    const job=userRender={stop(){
+      observer?.disconnect();
+      document.removeEventListener("focusin",focus);
+      document.removeEventListener("keydown",find);
+      window.removeEventListener("beforeprint",reveal);
+      if(userRender===job)userRender=null;
+    }};
+    queueMicrotask(()=>{
+      if(userRender!==job)return;
+      const body=$("#user-results tbody");
+      if(!body?.lastElementChild||state.page!=="users"){job.stop();return;}
+      document.addEventListener("focusin",focus);
+      document.addEventListener("keydown",find);
+      window.addEventListener("beforeprint",reveal);
+      watch(body);
+    });
+  }
   return `<div class="${admin?"card":"users-readonly"} user-table"><table>
     <thead><tr>${admin ? '<th scope="col">Pilih</th>' : ''}<th scope="col">Nama pengguna</th><th scope="col">Username</th><th scope="col">Nomor telepon</th><th scope="col">Kode supplier SAP</th>${admin ? '<th scope="col">Role</th>' : ''}<th scope="col">Status akun</th><th scope="col">Terdaftar</th><th scope="col">Login terakhir</th>${admin ? '<th scope="col">Aksi</th>' : ''}</tr></thead>
-    <tbody>${users.map(user=>`<tr>
+    <tbody>${userRowMarkup(users.slice(0,initial),admin)}</tbody>
+  </table></div>`;
+}
+function userRowMarkup(users,admin){
+  return users.map(user=>`<tr>
       ${admin ? `<td>${user.role==="vendor"?`<input type="checkbox" data-select-user="${esc(user.id)}" aria-label="Pilih @${esc(user.username)}" ${state.selectedUsers.has(user.id)?"checked":""}>`:""}</td>` : ""}
       <td>
         <b>${esc(user.name)}</b></td><td data-label="Username" class="soft">@${esc(user.username)}
@@ -1291,8 +1351,7 @@ function userRows(){
         ${user.role==="procurement"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-procurement" data-id="${esc(user.id)}">Hapus Akun</button>`:""}
         ${user.role==="vendor"?`<button class="btn btn-danger btn-small" type="button" data-action="remove-account" data-id="${esc(user.id)}" aria-label="Hapus Akun @${esc(user.username)}">Hapus Akun</button>`:""}
       </div></td>` : ""}
-    </tr>`).join("")}</tbody>
-  </table></div>`;
+    </tr>`).join("");
 }
 async function loadUsers(){
   const data=await api("/api/admin/users");
@@ -1470,17 +1529,52 @@ async function refreshTopicNavCount(user) {
 const directoryPages = new Set(["projects","project","workspace","categories","users"]);
 const directoryLive = {socket:null, identity:null, retry:null, delay:1000, ping:null, refresh:null, pending:false, dirty:false, viewDirty:false};
 
+function notificationPanel(){
+  return !!state.user && window.frameElement?.dataset?.portalFeature==="notifications"
+    && new URLSearchParams(location.search).get("panel")==="notifications";
+}
+function hostFeed(){
+  if(conversationWindow||!state.user||state.passwordChangeRequired||state.needsSetup||window===parent)return;
+  try{return parent.portalFeed?.(state.user.id,window.frameElement)}catch{return;}
+}
+function releaseFeed(){
+  directoryLive.unsubscribe?.();
+  directoryLive.unsubscribe=null;
+  directoryLive.feed=null;
+}
+function directoryConnected(){
+  return directoryLive.feed?.connected()||directoryLive.socket?.readyState===WebSocket.OPEN;
+}
+window.addEventListener("pagehide",releaseFeed);
+window.addEventListener("pageshow",event=>{if(event.persisted)syncDirectorySocket()});
 function syncDirectorySocket() {
   if(conversationWindow)return;
   const identity = !state.passwordChangeRequired && !state.needsSetup
     ? state.user?.id || "guest" : null;
   if (identity !== directoryLive.identity) {
+    releaseFeed();
     clearTimeout(directoryLive.retry);
     clearInterval(directoryLive.ping);
     directoryLive.socket?.close();
     Object.assign(directoryLive, {identity, socket:null, retry:null, ping:null, delay:1000});
   }
   if (!identity || !networkAvailable() || directoryLive.socket || directoryLive.retry) return;
+  const feed=hostFeed();
+  if(feed){
+    if(directoryLive.feed)return;
+    directoryLive.feed=feed;
+    directoryLive.unsubscribe=feed.listen(signal=>{
+      if(directoryLive.feed!==feed||state.user?.id!==identity||state.passwordChangeRequired)return;
+      if(signal==="connected"){queueDirectoryRefresh();void refreshAnnouncement(true);}
+      else if(signal==="directory_changed")queueDirectoryRefresh();
+      else if(signal==="announcement_changed")void refreshAnnouncement(true);
+      else if(signal==="support_changed"&&state.user?.role==="vendor")queueVendorSupportRefresh();
+      else if(signal?.type==="portal_notice")portalNotifications.onNotice(signal.noticeId);
+      else if(signal?.type==="topic_notification")portalNotifications.onTopicMessage(signal);
+    });
+    return;
+  }
+  releaseFeed();
   const url = new URL("/api/directory/ws", location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url);
@@ -1526,6 +1620,7 @@ function syncDirectorySocket() {
 
 function queueDirectoryRefresh(refreshView=true) {
   if(conversationWindow)return;
+  if(state.page==="projects"&&notificationPanel())return;
   if (document.hidden || !networkAvailable() || !directoryLive.identity || (!state.user && !directoryPages.has(state.page))) return;
   directoryLive.dirty = true;
   directoryLive.viewDirty ||= refreshView !== false;
@@ -1606,7 +1701,8 @@ async function refreshDirectoryView() {
       }
       setUserRows(users);
       updateDirectoryMarkup($("#supplier-filters"),supplierFilters());
-      updateDirectoryMarkup(results, userRows());
+      // Keep the scrollable height when a live update replaces rows.
+      updateDirectoryMarkup(results, userRows(results?.querySelector("tbody")?.rows.length));
       const bulk = $("#bulk-remove-button");
       if (!bulk) return;
       bulk.disabled = state.selectedUsers.size === 0;
@@ -2727,6 +2823,7 @@ async function refreshAgentAvailability() {
   if(conversationWindow&&state.page!=="livechat")return;
   const user = state.user;
   if (!isProc() || state.passwordChangeRequired || agentAvailabilityPending || !networkAvailable()) return;
+  if(state.page!=="livechat"&&hostFeed()?.recentAvailability())return;
   agentAvailabilityPending = true;
   try {
     const data = await pooledAccountRequest("availability",user,40000,
@@ -3967,7 +4064,22 @@ async function route(){
       go("timeline");return
     }
     if(parts[0]==="users"&&isProc()){await loadUsers();if(location.hash===requestedHash)go("users");return}
-    if(parts[0]==="projects"){await loadProjects();if(location.hash===requestedHash)go("projects");return}
+    if(parts[0]==="projects"){
+      // The announcement modal only needs the announcement first. Its
+      // project backdrop can refresh via the existing directory queue.
+      if(window.frameElement?.dataset?.portalFeature==="announcement"&&isProc()&&
+        new URLSearchParams(location.search).get("panel")==="announcement"){
+        const owner=state.user;
+        await firstAnnouncement;
+        if(state.user!==owner||location.hash!==requestedHash)return;
+        go("projects");
+        queueDirectoryRefresh();
+        return;
+      }
+      if(!notificationPanel())await loadProjects();
+      if(location.hash===requestedHash)go("projects");
+      return;
+    }
     if(conversationWindow){showConversationUnavailable("Buka jendela ini dari topik atau percakapan yang ingin Anda lihat.");return}
     if(location.hash===requestedHash)go("home",parts[0]?"#/":null);
   }catch(err){
@@ -4031,10 +4143,10 @@ for (const eventType of ["pointerdown", "keydown", "input", "scroll"]) {
   document.addEventListener(eventType, () => void reportSessionActivity(), {passive:true});
 }
 setInterval(() => {
-  if (directoryLive.socket?.readyState !== WebSocket.OPEN) queueDirectoryRefresh();
+  if (!directoryConnected()) queueDirectoryRefresh();
 },30000);
 setInterval(()=>{
-  if(directoryLive.socket?.readyState!==WebSocket.OPEN)void refreshAnnouncement();
+  if(!directoryConnected())void refreshAnnouncement();
 },30000);
 // Keep the online total live with one throttled heartbeat. Vendor support's
 // healthy WebSocket already renews its presence, so HTTP is only a fallback.

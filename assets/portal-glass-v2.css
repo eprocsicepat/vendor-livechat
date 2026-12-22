@@ -19,7 +19,7 @@
   --spm-hover:#ffffff70;
   --spm-current:linear-gradient(148deg,#fff9fbec,#ffe7edf5);
   --spm-accent:#ad1533;
-  --spm-sky:url('/langit-sicepat-4k.webp');
+  --spm-sky:var(--sky-responsive,url('/langit-sicepat-4k.webp'));
 }
 :root:is([data-theme=dark],[data-portal-theme=dark]){
   --spm-pane:linear-gradient(160deg,#444e5be6,#323d4bd9);
@@ -37,7 +37,7 @@
   --spm-hover:#697e973d;
   --spm-current:linear-gradient(160deg,#5b3347,#3b3041);
   --spm-accent:#ffb7c6;
-  --spm-sky:linear-gradient(168deg,#131f32e8,#2c415ec9 58%,#162536ed),url('/langit-sicepat-4k.webp');
+  --spm-sky:linear-gradient(168deg,#131f32e8,#2c415ec9 58%,#162536ed),var(--sky-responsive,url('/langit-sicepat-4k.webp'));
   --spm-rim:none;
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){

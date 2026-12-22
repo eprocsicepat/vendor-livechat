@@ -7,13 +7,9 @@ import {useMenuGuide} from './navigation/MenuGuide';
 import AppSidebar, {type AppSidebarProps} from './AppSidebar';
 import {usePoSummary} from '../procurement/usePoSummary';
 import type {PurchaseOrderItem, ReverseAuction} from '../types/chat';
+import {activityDetail, summarizeActivity, visibleActivity, wibDay, type Entry} from './dashboardActivity';
 
 type Props = Omit<AppSidebarProps, 'activePage'> & {purchaseOrders: PurchaseOrderItem[]; auctions: ReverseAuction[]; poScope?:string};
-type Entry = {
-  id: string; reference: string; title: string; status: string; currency: string; rfq_version: number;
-  pic_id: string; pic_name: string; vendor_id: string; vendor_name: string;
-  period_amount: number | null; period_rank: number | null; period_count: number; last_in_period: number | null; rank: number; amount: number; closed_at: number | null;
-};
 type CardId = 'po' | 'bids' | 'wins' | 'sla';
 
 type VendorKpi={vendors?:[string,string][];count:number;outstanding_items?:number;values:{po_no:string;currency:string;minor:string;vendor_name?:string}[];mb51?:{counts:VendorKpi["delivery"];samples:DeliverySample[]};delivery:DeliveryCounts};
@@ -27,9 +23,14 @@ const statuses: Record<string,string> = {live:'Live',closed:'Ditutup',draft:'Dra
 const number = new Intl.NumberFormat('id-ID');
 const dayLabel = new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',year:'numeric',month:'short',day:'numeric'});
 const inputClass = 'w-full min-w-0 rounded-[0.375rem] border border-[#ced4da] bg-white px-3 py-2 text-[0.85rem] text-[#212529] focus:border-[#d01f3c]';
-function wibDay(ms: number) {return new Date(ms + 7 * 3600000).toISOString().slice(0,10);}
+const formatters = new Map<string, Intl.NumberFormat>();
 function currency(amount:number, code:string) {
-  return new Intl.NumberFormat('id-ID',{style:'currency',currency:code,minimumFractionDigits:0,maximumFractionDigits:2}).format(amount);
+  let formatter = formatters.get(code);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('id-ID',{style:'currency',currency:code,minimumFractionDigits:0,maximumFractionDigits:2});
+    formatters.set(code,formatter);
+  }
+  return formatter.format(amount);
 }
 function choices(rows: Entry[], key: 'pic' | 'vendor') {
   const items = new Map(rows.map(row => [row[`${key}_id`], row[`${key}_name`]]));
@@ -108,8 +109,12 @@ export default function DashboardPage(props: Props) {
   const ready = response?.key === requestKey && !rangeError;
   const available = ready && !response?.error;
   const rows = useMemo(()=>response?.rows || [],[response]);
-  const picChoices = choices(rows,'pic');
-  const vendorChoices = [...new Map([...choices(rows,'vendor'),...(poCount?.result?.vendors??[])])].sort((a,b)=>a[1].localeCompare(b[1],'id'));
+  const showChoices = staff && !poMode;
+  const poVendors = poCount?.result?.vendors;
+  const picChoices = useMemo(()=>showChoices ? choices(rows,'pic') : [],[rows,showChoices]);
+  const vendorChoices = useMemo(()=>showChoices
+    ? [...new Map([...choices(rows,'vendor'),...(poVendors??[])])].sort((a,b)=>a[1].localeCompare(b[1],'id'))
+    : [],[rows,poVendors,showChoices]);
   function applyPreset(next:string){
     const today=wibDay(Date.now());
     const midnight=Date.parse(today+'T00:00:00Z');
@@ -118,31 +123,26 @@ export default function DashboardPage(props: Props) {
     setPreset(next);setFrom(first[next]);setTo(next==='all'?'':today);setTab('all');
   }
   function reset(){applyPreset('all');setPic('');setVendor('');setPoSearch('');setSearch('');setShipping('');setSlaStatus('');}
-  const scoped = rows.filter(r=>(!staff || !pic || r.pic_id===pic) && (!staff || !vendor || r.vendor_id===vendor));
-  const bidRows = scoped.filter(r=>r.period_count>0).map(r=>({...r,
-    amount:r.period_amount ?? r.amount,rank:r.period_rank ?? r.rank
-  }));
-  const closedRows = scoped.filter(r=>r.closed_at!==null && (!from || wibDay(r.closed_at)>=from) && (!to || wibDay(r.closed_at)<=to));
-  const winners = closedRows.filter(r=>r.rank===1);
-  const closedCount = new Set(closedRows.map(r=>r.id)).size;
-  const wonValues = new Map<string,number>();
-  for(const row of winners)wonValues.set(row.currency,(wonValues.get(row.currency)||0)+row.amount);
-  const count = bidRows.reduce((sum,r)=>sum+r.period_count,0);
-  const packages = new Set(bidRows.map(r=>r.id)).size;
+  const summary = useMemo(()=>summarizeActivity(rows,staff,pic,vendor,from,to),[rows,staff,pic,vendor,from,to]);
+  const {winners,closedCount,wonValues,count,packages} = summary;
   const pendingValue = (value:string)=>available?value:'—';
   const kpi=poCount?.result;
   const vendorsByPo=useMemo(()=>{
-    if(!staff||!kpi)return undefined;
+    if(!staff||!kpi||detail!=='sla')return undefined;
     return new Map(kpi.values.map(row=>[row.po_no,row.vendor_name??'—']));
-  },[staff,kpi]);
-  const totals=new Map<string,bigint>();
-  for(const row of kpi?.values??[])totals.set(row.currency,(totals.get(row.currency)??0n)+BigInt(row.minor));
-  const poTotal=kpi?([...totals].map(([code,v])=>formatMinor(v,code)).join(' · ')||'0'):'—';
+  },[staff,kpi,detail]);
+  const poTotal=useMemo(()=>{
+    if (!kpi) return '—';
+    const totals=new Map<string,bigint>();
+    for(const row of kpi.values??[])totals.set(row.currency,(totals.get(row.currency)??0n)+BigInt(row.minor));
+    return [...totals].map(([code,v])=>formatMinor(v,code)).join(' · ')||'0';
+  },[kpi]);
   const selectedSla=detail==='sla'?slaStatus:'';
   const filterSla=Boolean(activeSearch||activeStatus||selectedSla);
   const allSamples=kpi?.mb51?.samples;
-  const samples=selectedSla?allSamples?.filter(row=>row.state===selectedSla):allSamples;
-  const delivery=selectedSla&&samples?samples.reduce<DeliveryCounts>((counts,row)=>{counts[row.state]++;return counts;},{PASS:0,FAIL:0,PENDING:0,UNVERIFIED:0,EXCLUDED:0}):kpi?.mb51?.counts??kpi?.delivery;
+  const samples=useMemo(()=>selectedSla?allSamples?.filter(row=>row.state===selectedSla):allSamples,[selectedSla,allSamples]);
+  const delivery=useMemo(()=>selectedSla&&samples?samples.reduce<DeliveryCounts>((counts,row)=>{counts[row.state]++;return counts;},{PASS:0,FAIL:0,PENDING:0,UNVERIFIED:0,EXCLUDED:0}):kpi?.mb51?.counts??kpi?.delivery,[selectedSla,samples,kpi]);
+  const outstanding=useMemo(()=>selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items,[selectedSla,samples,kpi]);
   const assessed=delivery?delivery.PASS+delivery.FAIL:0;
   const unavailable=rangeError?'Periksa rentang tanggal':poCount?.key===countKey?(poCount.error||'Gagal memuat data PO'):'Memuat data PO…';
   const cards:{id:CardId;label:string;value:string;unit?:string;note:string;icon:string;color:string}[] = [
@@ -157,16 +157,9 @@ export default function DashboardPage(props: Props) {
   const periodLabel = from&&to?period.join(' – '):from?'Mulai '+period[0]:to?'Sampai '+period[1]:'Semua Periode';
   function toggle(id:CardId){setDetail(detail===id?null:id);setTab('all');}
   const isAuctionDetail = detail==='bids' || detail==='wins';
-  const detailRows = detail==='wins'?winners:bidRows;
-  const filterRows = (row:Entry, filter:string) => filter==='all' || filter==='highest' ||
-    (filter==='rank1' ? row.rank===1 : filter.startsWith('v') ? row.rfq_version===Number(filter.slice(1)) : row.status===filter);
-  const visibleRows = detailRows.filter(r=>filterRows(r,tab)).sort((a,b)=>{
-    if(tab==='highest')return a.currency.localeCompare(b.currency)||b.amount-a.amount;
-    const date=(r:Entry)=>detail==='wins'?r.closed_at||0:r.last_in_period||0;
-    return date(b)-date(a) || a.id.localeCompare(b.id) || a.rank-b.rank;
-  });
-  const tabs = detail==='wins' ? [['all','Semua pemenang'],['highest','Nilai tertinggi'],...[...new Set(winners.map(r=>r.rfq_version))].sort((a,b)=>a-b).map(n=>['v'+n,'RFQ v'+n])] :
-    [['all','Semua bid'],['live','Live'],['closed','Ditutup'],['rank1','Peringkat #1']];
+  const activity = useMemo(()=>isAuctionDetail && available ? activityDetail(summary,detail==='wins') : null,
+    [summary,isAuctionDetail,available,detail]);
+  const visibleRows = useMemo(()=>activity ? visibleActivity(activity.rows,detail==='wins',tab) : [],[activity,detail,tab]);
   const resultColumns = ['RFQ',staff?'Vendor':'PIC Procurement','Tanggal','Jumlah Bid','Harga Terbaik','Peringkat',''];
   return <div className="pv-dashboard min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row">
     <AppSidebar {...props} activePage="dashboard"/>
@@ -218,13 +211,13 @@ export default function DashboardPage(props: Props) {
           </button>)}
         </section>
         <section id="dash-detail" key={detail ?? 'empty'} data-kpi={detail ?? 'empty'} aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>
-        {detail==='sla'&&props.poScope&&delivery?<><DeliveryPanel key={JSON.stringify([countKey,selectedSla])} vendorsByPo={vendorsByPo} counts={delivery} outstanding={selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items} samples={samples}/>
+        {detail==='sla'&&props.poScope&&delivery?<><DeliveryPanel key={JSON.stringify([countKey,selectedSla])} vendorsByPo={vendorsByPo} counts={delivery} outstanding={outstanding} samples={samples}/>
         {filterSla&&samples?.length===0&&<p className="mt-3 text-sm">Tidak ada item PO yang sesuai dengan filter.</p>}</>:detail?<>{!(detail==='po'&&props.poScope)&&<div className="flex flex-wrap gap-2 justify-between items-center pb-3 border-b border-[#dee2e6]">
            <div><span className="text-xs text-[#d01f3c] font-bold uppercase">Rincian KPI</span><small className="ml-2 text-[#6c757d]">· {periodLabel}</small>
              <h2 className="font-bold">Rincian {cards.find(c=>c.id===detail)?.label}</h2></div>
            <button type="button" className="border border-[#dee2e6] rounded-md py-1 px-2 text-sm" onClick={()=>setDetail(null)}>Tutup Rincian</button></div>}
-          {isAuctionDetail&&available?<><div className="flex flex-wrap gap-2 my-3">{tabs.map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}
-            className={'text-xs border rounded-md px-3 py-1.5 '+(tab===id?'bg-[#d01f3c] border-[#d01f3c] text-white':'border-[#dee2e6]')}>{label} ({detailRows.filter(r=>filterRows(r,id)).length})</button>)}</div>
+          {activity?<><div className="flex flex-wrap gap-2 my-3">{activity.tabs.map(([id,label,total])=><button type="button" key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}
+            className={'text-xs border rounded-md px-3 py-1.5 '+(tab===id?'bg-[#d01f3c] border-[#d01f3c] text-white':'border-[#dee2e6]')}>{label} ({total})</button>)}</div>
             {visibleRows.length?<div className="dash-results"><table className="w-full text-[0.8rem] text-left"><thead className="bg-[#f8f9fa]"><tr>
               {resultColumns.map(h=><th scope="col" key={h} className="p-2">{h}</th>)}</tr></thead>
               <tbody>{visibleRows.map(r=><tr key={r.id+':'+r.vendor_id} className="border-b border-[#dee2e6]"><td data-title={resultColumns[0]} className="p-2"><strong>{r.title}</strong><small className="block">{r.reference} · RFQ v{r.rfq_version} · {statuses[r.status]}</small></td>

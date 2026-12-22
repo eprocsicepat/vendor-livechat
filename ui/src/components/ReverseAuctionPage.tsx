@@ -4,7 +4,8 @@ import './auctionSummary.css';
 import AuctionConfirmation from './AuctionConfirmation';
 import { bidTotals, formatAuctionMoney, lowestBidTotal, parseBidPrice } from '../auctionMoney';
 import { formatAuctionCountdown } from '../auctionTime';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from 'react';
+import { createAuctionClock, type AuctionClock } from './auctionClock';
 import { compareAuctionsByUrgency, getVendorAliasForAuction } from '../data/auctions';
 import type {
   AuctionBid,
@@ -39,6 +40,7 @@ interface ReverseAuctionPageProps {
   masterAddresses?: MasterAddress[];
   invitableVendors?: { id: string; name: string }[];
   auctions: ReverseAuction[];
+  clock?: AuctionClock;
   selectedAuctionDetails?: AuctionDetailsPayload;
   detailReference?: string;
   onSelectedAuctionChange?: (auctionId: string | null) => void;
@@ -452,6 +454,18 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
 </html>`;
 }
 
+const noTicks = () => () => {};
+
+function Countdown({ clock, auction, className }: {clock: AuctionClock; auction: ReverseAuction; className: string}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const subscribe = useCallback((listener: () => void) => {
+    if (auction.status !== 'Live' || !ref.current) return noTicks();
+    return clock.observe(ref.current, listener);
+  }, [clock, auction.status]);
+  const seconds = useSyncExternalStore(subscribe, () => clock.remaining(auction), () => auction.secondsLeft);
+  return <span ref={ref} className={className}>{formatAuctionCountdown(seconds)}</span>;
+}
+
 export default function ReverseAuctionPage({
   userName,
   userAvatarUrl,
@@ -465,6 +479,7 @@ export default function ReverseAuctionPage({
   masterAddresses = [],
   invitableVendors = [],
   auctions,
+  clock: serverClock,
   selectedAuctionDetails: loadedDetails,
   detailReference,
   onSelectedAuctionChange,
@@ -592,7 +607,7 @@ export default function ReverseAuctionPage({
 
   // Discussion composer state & refs
   const [discussionDraft, setDiscussionDraft] = useState('');
-  const [tickNowMs, setTickNowMs] = useState(() => Date.now());
+  const [clock] = useState(() => serverClock ?? createAuctionClock());
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -601,9 +616,6 @@ export default function ReverseAuctionPage({
   const discussionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const auctionButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const toastTimerRef = useRef<number | null>(null);
-  const countdownBaseRef = useRef<
-    Record<string, { secondsLeft: number; syncedAtMs: number }>
-  >({});
   const autoClosedRef = useRef<Set<string>>(new Set());
 
   const activeVendorObj = useMemo(
@@ -683,44 +695,23 @@ export default function ReverseAuctionPage({
     sendAttachmentsOpen,
   ]);
 
-  // Sync countdown baseline whenever auctions list updates from Firestore
-  useEffect(() => {
-    const now = Date.now();
+  useLayoutEffect(() => {
+    if (serverClock) return;
+    clock.syncLocal(auctions);
     for (const a of auctions) {
-      const prev = countdownBaseRef.current[a.id];
-      if (!prev || prev.secondsLeft !== a.secondsLeft || a.status !== 'Live') {
-        countdownBaseRef.current[a.id] = {
-          secondsLeft: a.secondsLeft,
-          syncedAtMs: now,
-        };
-      }
       if (a.status === 'Live' && a.secondsLeft > 0) {
         autoClosedRef.current.delete(a.id);
       }
     }
-  }, [auctions]);
-
-  const getRemainingSeconds = (a: ReverseAuction): number => {
-    if (a.status !== 'Live') return a.secondsLeft;
-    const base = countdownBaseRef.current[a.id];
-    if (!base) return a.secondsLeft;
-    const elapsed = Math.max(0, Math.floor((tickNowMs - base.syncedAtMs) / 1000));
-    return Math.max(0, base.secondsLeft - elapsed);
-  };
+  }, [auctions, clock, serverClock]);
 
   // The server compares its own deadline, including extensions accepted since the last refresh.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      const now = Date.now();
-      setTickNowMs(now);
-      if (onChangeAuctionStatus) return;
-
+    if (serverClock || onChangeAuctionStatus || !auctions.some(a => a.status === 'Live')) return;
+    return clock.subscribe(() => {
       for (const a of auctions) {
         if (a.status !== 'Live') continue;
-        const base = countdownBaseRef.current[a.id];
-        if (!base) continue;
-        const elapsed = Math.max(0, Math.floor((now - base.syncedAtMs) / 1000));
-        if (base.secondsLeft - elapsed <= 0 && !autoClosedRef.current.has(a.id)) {
+        if (clock.remaining(a) <= 0 && !autoClosedRef.current.has(a.id)) {
           autoClosedRef.current.add(a.id);
           onUpdateAuctions((prev) =>
             prev.map((item) =>
@@ -744,9 +735,8 @@ export default function ReverseAuctionPage({
           );
         }
       }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [auctions, onChangeAuctionStatus, onUpdateAuctions]);
+    });
+  }, [auctions, onChangeAuctionStatus, onUpdateAuctions, clock, serverClock]);
 
   useEffect(() => {
     return () => {
@@ -887,7 +877,12 @@ export default function ReverseAuctionPage({
   }, [baseSelectedAuction, selectedAuctionDetails]);
 
   const lowestIncl = useMemo(() => lowestBidTotal(selectedAuction?.bids ?? []), [selectedAuction?.bids]);
-  const biddingOpen = selectedAuction?.status === 'Live' && getRemainingSeconds(selectedAuction) > 0;
+  // Update controls at the deadline, without rendering the entire list on every tick.
+  const biddingOpen = useSyncExternalStore(
+    selectedAuction?.status === 'Live' ? clock.subscribe : noTicks,
+    () => selectedAuction?.status === 'Live' && clock.remaining(selectedAuction) > 0,
+    () => false
+  );
 
   useEffect(() => {
     if (selectedAuction?.status !== 'Ditutup') setExtending(false);
@@ -1056,7 +1051,7 @@ export default function ReverseAuctionPage({
             : selectedAuction.deadline,
           newState === 'Ditutup' || newState === 'Dibatalkan'
             ? 0
-            : getRemainingSeconds(selectedAuction)
+            : clock.remaining(selectedAuction, Date.now())
         );
       } catch (err) {
         showToast((err as Error).message);
@@ -1309,7 +1304,7 @@ export default function ReverseAuctionPage({
 
   const handleSubmitBid = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedAuction || !biddingOpen || simulationRole !== 'vendor') return;
+    if (!selectedAuction || !biddingOpen || clock.remaining(selectedAuction, Date.now()) <= 0 || simulationRole !== 'vendor') return;
     const numeric = bidTotalExcl;
     if (!pricesValid) {
       showToast('Periksa nominal penawaran. Masukkan bilangan bulat, misalnya 1.250.000.');
@@ -1730,9 +1725,7 @@ export default function ReverseAuctionPage({
                         {a.listTotals?.bids ?? a.bidCount ?? a.bids.length} Penawaran · {a.listTotals?.invitedVendors ?? a.vendorCount ?? a.vendors.length} Vendor
                       </span>
                       {a.status === 'Live' && (
-                        <span className="tabular-nums font-mono font-bold text-[#d01f3c]">
-                          {formatAuctionCountdown(getRemainingSeconds(a))}
-                        </span>
+                        <Countdown clock={clock} auction={a} className="tabular-nums font-mono font-bold text-[#d01f3c]" />
                       )}
                     </span>
                   </button>
@@ -2321,9 +2314,7 @@ export default function ReverseAuctionPage({
                       <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
                         Sisa Waktu
                       </span>
-                      <span className="tabular-nums font-mono text-base sm:text-lg font-bold text-[#d01f3c]">
-                        {formatAuctionCountdown(getRemainingSeconds(selectedAuction))}
-                      </span>
+                      <Countdown clock={clock} auction={selectedAuction} className="tabular-nums font-mono text-base sm:text-lg font-bold text-[#d01f3c]" />
                     </div>
 
                     {!isClosed && (

@@ -74,5 +74,12 @@
 html[data-portal-theme="dark"] :is(.bg-white,.bg-slate-50,.bg-slate-100,.bg-\[\#f8f9fa\]){background-color:#343a40;color:#eef1f4}
 html[data-portal-theme="dark"] :is(.text-slate-900,.text-slate-800,.text-\[\#212529\]){color:#eef1f4}
 
+/* Supply the same sky at half resolution when it still covers the full screen. */
+@media screen and (max-width: 1920px) and (max-height: 1080px) and (max-resolution: 1dppx),
+       screen and (max-width: 1280px) and (max-height: 720px) and (max-resolution: 1.5dppx),
+       screen and (max-width: 960px) and (max-height: 540px) and (max-resolution: 2dppx) {
+  :root { --sky-responsive: url('./assets/images/sky-half.webp'); }
+}
+
 /* The floating menu takes no space in the embedded workspace. */
 .stage-workspace > iframe { display: block; }

@@ -9,6 +9,21 @@ declare global {interface Window{createPortalNotifications?:(settings:{
   api:(path:string,options?:ApiOptions)=>Promise<unknown>;activeTopic:()=>string|null;onChange:()=>void;onHelp:()=>void;
 })=>Notifications;}}
 let native:Notifications|undefined;
+type DirectorySignal='connected'|'directory_changed'|'announcement_changed'|'support_changed'|
+  {type:'portal_notice';noticeId:string}|{type:'topic_notification';topicId:string;messageId:string};
+type EmbeddedFeed={
+  connected:()=>boolean;
+  recentAvailability:()=>boolean;
+  listen:(receiver:(signal:DirectorySignal)=>void)=>()=>void;
+};
+declare global {interface Window{
+  portalFeed?:(account:string,frame:HTMLIFrameElement)=>EmbeddedFeed|undefined;
+}}
+let availability:{account:string;at:number}|undefined;
+// Share only a successful heartbeat timestamp, never the vendor roster.
+export function publishAgentAvailability(account:string,data:{vendors:unknown[]},start:number){
+  if(Array.isArray(data.vendors))availability={account,at:start};
+}
 async function api(path:string,{method,body,signal}:ApiOptions={}){
   const response=await fetch(path,{method,signal,cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
   if(!response.ok)throw new Error('Gagal memuat notifikasi.');
@@ -29,6 +44,35 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
     let needsTopic=false;
     let needsChat=false;
     const controller=new AbortController();
+    const receivers=new Set<(signal:DirectorySignal)=>void>();
+    let ping=0;
+    function signalPages(signal:DirectorySignal){
+      for(const receiver of receivers){
+        try{receiver(signal)}catch{receivers.delete(receiver)}
+      }
+    }
+    // Only the authenticated, same-origin feature iframe may reuse this stream.
+    // The iframe still checks its own session and reads its own authorized data.
+    const feed:NonNullable<Window['portalFeed']>=(account,frame)=>{
+      if(stopped||account!==id||!frame?.matches('iframe[data-portal-feature]')||
+         frame.ownerDocument!==document||!frame.contentDocument)return;
+      const child=frame.contentDocument;
+      const current=()=>!stopped&&frame.isConnected&&frame.contentDocument===child;
+      return {
+        connected:()=>current()&&socket?.readyState===WebSocket.OPEN,
+        recentAvailability:()=>current()&&staff&&availability?.account===id&&
+          Date.now()>=availability.at&&Date.now()-availability.at<50000,
+        listen(receiver){
+          const forward=(signal:DirectorySignal)=>{
+            if(!current()){receivers.delete(forward);return;}
+            receiver(signal);
+          };
+          receivers.add(forward);
+          return ()=>{receivers.delete(forward)};
+        }
+      };
+    };
+    window.portalFeed=feed;
     async function refresh(){
       refreshTimer=0;
       if(stopped || document.hidden || !navigator.onLine)return;
@@ -76,25 +120,50 @@ export function useNativeNotifications(id:string|undefined,staff:boolean){
       const target=new URL('/api/directory/ws',location.href);
       target.protocol=location.protocol==='https:'?'wss:':'ws:';
       socket=new WebSocket(target);
-      socket.onopen=()=>{retryDelay=1500;schedule();};
+      let awaitingPong=false;
+      socket.onopen=()=>{
+        if(stopped)return;
+        retryDelay=1500;schedule();signalPages('connected');
+        ping=window.setInterval(()=>{
+          if(!receivers.size){awaitingPong=false;return;}
+          if(awaitingPong)socket?.close();
+          else if(socket?.readyState===WebSocket.OPEN){awaitingPong=true;socket.send('ping');}
+        },30000);
+      };
       socket.onmessage=event=>{
+        if(stopped)return;
+        if(event.data==='pong'){awaitingPong=false;return;}
         let notice:PortalNotice;
         try{notice=JSON.parse(event.data)}catch{return}
-        if(notice.type==='portal_notice'&&notice.noticeId)native?.onNotice(notice.noticeId);
-        if(notice.type==='topic_notification')native?.onTopicMessage(notice);
+        if(notice.type==='portal_notice'&&notice.noticeId){
+          native?.onNotice(notice.noticeId);
+          signalPages({type:'portal_notice',noticeId:notice.noticeId});
+        }
+        if(notice.type==='topic_notification'){
+          native?.onTopicMessage(notice);
+          if(notice.topicId&&notice.messageId)signalPages({type:'topic_notification',topicId:notice.topicId,messageId:notice.messageId});
+        }
+        if(notice.type==='directory_changed'||notice.type==='announcement_changed'||notice.type==='support_changed')signalPages(notice.type);
         if(['portal_notice','topic_notification','directory_changed','support_changed'].includes(notice.type||'')){
           const support=notice.type==='support_changed'||notice.scope==='support';
           schedule(!support,support);
         }
       };
-      socket.onclose=()=>{socket=undefined;if(!stopped){timer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(30000,retryDelay*2);}};
+      socket.onclose=()=>{window.clearInterval(ping);socket=undefined;if(!stopped){timer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(30000,retryDelay*2);}};
     }
     schedule();connect();
     // Poll berkala agar badge chat & topik tetap segar walau event WS terlewat/koneksi putus.
     const pollTimer=window.setInterval(()=>{if(!document.hidden&&navigator.onLine)schedule();},30000);
     function resume(){if(!document.hidden){connect();schedule();}}
     window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
-    return ()=>{stopped=true;controller.abort();window.clearTimeout(timer);window.clearTimeout(refreshTimer);window.clearInterval(pollTimer);socket?.close();native?.setAccount(null);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
+    return ()=>{
+      stopped=true;controller.abort();receivers.clear();window.clearInterval(ping);
+      if(window.portalFeed===feed)delete window.portalFeed;
+      if(availability?.account===id)availability=undefined;
+      window.clearTimeout(timer);window.clearTimeout(refreshTimer);window.clearInterval(pollTimer);
+      socket?.close();native?.setAccount(null);
+      window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);
+    };
   },[id,staff]);
 }
 export function notifyNativeChat(id:string){native?.onNotice(id);}
