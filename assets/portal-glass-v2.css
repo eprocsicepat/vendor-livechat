@@ -229,6 +229,11 @@ body:has(>#root) { background:var(--spm-solid) }
   --spm-ui-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --spm-ui-size:13px;
   --spm-title-size:18px;
+  --spm-gap-action:8px;
+  --spm-gap:12px;
+  --spm-pad:16px;
+  --spm-control-h:38px;
+  --spm-radius:12px;
 }
 html body{
   font-family:var(--spm-ui-font);font-size:var(--spm-ui-size);line-height:1.5;

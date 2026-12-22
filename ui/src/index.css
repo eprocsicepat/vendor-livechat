@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "bootstrap-icons/font/bootstrap-icons.css";
 @import "./modules-v5.css" screen;
+@import "./spacing-forms.css";
+@import "./spacing-panes.css";
 
 @layer base {
   html,

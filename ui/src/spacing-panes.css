@@ -1,0 +1,182 @@
+/* Ukuran khusus layar untuk panel RFQ, Topik, dan Live Chat.
+   Jarak pada baris kontak virtual dan lebar tombol peluncur seluler tetap milik komponennya. */
+@media screen {
+  #root :is(.portal-topics,.portal-chat .grid:has(>aside+section),div:has(>section.no-print+main)) {
+    --pane-pad:var(--spm-pad,16px);
+    --pane-gap:var(--spm-gap,12px);
+    --action-gap:var(--spm-gap-action,8px);
+    --control-h:var(--spm-control-h,38px);
+    --pane-radius:var(--spm-radius,12px);
+    padding:var(--pane-pad);
+    gap:var(--pane-gap);
+  }
+  #root :is(.portal-topics,.portal-chat .grid:has(>aside+section),div:has(>section.no-print+main)) > :is(section,aside,main) {
+    border-radius:var(--pane-radius);
+  }
+
+  /* Filter dan kartu daftar. Gunakan satu jarak, tanpa tambahan margin utilitas. */
+  #root .portal-topics .topic-tools,
+  #root div:has(>section.no-print+main)>section>div:first-child {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--action-gap);
+    padding:var(--pane-gap) var(--pane-pad);
+  }
+  #root .portal-topics .topic-tools>*,
+  #root section.no-print:has(+main)>div:first-child>* {margin-block:0}
+  #root .portal-topics .topic-tools :is(.topic-view,.flex),
+  #root section.no-print:has(+main)>div:first-child>.flex,
+  #root .portal-chat aside>div.flex-wrap,
+  #root .portal-chat aside div:has(>[data-newchat-toggle]) {gap:var(--action-gap)}
+  #root .portal-topics .topic-tools>div:last-child>button,
+  #root .portal-chat aside>div.flex-wrap>button,
+  #root section.no-print:has(+main)>div:first-child :is(input[type=search],button) {
+    min-height:var(--control-h);
+    border-radius:9px;
+  }
+  #root :is(.portal-topics,.portal-chat) :is([aria-label="Buat topik baru"],[aria-label="Opsi topik"],
+      [aria-label="Menu daftar obrolan"],[data-newchat-toggle]) {
+    width:var(--control-h);
+    height:var(--control-h);
+  }
+  #root .portal-topics[data-view=cards] .topic-tools {
+    gap:var(--pane-gap);
+    border-radius:var(--pane-radius);
+  }
+  #root .portal-topics[data-view=cards] .topic-list {
+    /* Sisakan tinggi untuk judul dan pratinjau yang terbungkus dalam daftar gulir. */
+    grid-auto-rows:max-content;
+    padding:var(--pane-gap) 0 var(--pane-pad);
+    gap:var(--pane-gap);
+  }
+  #root .portal-topics[data-view=cards] .topic-list>button {
+    border-radius:var(--pane-radius);
+    padding:var(--pane-pad);
+    gap:var(--action-gap);
+  }
+  #root .portal-topics[data-view=list] .topic-list,
+  #root div:has(>section.no-print+main)>section>div:last-child {
+    display:grid;
+    align-content:start;
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--pane-gap);
+    padding:var(--pane-gap) var(--pane-pad);
+  }
+  #root .portal-topics[data-view=list] .topic-list>button,
+  #root div:has(>section.no-print+main)>section>div:last-child>button {
+    padding:var(--pane-gap);
+    margin:0;
+    border-radius:var(--pane-radius);
+    overflow-wrap:anywhere;
+  }
+
+  #root .portal-topics [aria-labelledby=create-topic-title] {padding:var(--pane-pad)}
+  #root .portal-topics [aria-labelledby=create-topic-title] :is(h2,form>*:not(:last-child)) {
+    margin-bottom:var(--pane-gap);
+  }
+  #root .portal-topics [aria-labelledby=create-topic-title] :is(input,select,button) {
+    min-height:var(--control-h);
+    max-width:100%;
+  }
+
+  /* Sejajarkan pencarian, filter, dan daftar kontak tanpa mengubah tinggi baris virtual. */
+  #root .portal-chat aside>div:has(>span.truncate),
+  #root .portal-chat aside>div:has(>div [aria-label="Menu daftar obrolan"]) {
+    padding:var(--pane-gap) var(--pane-pad) var(--action-gap);
+  }
+  #root .portal-chat aside>div:has(>div>[aria-label="Cari kontak"]) {padding:0 var(--pane-pad)}
+  #root .portal-chat aside>div>div:has(>[aria-label="Cari kontak"]) {min-height:var(--control-h)}
+  #root .portal-chat aside>div.flex-wrap {padding:var(--action-gap) var(--pane-pad) var(--pane-gap)}
+  #root .portal-chat aside>div.flex-1.overflow-y-auto {padding-inline:var(--pane-pad)}
+  #root .portal-chat aside button.text-inherit {padding-inline:var(--action-gap);gap:var(--action-gap)}
+  #root :is(.portal-chat,.portal-topics) :is(section,main)>header,
+  #root .portal-chat section>form,
+  #root .portal-topics main>.border-t:has(form)>form {gap:var(--action-gap)}
+  #root :is(.portal-chat,.portal-topics) form.items-end textarea::placeholder {
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+
+  /* Header dan isi RFQ berbagi batas kolom. */
+  #root section.no-print:has(+main)>div:first-child>div:first-child>button.flex-1 {
+    white-space:normal;
+    padding-inline:var(--action-gap);
+  }
+  #root section.no-print:has(+main)>div:first-child>div:last-child {
+    flex-wrap:wrap;
+  }
+  #root section.no-print:has(+main)>div:first-child>div:last-child button {padding-inline:4px}
+  #root div:has(>section.no-print+main)>main>div.bg-white.border-b {
+    padding:var(--pane-pad) var(--pane-pad) 0;
+    border-radius:var(--pane-radius);
+    margin-bottom:var(--pane-gap);
+    max-height:65dvh;
+    overflow-y:auto;
+  }
+  #root section.no-print+main>div.bg-white.border-b>div:first-child {
+    gap:var(--pane-gap);
+    padding-bottom:var(--pane-gap);
+  }
+  #root section.no-print+main>div.bg-white.border-b>div:first-child>div:last-child,
+  #root section.no-print+main>div.bg-white.border-b .no-print.flex-wrap {
+    gap:var(--action-gap);
+    justify-content:flex-start;
+  }
+  #root section.no-print+main>div.bg-white.border-b>div:first-child .no-print>button,
+  #root section.no-print+main>div.bg-white.border-b button.no-print {
+    min-height:var(--control-h);
+    padding-inline:var(--pane-gap);
+  }
+  #root section.no-print+main>div.bg-white.border-b>.no-scrollbar {
+    justify-content:flex-start;
+    gap:var(--pane-pad);
+  }
+  #root div:has(>section.no-print+main)>main>div.bg-white.border-b+div.overflow-y-auto {
+    padding:var(--pane-pad);
+    border-radius:var(--pane-radius);
+  }
+  #root section.no-print+main :is(.max-w-5xl.space-y-4,form>.space-y-4)>div:not(:last-child) {
+    margin-bottom:var(--pane-gap);
+  }
+  #root div:has(>section.no-print+main)>main .max-w-5xl.space-y-4>div {
+    padding:var(--pane-pad);
+    border-radius:var(--pane-radius);
+  }
+  #root section.no-print+main .max-w-5xl.space-y-4 .border-b:has(>.rfq-summary-actions) {
+    padding:0 0 var(--pane-gap);
+    gap:var(--action-gap);
+  }
+  #root section.no-print+main .rfq-summary-actions:empty {display:none}
+  #root section.no-print+main .max-w-5xl.space-y-4 .grid:has(>div>ol.list-decimal) {
+    gap:var(--pane-gap);
+  }
+  #root section.no-print+main>div:has(>form.overflow-y-auto)>:is(form,header) {
+    padding-inline:var(--pane-pad);
+  }
+  #root section.no-print+main>div>form.overflow-y-auto :is(input:not([type=checkbox],[type=radio],[type=file]),select) {
+    min-width:0;
+    min-height:var(--control-h);
+    max-width:100%;
+  }
+  #root section.no-print+main>div>form.overflow-y-auto .grid {gap:var(--pane-gap)}
+  #root section.no-print+main>div>form.overflow-y-auto .grid>* {min-width:0}
+  #root section.no-print+main>div>form.overflow-y-auto button[type=submit],
+  #root section.no-print+main>div>form.overflow-y-auto button:has(~button[type=submit]) {
+    min-height:var(--control-h);
+  }
+}
+@media screen and (max-width:640px) {
+  /* Kelompok tindakan staf dapat mengisi sisa baris di samping penghitung waktu. */
+  #root section.no-print+main>div.bg-white.border-b .no-print.flex-wrap {display:contents}
+}
+@media screen and (max-width:1024px) {
+  #root :is(.portal-topics,.portal-chat .grid:has(>aside+section),div:has(>section.no-print+main)) {
+    --pane-pad:12px;
+  }
+}
+@media screen and (max-width:340px), screen and (max-height:520px) {
+  #root :is(.portal-topics,.portal-chat .grid:has(>aside+section),div:has(>section.no-print+main)) {
+    padding:8px;
+  }
+}

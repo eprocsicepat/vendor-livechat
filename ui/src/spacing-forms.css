@@ -1,0 +1,190 @@
+/* Shared rhythm for native data screens. Keep print tables and compact landscape controls intact. */
+@media screen {
+  #root :is(.pv-dashboard, section:has(>#saving-title), main:has(#fltItemSearch,#fltAddrSearch)) {
+    --page-pad: var(--spm-pad,16px);
+  }
+  #root .pv-dashboard .dash-cards {
+    gap: var(--spm-gap,12px);
+  }
+  #root .pv-dashboard :is(.dash-filters,.dash-cards>button,#dash-detail),
+  #root #dash-detail article,
+  #root section:has(>#saving-title) :is(div.bg-white,article),
+  #root main:has(#fltItemSearch,#fltAddrSearch) > div > section,
+  #root .partner-login .partner-form {
+    border-radius: var(--spm-radius,12px);
+  }
+  #root .pv-dashboard .dash-filters label {gap:4px}
+  #root .pv-dashboard .dash-filters :is(input,select,.dash-reset,.dash-presets) {
+    border-radius:var(--spm-radius,12px);
+  }
+  #root #dash-detail[data-kpi=po] {padding:var(--spm-gap,12px)}
+  #root #dash-detail article header {gap:4px var(--spm-gap,12px);margin-bottom:var(--spm-gap-action,8px)}
+
+  /* Use the available content width between phone cards and the full eight-column PO table. */
+  @container (min-width:28rem) and (max-width:59.999rem) {
+    #root #dash-detail[data-kpi=po] article tbody tr {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      column-gap:var(--spm-pad,16px);
+      row-gap:var(--spm-gap-action,8px);
+      padding-block:var(--spm-gap,12px);
+    }
+    #root #dash-detail[data-kpi=po] article tbody td {
+      min-width:0;
+      padding:0;
+      gap:var(--spm-gap-action,8px);
+    }
+    #root #dash-detail[data-kpi=po] article tbody td:nth-child(-n+2) {grid-column:1/-1}
+  }
+  @container (min-width:42rem) and (max-width:59.999rem) {
+    #root #dash-detail[data-kpi=po] article tbody tr {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @container details (max-width:28rem) {
+    #root #dash-detail article {padding:10px}
+  }
+
+  /* Saving filters and results. A dropdown must fit even when the sidebar is open. */
+  #root section:has(>#saving-title) {
+    padding:var(--page-pad);
+    container:saving / inline-size;
+  }
+  #root section:has(>#saving-title) > div.bg-white {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 156px minmax(290px,1fr) auto;
+    padding:var(--page-pad);
+    gap:var(--spm-gap,12px);
+  }
+  #root section:has(>#saving-title) > div.bg-white > label {
+    min-width:0;
+    grid-template-columns:minmax(0,1fr);
+  }
+  #root section:has(>#saving-title) fieldset:has(input[type=date]) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:var(--spm-gap,12px);
+  }
+  #root section:has(>#saving-title) > div.bg-white > div {
+    gap:var(--spm-gap-action,8px);
+    min-height:var(--spm-control-h,38px);
+  }
+  #root section:has(>#saving-title) :is(button,summary,input:not([type=checkbox])) {
+    min-height:var(--spm-control-h,38px);
+    border-radius:var(--spm-radius,12px);
+  }
+  #root section:has(>#saving-title) details > div {overflow-wrap:anywhere}
+  #root section:has(>#saving-title) :is(th,td) {padding:10px var(--spm-gap,12px)}
+  #root section:has(>#saving-title) th:first-child {white-space:nowrap}
+  #root section:has(>#saving-title) article {overflow-wrap:anywhere}
+  #root section:has(>#saving-title) article > div {overflow:auto}
+  #root section:has(>#saving-title) article td > span:last-child {min-width:0}
+  #root section:has(>#saving-title) > section > div > table tbody td:last-child {white-space:nowrap}
+  @container (max-width:63.999rem) {
+    #root section:has(>#saving-title) article td {padding:4px 0;gap:var(--spm-gap-action,8px)}
+    #root section:has(>#saving-title) article td > span:last-child {text-align:right}
+  }
+  @container (min-width:64rem) {
+    #root section:has(>#saving-title) article :is(th,td) {padding-inline:var(--spm-gap-action,8px)}
+    #root section:has(>#saving-title) article td:is(:nth-child(3),:last-child) {min-width:8rem}
+  }
+  @container saving (max-width:1020px) {
+    #root section:has(>#saving-title) > div.bg-white {grid-template-columns:repeat(2,minmax(0,1fr))}
+    #root section:has(>#saving-title) details > div {inset-inline:auto 0}
+    #root section:has(>#saving-title) > div.bg-white > div {justify-content:flex-end}
+  }
+  @container saving (max-width:690px) {
+    #root section:has(>#saving-title) > div.bg-white > :is(fieldset:has(input[type=date]),div) {grid-column:1/-1}
+    #root section:has(>#saving-title) > div.bg-white > div > label {margin-right:auto}
+  }
+  @container saving (max-width:390px) {
+    #root section:has(>#saving-title) > div.bg-white {grid-template-columns:minmax(0,1fr)}
+    #root section:has(>#saving-title) > div.bg-white > div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    #root section:has(>#saving-title) > div.bg-white > div > label {grid-column:1/-1}
+    #root section:has(>#saving-title) input[type=date] {padding-inline:4px}
+    #root section:has(>#saving-title) :is(th,td) {padding:8px 6px}
+  }
+
+  /* Master data screens. Keep table sorting, row actions and pagination distinct from the form. */
+  #root main:has(#fltItemSearch,#fltAddrSearch) > div:first-child {padding:var(--spm-gap,12px) var(--page-pad)}
+  #root main:has(#fltItemSearch,#fltAddrSearch) > div.space-y-4 {padding:var(--page-pad)}
+  #root main:has(#fltItemSearch,#fltAddrSearch) > div.space-y-4 > :not(:last-child),
+  #root section:has(>#saving-title) > :not(:last-child),
+  #root section:has(#fltItemSearch,#fltAddrSearch) > div:first-child,
+  #root section:has(#fltItemSearch,#fltAddrSearch) .grid {
+    margin-block-end:var(--spm-gap,12px);
+  }
+  #root section:has(#fltItemSearch,#fltAddrSearch) {padding:var(--page-pad);container:catalog / inline-size}
+  #root section:has(#fltItemSearch,#fltAddrSearch) .grid {gap:var(--spm-gap,12px)}
+  #root section:has(#fltItemSearch,#fltAddrSearch) .grid + div {padding-top:0}
+  #root section:has(#fltItemSearch,#fltAddrSearch) :is(button,input,select),
+  #root form:has(#itmCode,#addrCode) :is(input,select,button),
+  #root dialog:has(#barang-upload-title) footer button {
+    min-height:var(--spm-control-h,38px);
+    border-radius:var(--spm-radius,12px);
+    gap:var(--spm-gap-action,8px);
+    justify-content:center;
+  }
+  #root section:has(#fltItemSearch,#fltAddrSearch) + section > div.border-t {
+    padding:var(--spm-gap,12px) var(--page-pad);
+    gap:var(--spm-gap-action,8px);
+  }
+  @container catalog (max-width:430px) {
+    #root section:has(#fltItemSearch,#fltAddrSearch) :is(.grid + div,div:has(>h2) > div) {
+      width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--spm-gap-action,8px);
+    }
+    #root section:has(#fltItemSearch,#fltAddrSearch) button {padding-inline:5px;white-space:normal}
+    #root section:has(#fltItemSearch,#fltAddrSearch) .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+    #root section:has(#fltItemSearch,#fltAddrSearch) .grid > div:is(:first-child,:last-child) {grid-column:1/-1}
+    #root section:has(#fltItemSearch,#fltAddrSearch) select {padding-inline:6px}
+  }
+  #root .fixed > div:has(#itmCode,#addrCode) {
+    max-height:calc(100dvh - 32px);
+    overflow:auto;
+    overscroll-behavior:contain;
+  }
+  #root .fixed > div:has(#itmCode,#addrCode) > :first-child,
+  #root dialog:has(#barang-upload-title) > :is(header,footer) {
+    padding:var(--spm-gap,12px) var(--spm-pad,16px);
+  }
+  #root form:has(#itmCode,#addrCode), #root dialog:has(#barang-upload-title) > div {
+    padding:var(--spm-pad,16px);
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:var(--spm-gap,12px);
+  }
+  #root form:has(#itmCode,#addrCode) > div, #root dialog:has(#barang-upload-title) > div > div {margin:0}
+  #root form:has(#itmCode,#addrCode) > div:last-child {padding-top:0}
+  #root .partner-login .login-form {gap:var(--spm-gap,12px)}
+  #root .partner-login .partner-form {padding:var(--spm-pad,16px)}
+  #root .partner-login .partner-form :is(.login-primary,.login-secondary,.login-field input) {border-radius:var(--spm-radius,12px)}
+}
+@media screen and (min-height:521px) {
+  #root .pv-dashboard > main:has(#dash-detail) {padding:var(--page-pad)}
+  #root .pv-dashboard .dash-content .dash-filters {
+    gap:var(--spm-gap,12px);
+    padding:var(--spm-gap,12px) var(--page-pad);
+  }
+  #root .pv-dashboard .dash-filters :is(input,select,.dash-reset) {
+    min-height:var(--spm-control-h,38px);
+    height:var(--spm-control-h,38px);
+  }
+  #root .pv-dashboard .dash-filters .dash-presets button {min-height:calc(var(--spm-control-h,38px) - 8px)}
+  #root .pv-dashboard .dash-cards > button {padding:var(--spm-gap,12px) var(--page-pad)}
+  @media (min-width:768px) {
+    #root .pv-dashboard .dash-cards {margin:-1px -4px 0}
+  }
+  @container dashboard (max-width:570px) {
+    #root .pv-dashboard .dash-content .dash-filters {gap:var(--spm-gap-action,8px)}
+  }
+}
+@media screen and (max-width:999px) {
+  #root :is(.pv-dashboard, section:has(>#saving-title), main:has(#fltItemSearch,#fltAddrSearch)) {
+    --page-pad:var(--spm-gap,12px);
+  }
+}
+@media screen and (max-width:340px) {
+  #root :is(.pv-dashboard, section:has(>#saving-title), main:has(#fltItemSearch,#fltAddrSearch)) {--page-pad:8px}
+  #root .pv-dashboard .dash-cards {gap:var(--spm-gap-action,8px)}
+}
+@media screen and (min-width:761px) {
+  #root .partner-login .partner-form :is(.login-primary,.login-secondary,.login-field input) {min-height:var(--spm-control-h,38px)}
+}

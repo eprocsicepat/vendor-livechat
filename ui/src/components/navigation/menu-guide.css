@@ -1,4 +1,4 @@
-/* First sign-in guide. Only the dialog and its transient locator ring use these styles. */
+/* Manual menu guide and its transient locator ring. */
 :where(#spm-menu-guide) button {
   cursor:pointer;padding:0;background:none;border:0;color:inherit;font:inherit;
   touch-action:manipulation;-webkit-tap-highlight-color:transparent;
@@ -45,14 +45,14 @@ background:radial-gradient(ellipse at 85% 84%,#fffc 0%,#fff0 47%),linear-gradien
   #guide-sample{width:66%;padding:5px}
   #guide-sample button{gap:4px;padding-inline:4px}
 }
-.guide-copy{padding:26px 32px 30px}
+.guide-copy{padding:24px}
 .guide-copy h2{color:#122944;font-weight:700;line-height:1.13;letter-spacing:-.033em;font-size:clamp(25px,6.25vw,31px);text-wrap:balance}
 .guide-copy h2:focus{outline:0}
 #guide-explain{margin:12px auto 0;max-width:375px;color:#495d75;font-size:18px;line-height:1.45;text-wrap:pretty;min-height:4.35em}
 #guide-explain strong{color:#233950;font-weight:700}
-.guide-actions{display:grid;grid-template-columns:1fr 1.18fr;gap:12px;margin-top:24px}
-.guide-actions button{min-height:51px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;line-height:1.15;font-weight:700;
-border-radius:14px;transition:transform .2s,background .2s,box-shadow .2s}
+.guide-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--spm-gap-action);margin-top:var(--spm-pad)}
+.guide-actions button{min-height:var(--spm-control-h);display:flex;align-items:center;justify-content:center;gap:var(--spm-gap-action);font-size:var(--spm-ui-size);line-height:1.3;font-weight:600;
+border-radius:var(--spm-radius);transition:transform .2s,background .2s,box-shadow .2s}
 #guide-trial{border:1.5px solid #cedae8;color:#20374f;background:#fff}
 #guide-trial:hover{background:#f4f8fc;border-color:#9aafc6}
 #guide-confirm{background:linear-gradient(160deg,#e01d40,#cb0c31);color:#fff;box-shadow:0 5px 11px -3px #bf0b344a,inset 0 1px 0 #fff4}
@@ -61,18 +61,16 @@ border-radius:14px;transition:transform .2s,background .2s,box-shadow .2s}
 @media(max-width:510px){
 #root #spm-menu-guide{border-radius:23px}
 .guide-scene{border-radius:22px 22px 0 0;aspect-ratio:420/231}
-.guide-copy{padding:24px 21px 23px}
+.guide-copy{padding:var(--spm-pad)}
 #guide-explain{font-size:17px;line-height:1.4;min-height:4.2em;margin-top:10px}
-.guide-actions{gap:9px;margin-top:21px}
-.guide-actions button{min-height:49px;gap:6px;font-size:16px;border-radius:13px}
+.guide-actions button{min-height:44px}
 }
 @media(max-width:370px){
 #root #spm-menu-guide{width:calc(100vw - 22px)}
-.guide-copy{padding:21px 14px}
+.guide-copy{padding:var(--spm-pad) var(--spm-gap)}
 .guide-copy h2{font-size:24px}
 #guide-explain{font-size:16px}
-.guide-actions button{font-size:15px;gap:5px}
-.guide-actions{gap:7px}
+.guide-actions button{gap:4px}
 }
 @media(max-height:500px) and (min-width:540px){
 #root #spm-menu-guide{width:min(730px,100vw - 32px - var(--edge-l) - var(--edge-r));border-radius:20px}
@@ -82,14 +80,14 @@ border-radius:14px;transition:transform .2s,background .2s,box-shadow .2s}
 .guide-copy h2{font-size:24px}
 #guide-explain{font-size:16px;margin-top:9px}
 .guide-actions{margin-top:16px;gap:8px}
-.guide-actions button{font-size:15px;gap:5px;min-height:46px}
+.guide-actions button{gap:4px}
 }
 @media(max-height:500px) and (min-width:540px) and (max-width:660px){
 #root #spm-menu-guide[open]{grid-template-columns:44fr 56fr}
 .guide-copy{padding:16px 10px}
 .guide-copy h2{font-size:22px}
-.guide-actions{gap:6px;margin-top:12px}
-.guide-actions button{font-size:14px;gap:3px}
+.guide-actions{margin-top:12px}
+.guide-actions button{gap:4px}
 #guide-explain{font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){

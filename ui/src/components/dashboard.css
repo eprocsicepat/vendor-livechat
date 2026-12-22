@@ -1,6 +1,6 @@
 /* Dashboard saja. Lebar panel mengikuti ruang yang tersisa saat menu terbuka. */
 .pv-dashboard {
-  --dash-gap: 14px;
+  --dash-gap: var(--spm-gap,12px);
   --dash-control: #ffffffdf;
   --dash-track: #e7eef6;
   --dash-good: #086446;
@@ -144,7 +144,7 @@ html[data-portal-theme=dark] .pv-dashboard {
 }
 @container dashboard (min-width:650px) and (max-width:1170px) {
   #root .pv-dashboard .dash-filters:not([data-filter=period]) {
-    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--spm-gap)
   }
   .pv-dashboard .dash-search {grid-column:span 2}
   .pv-dashboard .dash-filters:not([data-filter=period]) .dash-presets {grid-column:span 2;margin:0}
@@ -153,7 +153,7 @@ html[data-portal-theme=dark] .pv-dashboard {
 }
 @container dashboard (min-width:650px) and (max-width:1340px) {
   #root .pv-dashboard .dash-filters[data-filter=sla] {
-    display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto minmax(270px,2.25fr);gap:8px
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto minmax(270px,2.25fr);gap:var(--spm-gap)
   }
   .pv-dashboard .dash-filters[data-filter=sla] .dash-search {grid-column:span 2}
   .pv-dashboard .dash-filters[data-filter=sla] .dash-presets {grid-column:4;margin:0}
