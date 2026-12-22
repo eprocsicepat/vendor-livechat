@@ -23,6 +23,17 @@ FRAMES = {'timeline','projects','notifications','announcement','users','categori
 KPI = '[aria-label="Ringkasan KPI Pengadaan"] > button'
 
 
+def plain_background(p):
+    assert p.evaluate("""() => {
+      const body = getComputedStyle(document.body)
+      return body.backgroundImage === 'none'
+        && body.backgroundColor !== 'rgba(0, 0, 0, 0)'
+        && getComputedStyle(document.body, '::before').backgroundImage === 'none'
+        && !performance.getEntriesByType('resource').some(
+          entry => /langit-sicepat-4k|sky-half/.test(entry.name))
+    }"""), p.url
+
+
 def glass(target, selector, *, blur=True):
     card = target.locator(selector).first
     card.wait_for()
@@ -93,9 +104,11 @@ def public(browser,w,h):
     try:
         fixtures(p)
         glass(p,'.partner-form')
+        plain_background(p)
         p.locator('.partner-form input').first.fill('qa')
         p.evaluate("location.hash='/'")
         glass(p,'div:has(>main>section[aria-label="Pengadaan aktif"]) article')
+        plain_background(p)
         p.locator('div:has(>main>section[aria-label="Pengadaan aktif"]) article a').first.click()
         glass(p,'.partner-form')
         assert not errors, errors
@@ -108,7 +121,7 @@ def routes(browser,w,h):
     p,errors = setup(browser,'admin',w,h)
     try:
         fixtures(p)
-        assert 'langit-sicepat-4k.webp' in p.evaluate("getComputedStyle(document.body,'::before').backgroundImage")
+        plain_background(p)
         assert set(PANEL) == set(MENUS['admin'])
         for key,selector in PANEL.items():
             tap(p,HANDLE)
@@ -163,6 +176,7 @@ def routes(browser,w,h):
         p.evaluate("location.hash='/dashboard'")
         p.reload()
         glass(p,KPI)
+        plain_background(p)
         assert p.locator(KPI+' > span:nth-child(2)').first.evaluate('e=>getComputedStyle(e).color') == 'rgb(244, 248, 255)'
         p.evaluate("location.hash='/timeline'")
         frame = p.frame_locator('iframe[title="Update Pengadaan"]')

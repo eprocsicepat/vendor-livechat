@@ -19,7 +19,6 @@
   --spm-hover:#ffffff70;
   --spm-current:linear-gradient(148deg,#fff9fbec,#ffe7edf5);
   --spm-accent:#ad1533;
-  --spm-sky:var(--sky-responsive,url('/langit-sicepat-4k.webp'));
 }
 :root:is([data-theme=dark],[data-portal-theme=dark]){
   --spm-pane:linear-gradient(160deg,#444e5be6,#323d4bd9);
@@ -37,7 +36,6 @@
   --spm-hover:#697e973d;
   --spm-current:linear-gradient(160deg,#5b3347,#3b3041);
   --spm-accent:#ffb7c6;
-  --spm-sky:linear-gradient(168deg,#131f32e8,#2c415ec9 58%,#162536ed),var(--sky-responsive,url('/langit-sicepat-4k.webp'));
   --spm-rim:none;
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
@@ -48,7 +46,7 @@
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
   :root,:root:is([data-theme=dark],[data-portal-theme=dark]){
     --spm-pane:var(--spm-solid);--spm-surface:var(--spm-solid);--spm-dialog:var(--spm-solid);
-    --spm-blur:none;--spm-frost:none;--spm-sky:none;--spm-current:var(--spm-solid);--spm-control:var(--spm-solid);--spm-rim:none
+    --spm-blur:none;--spm-frost:none;--spm-current:var(--spm-solid);--spm-control:var(--spm-solid);--spm-rim:none
   }
 }
 @media(forced-colors:active){
@@ -57,13 +55,8 @@
   }
 }
 
-/* Satu latar tetap untuk portal. Dokumen di dalam iframe tetap transparan. */
+/* Warna dasar portal mengikuti tema. Dokumen di dalam iframe tetap transparan. */
 body:has(>#root) { background:var(--spm-solid) }
-body:has(>#root)::before {
-  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
-  background-image:var(--spm-sky);
-  background-position:center bottom;background-size:cover;background-repeat:no-repeat;
-}
 /* Sisakan ruang untuk ikon di kiri atas tanpa mempersempit isi dashboard. */
 #root .pv-dashboard .dash-heading h1 {padding-inline-start:56px}
 #root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),div:has(>main>section[aria-label="Pengadaan aktif"])>main>section,.partner-login,
