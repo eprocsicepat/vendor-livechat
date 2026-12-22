@@ -24,7 +24,7 @@ const tick=async()=>{
   await act(async()=>fn());
 };
 
-async function test(){
+async function test(published){
   const build=await esbuild.build({
     entryPoints:['ui/src/components/DashboardPage.tsx'],write:false,bundle:true,
     platform:'node',jsx:'automatic',format:'cjs',external:['react','react/jsx-runtime'],
@@ -58,7 +58,12 @@ async function test(){
       const counts={PASS:1,FAIL:0,UNVERIFIED:0,EXCLUDED:0,PENDING:0};
       const samples=[{po_no,description,item:'10',qty:1000,receipts:[],state:'PASS'}];
       const values=[{po_no,currency:'IDR',minor:supplier==='A'?'26000':'2000'}];
-      const result=Response.json({data:{count:1,delivery:counts,values,mb51:{counts,samples}},meta});
+      const level=options.headers['X-Portal-SLA'];
+      assert.ok(level==='rows'||level==='summary');
+      const row={po:po_no,date:'2026-01-01',item:'10',description,qty:1,shipped:1,remaining:0,
+        itemStatus:'On Time',poStatus:'On Time',supplier,itemText:'',source:'MB51',doc:'1'};
+      const sla={total:1,onTime:1,...(level==='rows'?{rows:[row]}:{})};
+      const result=Response.json({data:published?{count:1,values,sla}:{count:1,delivery:counts,values,mb51:{counts,samples}},meta});
       if(pause){
         pause=false;
         return new Promise(resolve=>{resolveDelayed=()=>resolve(result);});
@@ -76,7 +81,10 @@ async function test(){
   };
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
   const button=label=>root.root.findAllByType('button').find(b=>text(b).includes(label));
-  const click=async label=>{await act(async()=>{button(label).props.onClick();});};
+  const click=async label=>{await act(async()=>{
+    const control=label==='sla'?root.root.findByProps({'data-card':'sla'}):button(label);
+    control.props.onClick();
+  });};
   const event=async (type,target=window)=>{await act(async()=>{target.dispatchEvent(new Event(type));});};
   const view=()=>text(root.toJSON());
   const noOld=()=>assert.doesNotMatch(view(),/Item-A|Rp 260/);
@@ -85,13 +93,14 @@ async function test(){
       portalRole:'vendor',purchaseOrders:[],auctions:[]}));
   });
   try {
-    await click('SLA Pengiriman');
+    await click('sla');
+    assert.match(view(),published?/Rincian SLA Performance/:/SLA Pengiriman/);
     assert.match(view(),/Item-A/);
     pause=true;
     await click('PO Dikelola');
     const slowOrders=resolveDelayed;
     pause=true;
-    await click('SLA Pengiriman');
+    await click('sla');
     noOld();
     await act(async()=>{slowOrders();});
     noOld();
@@ -109,7 +118,7 @@ async function test(){
     noOld();
     assert.match(view(),/belum diisi/);
     fail='session';
-    await click('SLA Pengiriman');
+    await click('sla');
     noOld();
     assert.match(view(),/Akun aktif sudah berubah/);
     fail='';pause=true;
@@ -157,4 +166,4 @@ async function test(){
     assert.equal(timers.size,0);
   }
 }
-test().catch(error=>{console.error(error);process.exitCode=1;});
+test(false).then(()=>test(true)).catch(error=>{console.error(error);process.exitCode=1;});

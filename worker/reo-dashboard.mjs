@@ -1,5 +1,5 @@
 import {signServiceRequest,ReoError,sha256} from './reo-protocol.mjs';
-import {readSap} from './sap-neon.mjs';
+import {readSap,readPublishedSla} from './sap-neon.mjs';
 import {renderSapDashboard} from './sap-dashboard.mjs';
 const endpoint='https://pct-reo-production.vendor-livechat.workers.dev/api/procurement/dashboard';
 const failure=(status,error)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
@@ -31,9 +31,13 @@ export async function serveReoDashboard(request,env,user){
       const version=await sha256(new TextEncoder().encode(JSON.stringify([
         snapshot.version,user.id,user.role,supplier,today
       ])));
+      const requested=request.headers.get('X-Portal-SLA');
+      const report=requested==='rows'||requested==='summary'
+        ? {details:requested==='rows',load:()=>readPublishedSla(env.DASH_SAP_READ_URL,snapshot)}
+        : undefined;
       const result=params.get('mode')==='revision' && [...params].length===1
         ? {data:null,meta:{version}}
-        : await renderSapDashboard({version,lines:snapshot.lines},scope,params,today);
+        : await renderSapDashboard({version,lines:snapshot.lines},scope,params,today,report);
       if(params.get('mode')==='summary')result.meta.canCheckRevision=true;
       return Response.json(result,{headers:{'Cache-Control':'private, no-store','X-PO-Source':'dash'}});
     }catch(error){

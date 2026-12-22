@@ -1,0 +1,149 @@
+/* The detail panel already supplies the portal glass surface. */
+#dash-detail[data-kpi=sla]:has(> .sla-grid) {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.sla-grid {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  color: var(--spm-ink);
+  line-height: 1.45;
+}
+.sla-grid .sla-toolbar, .sla-grid .sla-summary, .sla-grid nav, .sla-grid .sla-density {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sla-grid .sla-toolbar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--spm-rule);
+  flex-wrap: wrap;
+}
+.sla-grid h2 {font-size: 1.05rem; font-weight: 700}
+.sla-grid .sla-count, .sla-grid .sla-summary {
+  font-size: .875rem;
+  padding: 4px 10px;
+  color: var(--spm-muted);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dash-control) 76%, transparent);
+}
+.sla-grid .sla-count {font-weight: 600; white-space: nowrap}
+.sla-grid .sla-density {
+  margin-left: auto;
+  padding: 2px;
+  gap: 2px;
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--spm-muted);
+  background: var(--dash-track);
+  border: 1px solid var(--spm-rule);
+  border-radius: 11px;
+}
+#dash-detail .sla-grid .sla-density button {padding: 3px 12px; min-height: 30px}
+.sla-grid .sla-density button[aria-pressed=true] {background: #c61b38; color: white; box-shadow: var(--spm-compact)}
+.sla-grid .sla-density i {margin-right: 4px}
+.sla-grid .sla-summary {margin: 0 12px 6px; flex-wrap: wrap; gap: 2px 12px}
+.sla-grid .sla-summary strong {color: var(--dash-good)}
+.sla-grid nav {margin-left: auto; gap: 5px}
+.sla-grid nav button, .sla-grid nav select, .sla-grid dialog button {
+  padding: 2px 8px;
+  background: var(--dash-control);
+  border-radius: 8px;
+  border: 1px solid var(--spm-rule);
+  min-height: 34px;
+}
+.sla-grid nav button {font-size: 1.3rem; line-height: 1; min-width: 34px}
+.sla-grid nav button:disabled {opacity: .45}
+.sla-grid :is(button:enabled,select,tbody tr) {cursor: pointer}
+.sla-grid :focus-visible {outline: 2px solid var(--spm-accent); outline-offset: -2px}
+.sla-grid .sla-scroll {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  scroll-padding-top: 60px;
+  scrollbar-color: var(--spm-rule) transparent;
+}
+#dash-detail .sla-grid table {
+  width: 100%;
+  min-width: 1530px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: clamp(.875rem, 1cqw, 1rem);
+}
+#dash-detail .sla-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  font-weight: 700;
+  font-size: .93em;
+  background: color-mix(in srgb, var(--spm-solid) 95%, #4684c3);
+  border-bottom: 1px solid var(--spm-rule);
+}
+#dash-detail .sla-grid th[aria-sort] {
+  background: color-mix(in srgb, var(--spm-accent) 6%, var(--spm-solid));
+  color: var(--spm-accent);
+}
+#dash-detail .sla-grid th button {
+  text-align: inherit;
+  width: 100%;
+  min-height: 46px;
+  padding: 5px 6px;
+  line-height: 1.2;
+  overflow-wrap: normal;
+}
+.sla-grid td {
+  padding: 13px 6px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid color-mix(in srgb, var(--spm-rule) 70%, transparent);
+  vertical-align: middle;
+}
+.sla-grid[data-compact=true] td {padding-block: 7px}
+.sla-grid tbody tr:nth-child(even) {background: color-mix(in srgb, var(--dash-control) 33%, transparent)}
+.sla-grid tbody tr:is(:hover,:focus-within), .sla-grid th button:hover {background: var(--spm-hover)}
+.sla-grid .sla-po {color: var(--spm-accent); white-space: nowrap}
+.sla-grid .sla-po:hover {text-decoration: underline}
+.sla-grid .sla-badge {
+  display: inline-block;
+  font-weight: 700;
+  line-height: 1.35;
+  padding: 4px 6px;
+  border-radius: 6px;
+  overflow-wrap: normal;
+  color: var(--spm-muted);
+  background: var(--dash-track);
+}
+.sla-grid [data-tone=good] {color: var(--dash-good); background: color-mix(in srgb, #33cb90 14%, var(--dash-control))}
+.sla-grid [data-tone=late] {color: var(--dash-late); background: color-mix(in srgb, #ff5278 14%, var(--dash-control))}
+.sla-grid [data-tone=warn] {color: var(--dash-warn); background: color-mix(in srgb, #ffca45 19%, var(--dash-control))}
+.sla-grid .sla-empty {position: sticky; left: 0; text-align: center; padding: 24px 10px; color: var(--spm-muted)}
+.sla-grid dialog {
+  margin: auto;
+  width: min(580px, 94vw);
+  max-height: 88dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--spm-dialog);
+  color: var(--spm-ink);
+  border-radius: 16px;
+  font-size: .95rem;
+}
+.sla-grid dialog::backdrop {background: #07183166}
+.sla-grid dialog .sla-toolbar {position: sticky; top: 0; justify-content: space-between; background: var(--spm-solid)}
+.sla-grid dialog dl > div {display: grid; grid-template-columns: 30% 1fr; padding: 6px 14px; gap: 10px; border-bottom: 1px solid var(--spm-rule)}
+.sla-grid dialog dt {font-weight: 600; color: var(--spm-muted)}
+.sla-grid dialog dd {min-width: 0; overflow-wrap: anywhere}
+.sla-grid dialog p {padding: 12px 14px}
+@media screen and (max-width:767px) and (min-height:521px), screen and (max-width:679px) {
+  .sla-grid .sla-scroll {flex: auto; max-height: 65dvh}
+  .sla-grid .sla-toolbar {gap: 6px}
+  .sla-grid .sla-density {margin-left: 0}
+}
+@media screen and (max-height:520px) {
+  #dash-detail[data-kpi=sla]:has(> .sla-grid) {overflow: auto}
+  .sla-grid .sla-scroll {flex: none; max-height: 65dvh}
+}

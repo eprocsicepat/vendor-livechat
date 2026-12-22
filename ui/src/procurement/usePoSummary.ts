@@ -3,7 +3,7 @@ import {DashboardError,reoRequest,type Meta} from './reo-api';
 
 type Summary<T>={key:string;result?:T;meta?:Meta;error?:string};
 
-export function usePoSummary<T>(viewer:string,period:string,panel:string,retry:number,enabled:boolean) {
+export function usePoSummary<T>(viewer:string,period:string,panel:string,retry:number,enabled:boolean,sla?:'summary'|'rows') {
   const [summary,setSummary]=useState<Summary<T>>();
   const [visible,setVisible]=useState(()=>!document.hidden);
   const [epoch,setEpoch]=useState(0);
@@ -37,7 +37,7 @@ export function usePoSummary<T>(viewer:string,period:string,panel:string,retry:n
     };
   },[enabled,refresh]);
 
-  const key=JSON.stringify([viewer,period,panel,retry,epoch]);
+  const key=JSON.stringify([viewer,period,panel,retry,epoch,sla]);
   const active=enabled&&visible;
   const current=active&&summary?.key===key?summary:undefined;
   useEffect(()=>{
@@ -48,13 +48,13 @@ export function usePoSummary<T>(viewer:string,period:string,panel:string,retry:n
     const controller=new AbortController();
     const params=new URLSearchParams(period);
     params.set('mode','summary');
-    reoRequest<T>('dashboard?'+params,viewer,controller.signal).then(({data,meta})=>{
+    reoRequest<T>('dashboard?'+params,viewer,controller.signal,sla).then(({data,meta})=>{
       if(!controller.signal.aborted)setSummary({key,result:data,meta});
     }).catch(error=>{
       if(!controller.signal.aborted)setSummary({key,error:error.message});
     });
     return ()=>controller.abort();
-  },[key,active,period,viewer]);
+  },[key,active,period,viewer,sla]);
 
   // A visible, idle dashboard only needs a small revision check, not all MB51 rows.
   const version=current?.meta?.version;

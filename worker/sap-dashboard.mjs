@@ -1,4 +1,5 @@
 import {deliveryMb51} from './sap-mb51.mjs';
+import {summarizeSla} from './sla-report.mjs';
 import {packJson, unpackJson, ReoError, requireThat, sha256} from './reo-protocol.mjs';
 
 const pageSize = 25;
@@ -75,7 +76,7 @@ async function orderPage(scoped, matching, scope, version, filters, key) {
   return {data, meta: {version, next_cursor}};
 }
 
-function summary(matching, internal, version, asOf) {
+function summary(matching, internal, version, asOf, sla) {
   matching.sort((a, b) => byOrder(a, b) || byItem(a, b));
   const orders = new Set(), totals = new Map();
   let outstanding_items = 0;
@@ -93,12 +94,13 @@ function summary(matching, internal, version, asOf) {
     row.minor += BigInt(line.net_value);
   }
   const values = [...totals.values()].map(row => ({...row, minor: String(row.minor)}));
+  if(sla!==undefined)return {data:{count:orders.size,outstanding_items,values,sla},meta:{version}};
   const mb51 = deliveryMb51(matching, orders, asOf);
   return {data: {count: orders.size, outstanding_items, values, mb51, delivery: mb51.counts},
     meta: {version}};
 }
 
-export async function renderSapDashboard({version, lines}, scope, params, asOf) {
+export async function renderSapDashboard({version, lines}, scope, params, asOf, report) {
   const internal = scope?.role === 'internal';
   requireThat(internal ? scope.vendor_id == null :
     scope?.role === 'vendor' && typeof scope.vendor_id === 'string' &&
@@ -127,7 +129,16 @@ export async function renderSapDashboard({version, lines}, scope, params, asOf) 
       (line.vendor_name ?? '').toLowerCase().includes(search) ||
       (line.pgr ?? '').toLowerCase().includes(search);
   });
-  return mode === 'orders'
-    ? orderPage(scoped, matching, scope, version, [from, to, search, ship || null], params.get('cursor'))
-    : summary(matching, internal, version, asOf);
+  if(mode==='orders')return orderPage(scoped, matching, scope, version, [from, to, search, ship || null], params.get('cursor'));
+  let sla;
+  if(report) {
+    try {
+      sla=summarizeSla(await report.load(),scope,{from,to,search,shipping},report.details);
+    } catch {
+      // Do not silently substitute a different MB51 percentage.
+      sla=null;
+      console.warn('Published SLA report unavailable');
+    }
+  }
+  return summary(matching, internal, version, asOf, sla);
 }

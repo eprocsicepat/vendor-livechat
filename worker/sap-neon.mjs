@@ -1,11 +1,13 @@
 import {normalizeSap} from './sap-source.mjs';
 import {sha256} from './reo-protocol.mjs';
+import {publishedRows,slaKey,slaOwners} from './sla-report.mjs';
 
 // No request parameters, user identifiers or session cookies go to the database.
 // The restricted view exposes a publication index and the three types of SAP file.
 const indexKey = 'procurement/state-v1';
 const reports = ['ME2N 2026.XLSX', 'MB51.XLSX', 'MKVZ.XLSX'];
 let cached;
+const publications=new WeakMap();
 
 function check(valid, stage='source') {
   if (!valid) throw new Error(stage);
@@ -13,7 +15,7 @@ function check(valid, stage='source') {
 
 // Native Neon SQL-over-HTTP for the portal's unbundled Worker. The host and
 // credentials are provisioned together as one secret, never supplied by a client.
-async function selectFiles(connection, host, keys) {
+async function selectFiles(connection, host, keys, sla=false) {
   const placeholders = keys.map((_, i) => '$' + (i + 1)).join(',');
   const api = host.replace(/^[^.]+\./, 'api.');
   const response = await fetch('https://' + api + '/sql', {
@@ -23,7 +25,9 @@ async function selectFiles(connection, host, keys) {
       'Neon-Raw-Text-Output':'true', 'Neon-Array-Mode':'true'
     },
     body:JSON.stringify({
-      query:'SELECT key, payload FROM public.livechat_sap_source WHERE key IN (' + placeholders + ')',
+      query:sla
+        ? 'SELECT key, payload FROM public.livechat_sap_source WHERE key=$1 UNION ALL SELECT key, payload FROM public.livechat_sla_report WHERE key=$2'
+        : 'SELECT key, payload FROM public.livechat_sap_source WHERE key IN (' + placeholders + ')',
       params:keys
     })
   });
@@ -97,6 +101,25 @@ export async function readSap(connection) {
   check(lines.length > 0);
   const version = await sha256(new TextEncoder().encode(published));
   const snapshot = {version,lines};
+  // Keep only the ownership join for the report. A bad SLA projection must
+  // never disable the existing orders, revision or legacy summary requests.
+  try {
+    publications.set(snapshot,{host:url.hostname,published,sources:index.sources,owners:slaOwners(rows[0])});
+  } catch { /* Fail closed for SLA only. */ }
   cached = {host:url.host, until:now + 30000, index:published, snapshot};
   return snapshot;
+}
+
+export async function readPublishedSla(connection,snapshot) {
+  const state=publications.get(snapshot);
+  check(state && new URL(connection).hostname===state.host,'configuration');
+  if(!state.pending)state.pending=(async()=>{
+    const key=await slaKey(state.sources);
+    const files=await selectFiles(connection,state.host,[indexKey,key],true);
+    check(files.get(indexKey)===state.published && files.has(key),'revision');
+    const data=publishedRows(await decode(files.get(key),24000000),state.owners);
+    state.owners=null;
+    return data;
+  })().catch(error=>{state.pending=null;throw error;});
+  return state.pending;
 }

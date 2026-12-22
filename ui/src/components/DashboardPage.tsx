@@ -2,6 +2,8 @@ import {lazy,Suspense} from 'react';
 import './dashboard.css';
 const ProcurementPoCards=lazy(()=>import('../procurement/DashboardOrders').then(m=>({default:m.ProcurementPoCards})));
 import DeliveryPanel, {type DeliverySample, type DeliveryCounts} from './DeliveryPanel';
+import {visibleSla,type SlaSummary} from './slaModel';
+const SlaGrid=lazy(()=>import('./SlaGrid'));
 import {useEffect, useMemo, useState} from 'react';
 import {useMenuGuide} from './navigation/MenuGuide';
 import AppSidebar, {type AppSidebarProps} from './AppSidebar';
@@ -12,7 +14,7 @@ import {activityDetail, summarizeActivity, visibleActivity, wibDay, type Entry} 
 type Props = Omit<AppSidebarProps, 'activePage'> & {purchaseOrders: PurchaseOrderItem[]; auctions: ReverseAuction[]; poScope?:string};
 type CardId = 'po' | 'bids' | 'wins' | 'sla';
 
-type VendorKpi={vendors?:[string,string][];count:number;outstanding_items?:number;values:{po_no:string;currency:string;minor:string;vendor_name?:string}[];mb51?:{counts:VendorKpi["delivery"];samples:DeliverySample[]};delivery:DeliveryCounts};
+type VendorKpi={sla?:SlaSummary|null;vendors?:[string,string][];count:number;outstanding_items?:number;values:{po_no:string;currency:string;minor:string;vendor_name?:string}[];mb51?:{counts:DeliveryCounts;samples:DeliverySample[]};delivery?:DeliveryCounts};
 function formatMinor(minor:bigint,code:string){
   const absolute=minor<0n?-minor:minor;
   const cents=absolute%100n;
@@ -88,7 +90,7 @@ export default function DashboardPage(props: Props) {
   if(activeStatus)poFilters.set('shipping',activeStatus);
   const viewer=encodeURIComponent(JSON.stringify([props.poScope,props.portalRole??props.simulationRole]));
   const {key:countKey,current:poCount,refresh,invalidate,recovered}=usePoSummary<VendorKpi>(
-    viewer,poFilters.toString(),businessDay+(poMode?detail:''),retry,Boolean(props.poScope)&&!rangeError
+    viewer,poFilters.toString(),businessDay+(poMode?detail:''),retry,Boolean(props.poScope)&&!rangeError,detail==='sla'?'rows':'summary'
   );
   const query = new URLSearchParams({from,to}).toString();
   const requestKey = [props.userName,props.simulationRole,query,retry].join('|');
@@ -128,7 +130,7 @@ export default function DashboardPage(props: Props) {
   const pendingValue = (value:string)=>available?value:'—';
   const kpi=poCount?.result;
   const vendorsByPo=useMemo(()=>{
-    if(!staff||!kpi||detail!=='sla')return undefined;
+    if(!staff||!kpi||kpi.sla!==undefined||detail!=='sla')return undefined;
     return new Map(kpi.values.map(row=>[row.po_no,row.vendor_name??'—']));
   },[staff,kpi,detail]);
   const poTotal=useMemo(()=>{
@@ -138,6 +140,8 @@ export default function DashboardPage(props: Props) {
     return [...totals].map(([code,v])=>formatMinor(v,code)).join(' · ')||'0';
   },[kpi]);
   const selectedSla=detail==='sla'?slaStatus:'';
+  const sla=useMemo(()=>visibleSla(kpi?.sla,selectedSla),[kpi?.sla,selectedSla]);
+  const legacy=kpi?.sla===undefined&&!!kpi?.delivery;
   const filterSla=Boolean(activeSearch||activeStatus||selectedSla);
   const allSamples=kpi?.mb51?.samples;
   const samples=useMemo(()=>selectedSla?allSamples?.filter(row=>row.state===selectedSla):allSamples,[selectedSla,allSamples]);
@@ -146,7 +150,13 @@ export default function DashboardPage(props: Props) {
   const assessed=delivery?delivery.PASS+delivery.FAIL:0;
   const unavailable=rangeError?'Periksa rentang tanggal':poCount?.key===countKey?(poCount.error||'Gagal memuat data PO'):'Memuat data PO…';
   const cards:{id:CardId;label:string;value:string;unit?:string;note:string;icon:string;color:string}[] = [
-    {id:'sla',label:props.poScope?'SLA Pengiriman':'SLA Performance',value:delivery?(assessed?(delivery.PASS/assessed).toLocaleString('id-ID',{style:'percent',maximumFractionDigits:1}):'Belum dinilai'):'—',note:props.poScope?(delivery?(kpi?.mb51?'MB51 · ':'')+delivery.PASS+' dari '+assessed+' pengiriman terukur tepat waktu':unavailable):'Data pengiriman PO belum terhubung',icon:'bi-speedometer2',color:'text-[#d01f3c]'},
+    {id:'sla',label:legacy?'SLA Pengiriman':'SLA Performance',
+      value:sla?(sla.total?(100*sla.onTime/sla.total).toLocaleString('id-ID',{maximumFractionDigits:2})+' %':'—')
+        :legacy&&delivery?(assessed?(delivery.PASS/assessed).toLocaleString('id-ID',{style:'percent',maximumFractionDigits:1}):'Belum dinilai'):'—',
+      note:sla?(sla.total?number.format(sla.onTime)+' / '+number.format(sla.total)+' PO On Time':'Tidak ada PO')
+        :kpi?.sla===null?'Laporan SLA Dash belum tersedia':!props.poScope?'Data pengiriman PO belum terhubung'
+        :delivery?(kpi?.mb51?'MB51 · ':'')+delivery.PASS+' dari '+assessed+' pengiriman terukur tepat waktu':unavailable,
+      icon:'bi-speedometer2',color:'text-[#d01f3c]'},
     {id:'po',label:'PO Dikelola (Valid)',value:kpi?number.format(kpi.count):'—',unit:'PO',note:props.poScope&&!kpi?unavailable:!staff?'Lihat PO untuk supplier Anda':props.poScope?'Lihat PO supplier':'Data PO belum terhubung',icon:'bi-receipt',color:'text-[#d01f3c]'},
     {id:'bids',label:staff?'Total Bid Masuk (RFQ)':'Total Bid Diajukan',value:pendingValue(number.format(count)),unit:'kali',
       note:available?'Tersebar di '+number.format(packages)+' paket RFQ':'Jumlah penawaran dalam periode ini',icon:'bi-hammer',color:'text-[#d97706]'},
@@ -187,9 +197,11 @@ export default function DashboardPage(props: Props) {
                 <option value="">Semua status</option><option value="complete">Sudah dikirim</option><option value="partial">Dikirim sebagian</option><option value="none">Belum dikirim</option>
               </select></label>
           </>}
-          {detail==='sla'&&poMode&&<label className="dash-sla">Status SLA
+          {detail==='sla'&&poMode&&<label className="dash-sla">{legacy?'Status SLA':'SLA PO'}
             <select id="dash-sla" className={inputClass+' mt-1 font-normal'} value={slaStatus} onChange={e=>setSlaStatus(e.target.value)}>
-              <option value="">Semua status</option><option value="PASS">Tepat waktu</option><option value="FAIL">Terlambat</option>
+              <option value="">Semua status</option>
+              {legacy?<><option value="PASS">Tepat waktu</option><option value="FAIL">Terlambat</option></>:
+                ['On Time','Terlambat','Belum dinilai','Perlu verifikasi'].map(value=><option key={value}>{value}</option>)}
             </select></label>}
           <button type="button" className="dash-reset"
             disabled={preset==='all'&&!pic&&!vendor&&!poSearch&&!shipping&&!slaStatus} onClick={reset}><i className="bi bi-funnel" aria-hidden="true"/>Reset Filter</button>
@@ -211,7 +223,10 @@ export default function DashboardPage(props: Props) {
           </button>)}
         </section>
         <section id="dash-detail" key={detail ?? 'empty'} data-kpi={detail ?? 'empty'} aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>
-        {detail==='sla'&&props.poScope&&delivery?<><DeliveryPanel key={JSON.stringify([countKey,selectedSla])} vendorsByPo={vendorsByPo} counts={delivery} outstanding={outstanding} samples={samples}/>
+        {detail==='sla'&&props.poScope&&sla?.rows?<Suspense fallback={<p role="status">Memuat rincian SLA…</p>}>
+          <SlaGrid rows={sla.rows} total={sla.total} onTime={sla.onTime}/>
+        </Suspense>:detail==='sla'&&kpi?.sla===null?<p role="alert">Laporan SLA Dash belum tersedia. <button className="underline" onClick={refresh}>Coba lagi</button></p>
+        :detail==='sla'&&props.poScope&&legacy&&delivery?<><DeliveryPanel key={JSON.stringify([countKey,selectedSla])} vendorsByPo={vendorsByPo} counts={delivery} outstanding={outstanding} samples={samples}/>
         {filterSla&&samples?.length===0&&<p className="mt-3 text-sm">Tidak ada item PO yang sesuai dengan filter.</p>}</>:detail?<>{!(detail==='po'&&props.poScope)&&<div className="flex flex-wrap gap-2 justify-between items-center pb-3 border-b border-[#dee2e6]">
            <div><span className="text-xs text-[#d01f3c] font-bold uppercase">Rincian KPI</span><small className="ml-2 text-[#6c757d]">· {periodLabel}</small>
              <h2 className="font-bold">Rincian {cards.find(c=>c.id===detail)?.label}</h2></div>

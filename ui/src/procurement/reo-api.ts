@@ -12,9 +12,9 @@ export class DashboardError extends Error {
     super(messages[code]||'Data PO gagal dimuat.');
   }
 }
-export async function reoRequest<T>(path:string,viewer:string,signal:AbortSignal):Promise<{data:T;meta:Meta}>{
+export async function reoRequest<T>(path:string,viewer:string,signal:AbortSignal,sla?:'summary'|'rows'):Promise<{data:T;meta:Meta}>{
   const response=await fetch('/api/procurement/'+path,{
-    signal,headers:{'X-PO-Viewer':viewer},cache:'no-store',credentials:'same-origin'
+    signal,headers:{'X-PO-Viewer':viewer,...(sla?{'X-Portal-SLA':sla}:{})},cache:'no-store',credentials:'same-origin'
   });
   const payload=await response.json().catch(()=>null);
   if(!response.ok || !payload?.meta)throw new DashboardError(response.status,payload?.error||'INVALID_RESPONSE');
