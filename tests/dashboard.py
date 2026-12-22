@@ -3,7 +3,7 @@ import os
 import time
 from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
-from sidebar import setup, tap, HANDLE, RAIL, check
+from sidebar import setup, tap, open_menu, RAIL, check
 
 CARDS = '.dash-cards>button'
 PANEL = '#dash-detail'
@@ -101,11 +101,11 @@ def exercise(browser, role, w, h):
         assert '64.550.250' in p.locator('[data-card="wins"]').inner_text()
         open_card('po')
         before = layout(p)
-        tap(p,HANDLE)
+        open_menu(p)
         check(p,role,True)
         opened = layout(p)
         tap(p,RAIL+' [data-menu="dashboard"]')
-        check(p,role,False)
+        check(p,role,w>=768)
         if w < 993:
             assert before['cards'] == opened['cards'] == layout(p)['cards']
         open_card('po')

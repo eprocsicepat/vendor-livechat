@@ -1,7 +1,5 @@
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
-import {ArrowLeft, Check, FileText, Pointer, LayoutGrid, MessageCircle} from 'lucide-react';
-import {attachSpider} from './edgeMotion';
-import logo from './spm-red.png';
+import {ArrowLeft, Check, FileUp, Pointer, LayoutDashboard, MessageCircle, PanelLeft, X} from 'lucide-react';
 import sky from './menu-sky.svg';
 import './menu-guide.css';
 
@@ -35,32 +33,29 @@ export function MenuGuide({open, setOpen, children}: {
 }
 
 const examples = [
-  {name:'Dashboard', icon:LayoutGrid, text:'Di Dashboard, Anda bisa melihat ringkasan aktivitas pengadaan.'},
-  {name:'Submit Penawaran', icon:FileText, text:'Di Submit Penawaran, Anda bisa melihat RFQ dan mengirim penawaran.'},
+  {name:'Dashboard', icon:LayoutDashboard, text:'Di Dashboard, Anda bisa melihat ringkasan aktivitas pengadaan.'},
+  {name:'Submit Penawaran', icon:FileUp, text:'Di Submit Penawaran, Anda bisa melihat RFQ dan mengirim penawaran.'},
   {name:'Live Chat', icon:MessageCircle, text:'Di Live Chat, Anda bisa mengobrol dengan tim Procurement.'},
 ];
 
 function GuideDialog({onConfirm}: {onConfirm: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const bug = useRef<HTMLSpanElement>(null);
   const mascot = useRef<SVGSVGElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const target = useRef<HTMLButtonElement>(null);
-  // A replay can start after the user has dragged the menu away from its initial edge.
-  const [moved] = useState(() => !!document.querySelector('.pv-rail[data-floating],.pv-rail[data-side=right]'));
   const [practice, setPractice] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
   const example = choice === null ? null : examples[choice];
-  const intro = moved ? 'Cara membuka menu' : 'Menu ada di tepi kiri';
+  const desktop = matchMedia('(min-width: 768px)').matches;
+  const intro = desktop ? 'Menu ada di sebelah kiri' : 'Buka menu di kiri bawah';
   const changed = useRef(false);
 
   useLayoutEffect(() => {
     const node = dialog.current!;
-    const legs = attachSpider(bug.current!, false, 8);
     node.showModal();
     title.current?.focus({preventScroll:true});
-    return () => { node.close(); legs.remove(); };
+    return () => { node.close(); };
   }, []);
 
   // Load the existing rig only while the preview is on screen. Its pose and
@@ -106,21 +101,14 @@ function GuideDialog({onConfirm}: {onConfirm: () => void}) {
         <svg ref={mascot} xmlns="http://www.w3.org/2000/svg" viewBox="0 -175 1220 1525"/>
       </div>
       <button ref={target} id="guide-target" type="button" inert={practice}
-        aria-label="Ketuk laba-laba untuk membuka contoh menu" aria-controls="guide-sample"
+        aria-label="Buka contoh menu" aria-controls="guide-sample"
         aria-expanded={practice} onClick={toggle}>
-        <span className="guide-thread"/>
-        <span className="guide-rings"><span className="guide-bug" ref={bug}>
-          <span className="guide-belly"><img alt="" src={logo} draggable={false}/></span>
-        </span></span>
-        <svg className="guide-arrow" viewBox="0 0 90 70" aria-hidden="true" fill="none"
-          stroke="currentColor" strokeWidth="3.1" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M76 5Q72 42 10 43" strokeDasharray="5 7"/><path d="M21 32 6 43l15 9"/>
-        </svg>
-        <span className="guide-label"><Pointer className="guide-ico" aria-hidden="true"/>Ketuk di sini</span>
+        <span className="guide-launch"><PanelLeft size={18} aria-hidden="true"/></span>
+        <span className="guide-label">Coba buka menu</span>
       </button>
       <div id="guide-sample" inert={!practice} role="group" aria-label="Contoh menu">
         <button type="button" aria-label="Tutup contoh menu" onClick={toggle}>
-          <img alt="" src={logo} draggable={false}/>
+          <MessageCircle size={16} aria-hidden="true"/>Vendor Livechat<X size={15} aria-hidden="true"/>
         </button>
         {examples.map(({name,icon:Icon},index) =>
           <button type="button" key={name} ref={index === 0 ? first : undefined}
@@ -136,9 +124,9 @@ function GuideDialog({onConfirm}: {onConfirm: () => void}) {
         </h2>
         <p id="guide-explain">
           {example ? example.text + ' Ini hanya contoh.' : practice
-            ? <>Coba pilih salah satu <strong>tab menu</strong>. Untuk menutup daftar, ketuk lagi logo SiCepat.</>
-            : moved ? <>Ketuk <strong>logo SiCepat</strong> untuk membuka menu. Saat tidak digunakan, ikon kembali berbentuk laba-laba di tepi layar.</>
-            : <>Ketuk <strong>ikon laba-laba berlogo SiCepat</strong> untuk membuka menu. Ikon ini bisa bergerak naik turun.</>}
+            ? <>Pilih menu untuk melihat fungsinya. Tekan <strong>×</strong> untuk menutup contoh.</>
+            : desktop ? <>Tekan tombol <strong>panel</strong> di samping logo SiCepat untuk menciutkan sidebar. Tekan <strong>logo putih SiCepat</strong> untuk memperluasnya kembali.</>
+            : <>Ketuk <strong>tombol merah di kiri bawah</strong> untuk membuka sidebar. Pilih menu atau ketuk <strong>×</strong> untuk menutupnya.</>}
         </p>
       </div>
       <div className="guide-actions">

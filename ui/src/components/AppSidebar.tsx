@@ -29,7 +29,7 @@ export interface AppSidebarProps {
 type SettingDetailId = 'profile' | 'account' | 'privacy' | 'shortcuts' | 'help';
 
 interface SettingsMenuItem {
-  id: SettingDetailId | 'chat' | 'notif' | 'menu-guide';
+  id: SettingDetailId | 'chat' | 'notif' | 'menu-guide' | 'snow';
   icon: string;
   title: string;
   subtitle: string;
@@ -123,6 +123,9 @@ export default function AppSidebar({
   }, []);
 
   // Interactive settings preferences
+  const [snow,setSnow]=useState(()=>{
+    try{return localStorage.getItem('portal:sidebar:snow')!=='off'}catch{return true}
+  });
   const [readReceipts, setReadReceipts] = useState(true);
   const [onlineVisible, setOnlineVisible] = useState(true);
 
@@ -142,7 +145,7 @@ export default function AppSidebar({
     const permissions: PageRoute[] = ['dashboard', 'reverse-auction', ...availableLinks(role).map(([key]) => key)];
     if (simulationRole === 'procurement') permissions.push('barang', 'alamat');
     navigation().sync(owner.current, {
-      role, activePage, userName, userAvatarUrl, initials, unread, onNavigate,
+      role, activePage, userName, userAvatarUrl, initials, unread, snow, onNavigate,
       profileOpen: settingsOpen,
       onProfile: () => { setActiveSettingTab(null); setSettingsQuery(''); setSettingsOpen(true); },
     }, permissions);
@@ -163,11 +166,21 @@ export default function AppSidebar({
       id: 'menu-guide',
       icon: 'bi-compass',
       title: 'Panduan menu',
-      subtitle: 'Cara membuka menu lewat ikon laba-laba',
+      subtitle: 'Cara membuka dan menciutkan sidebar',
       action: () => {
         setSettingsOpen(false);
         setSettingsQuery('');
         showGuide();
+      },
+    },
+    {
+      id: 'snow',
+      icon: 'bi-snow',
+      title: 'Efek salju',
+      subtitle: snow ? 'Aktif di area merah sidebar' : 'Nonaktif',
+      action: () => {
+        setSnow(!snow);
+        try{localStorage.setItem('portal:sidebar:snow',snow?'off':'on')}catch{/* Optional preference. */}
       },
     },
     {
@@ -389,10 +402,11 @@ export default function AppSidebar({
           <ul className="settings-list">
             {filteredSettings.map(item=>(
               <li key={item.id}>
-                <button type="button" className="settings-tile" onClick={item.action}>
+                <button type="button" className="settings-tile" onClick={item.action}
+                  role={item.id==='snow'?'switch':undefined} aria-checked={item.id==='snow'?snow:undefined}>
                   <i className={'bi '+item.icon} aria-hidden="true"/>
                   <span><strong>{item.title}</strong><small>{item.subtitle}</small></span>
-                  <i className="bi bi-chevron-right" aria-hidden="true"/>
+                  <i className={item.id==='snow' ? 'bi '+(snow?'bi-toggle-on':'bi-toggle-off') : 'bi bi-chevron-right'} aria-hidden="true"/>
                 </button>
               </li>
             ))}

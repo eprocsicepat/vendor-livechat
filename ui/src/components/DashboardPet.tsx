@@ -1,4 +1,3 @@
-import {navigation} from './navigation/rail';
 import {useLayoutEffect, useRef, useState} from 'react';
 
 type Props={page:string;role?:string;accountId?:string;pending:boolean};
@@ -129,7 +128,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     // A newly navigated iframe can already have a Document but no documentElement.
     // Observe the Document so insertion/replacement of its root is also covered.
     const observe=(d:Document)=>observer.observe(d,{childList:true,subtree:true,attributes:true,
-      attributeFilter:['hidden','aria-busy','aria-modal','aria-hidden','open','role','data-settings-open','type','disabled','href','contenteditable']});
+      attributeFilter:['hidden','aria-busy','data-pv-menu','aria-modal','aria-hidden','open','role','data-settings-open','type','disabled','href','contenteditable']});
     function listen(d:Document,s:AbortSignal){
       for(const evt of ['focusin','focusout','load','visibilitychange'])d.addEventListener(evt,queue,{capture:true,signal:s});
       d.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=window.setTimeout(queue,140)},{capture:true,passive:true,signal:s});
@@ -159,8 +158,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     }
     const modeObserver=new MutationObserver(()=>{
       if(!pet)return;
-      // Auto-docking is temporary. Keep the account's saved preference intact.
-      if(!pet.hasAttribute('data-spm-edge'))save(pet.dataset.mode==='minimized');
+      save(pet.dataset.mode==='minimized');
       placePending=true;queue();
     });
     let modeDirty=true;
@@ -168,9 +166,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     function applyStoredMode(el:Pet){
       if(!modeDirty||!storageKey)return;
       modeDirty=false;
-      if(el.hasAttribute('data-spm-edge'))return;
       let mini:boolean;
-      try{mini=localStorage.getItem(storageKey)==='0'}catch{return}
+      try{mini=localStorage.getItem(storageKey)!=='1'}catch{return}
       if(mini===(el.dataset.mode==='minimized'))return;
       if(mini)el.minimize();else el.restore();
       // Do not write a change from another tab back over a newer preference.
@@ -186,6 +183,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const r=el.getBoundingClientRect();
       if(!r.width||!r.height)return;
       const boxes:Bounds[]=[];
+      const sidebar=document.querySelector('.pv-rail:not([hidden])');
+      if(sidebar)boxes.push(sidebar.getBoundingClientRect());
       const labels:typeof boxes=[];
       for(const doc of docs){
         const rect=doc===document?null:doc.defaultView?.frameElement?.getBoundingClientRect();
@@ -290,7 +289,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         placePending=true;
         if(!preferred)el.setPosition([1,1]);
       }
-      if(!el.hasAttribute('data-spm-edge')&&!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs,topInset);
+      if(!el.matches(':active')&&!el.shadowRoot?.querySelector('.character[aria-expanded=true]'))position(el,docs,topInset);
     }
     // The menu guide can still request the same module immediately.
     const mount=()=>import('./sicepat-pet.js').then(()=>{
@@ -338,8 +337,6 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       window.addEventListener('resize',relayout,{signal});window.addEventListener('pageshow',relayout,{signal});
       window.visualViewport?.addEventListener('resize',relayout,{signal});
       update.current=sync;
-      // Resolve the destination before the first frame of the launcher transition.
-      if(storageKey)navigation().bindPet(el,signal,()=>{placePending=true;sync()},preferred);
       sync();
     }).catch(()=>{if(!signal.aborted){stop();setFailed(true)}});
     let paint=0,idle=0,timer=0;

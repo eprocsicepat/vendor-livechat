@@ -2,7 +2,7 @@
 import os
 import time
 from playwright.sync_api import sync_playwright
-from sidebar import setup, tap, HANDLE, RAIL, MENUS
+from sidebar import setup, tap, open_menu, RAIL, MENUS
 
 PANEL = {
     'dashboard': '[aria-label="Filter Periodik Dashboard"]',
@@ -124,7 +124,7 @@ def routes(browser,w,h):
         plain_background(p)
         assert set(PANEL) == set(MENUS['admin'])
         for key,selector in PANEL.items():
-            tap(p,HANDLE)
+            open_menu(p)
             tap(p,RAIL+' [data-menu="'+key+'"]')
             p.wait_for_function("v=>location.hash==='#/'+v",arg=key)
             target = p.frame_locator('#root main iframe') if key in FRAMES else p

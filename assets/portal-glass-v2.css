@@ -57,8 +57,6 @@
 
 /* Warna dasar portal mengikuti tema. Dokumen di dalam iframe tetap transparan. */
 body:has(>#root) { background:var(--spm-solid) }
-/* Sisakan ruang untuk ikon di kiri atas tanpa mempersempit isi dashboard. */
-#root .pv-dashboard .dash-heading h1 {padding-inline-start:56px}
 #root :is(div:has(>main>section[aria-label="Pengadaan aktif"]),div:has(>main>section[aria-label="Pengadaan aktif"])>main>section,.partner-login,
     main:has(>div>[aria-label="Filter Periodik Dashboard"]),main:has(>div.space-y-4>section.bg-white),div:has(>section+main,>aside+section),.stage-workspace),
 #root>:is(.h-dvh,.min-h-dvh),#root>.relative>.h-dvh {

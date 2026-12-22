@@ -1,307 +1,196 @@
-/* Sidebar mengambang di atas semua rute tanpa mengubah lebar halaman. */
 @media screen {
 :root{
-  --rail-width:228px;
-  --rail-edge:clamp(16px,1.65vw,26px);
-  --rail-top:calc(var(--rail-edge) + env(safe-area-inset-top));
-  --rail-ease-out:cubic-bezier(.2,.78,.22,1);
+  --edge-l:env(safe-area-inset-left,0px);
+  --edge-r:env(safe-area-inset-right,0px);
   --glass-light:url("./glass-light.png");
+  --rail-full:236px;
+  --rail-mini:68px;
 }
-#root.spm-view{
-  position:relative;isolation:isolate;box-sizing:border-box;
-  width:100%;min-width:0;margin-inline:0;
-  padding-inline:var(--edge-l) var(--edge-r);
-}
-.rail-shade{
-  position:fixed;inset:0;z-index:70;cursor:pointer;touch-action:pinch-zoom;
-  background:#17386132;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)
-}
-@media(min-width:1000px){
-  .rail-shade{background:#1738611a;-webkit-backdrop-filter:none;backdrop-filter:none}
-}
-body:has(.rail-shade:not([hidden])){overflow:hidden}
-/* Sisakan hanya lebar scrollbar sistem yang sudah ada sebelum menu dibuka. */
-html:has(.rail-shade[data-keep-gutter]){scrollbar-gutter:stable}
-
-/* Sidebar SiCepat */
 .pv-rail[hidden],.pv-rail [hidden],.rail-shade[hidden]{display:none!important}
+#root.spm-view{
+  --menu-width:0px;
+  box-sizing:border-box;min-width:0;width:100%;margin:0;
+  padding-inline:calc(var(--menu-width) + var(--edge-l)) var(--edge-r)
+}
+.pv-rail[data-layout=desktop]~#root.spm-view{--menu-width:var(--rail-full)}
+.pv-rail[data-pv-menu=mini]~#root.spm-view{--menu-width:var(--rail-mini)}
+#root.spm-view .fixed.bottom-5.left-5{left:calc(var(--menu-width) + 1.25rem)}
 .pv-rail{
-  --ink:#192f49;
-  --tab-glass:linear-gradient(155deg,#ffffffde,#f5faffb8 55%,#f5fbffd0);
-  --row:44px;--lip:13px;--art:21px;
-  overflow:visible;pointer-events:none;-webkit-text-size-adjust:100%;text-size-adjust:100%;
-  --top-limit:max(12px,env(safe-area-inset-top));
-  --btm-limit:max(12px,env(safe-area-inset-bottom));
-  --left-limit:max(12px,env(safe-area-inset-left));
-  --right-limit:max(12px,env(safe-area-inset-right));
-  font-family:"Source Sans 3",system-ui,sans-serif;color:var(--ink);
-  --screen-h:100vh;
-  --visible-x:0px;--visible-w:100vw;
-  --usable-h:min(var(--screen-h),var(--visible-h,100vh));
-  position:fixed;z-index:80;left:max(var(--rail-edge),var(--left-limit));
-  top:calc(var(--rail-top) + var(--visible-y,0px));
-  width:var(--rail-width);
-  max-width:calc(var(--visible-w) - max(var(--left-limit),var(--rail-edge)) - max(var(--right-limit),var(--rail-edge)));
-  max-height:calc(100vh - var(--rail-top) - var(--btm-limit));
-  max-height:calc(var(--usable-h) - var(--rail-top) - max(var(--rail-edge),var(--btm-limit)));
-  display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;
-}
-
-@supports (height:100dvh){.pv-rail{--screen-h:100dvh}}
-.pv-rail[data-floating]{
-  max-height:calc(100vh - var(--top-limit) - var(--btm-limit));
-  max-height:calc(var(--usable-h) - var(--top-limit) - var(--btm-limit));
-  left:calc(var(--visible-x) + clamp(var(--left-limit),var(--x,12px),var(--visible-w) - var(--w,var(--row)) - var(--right-limit)));
-  top:clamp(var(--top-limit),var(--y,12px),calc(100vh - var(--h,var(--row)) - var(--btm-limit)));
-  top:calc(var(--visible-y,0px) + clamp(var(--top-limit),var(--y,12px),var(--usable-h) - var(--h,var(--row)) - var(--btm-limit)));
-}
-.pv-rail:not([aria-hidden]) button{pointer-events:auto}
-.pv-rail button{
-  --rim:inset 0 1px 1px #ffffffe8,inset 1px 0 1px #ffffff85,inset -1px -1px 1px #f9fdffac;
-  --cast:0 1px 2px #21446b19,0 4px 7px -3px #1a456f38,0 11px 21px -9px #164d872e;
-  flex:none;position:relative;display:flex;align-items:center;
-  width:100%;padding:0;background:none;
-  border:0;border-radius:var(--lip);cursor:pointer;touch-action:manipulation;
-  -webkit-tap-highlight-color:transparent;text-align:left;font:inherit;color:inherit;
-}
-.pv-rail[data-pv-menu=icon] .pv-rail-brand{
-  background:var(--tab-glass);
-  -webkit-backdrop-filter:blur(11px) saturate(120%);backdrop-filter:blur(11px) saturate(120%);
-  box-shadow:var(--rim),var(--cast);
-}
-.pv-rail[data-pv-menu=icon] .pv-rail-brand::before{
-  content:"";position:absolute;inset:0;pointer-events:none;
-  border-radius:inherit;border:var(--lip) solid transparent;
-  border-image:var(--glass-light) 96 / var(--lip) stretch;
-  opacity:.48;
-}
-.pv-rail button:focus-visible{outline:2px solid #971631;outline-offset:2px}
-.pv-rail .pv-rail-brand{
-  width:var(--row);height:var(--row);min-height:0;
-  align-self:flex-start;justify-content:center;padding:0;touch-action:none;cursor:grab;z-index:50;
-}
-.pv-rail-brand img{width:var(--art);height:var(--art);object-fit:contain;pointer-events:none}
-/* Petir putih mengikuti proporsi logo, termasuk saat warna kaca berubah. */
-.pv-rail-brand .pv-bolt{
-  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;pointer-events:none;
-  width:calc(var(--art) * 220 / 228);height:var(--art);background-color:#fff;
-  clip-path:polygon(39.455% 34.254%,83.636% 30.877%,55.273% 45.482%,60.227% 62.018%,15.636% 65.395%,44.318% 50.658%);
-}
-/* Area sentuh transparan memanjang ke luar daftar, tanpa menutupi tab lain. */
-.pv-hit{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:max(44px,100%);height:max(44px,100%)}
-.pv-rail[data-edge=bottom] .pv-hit{bottom:auto;top:0}
-.pv-rail[data-pv-menu=icon] .pv-hit{top:50%;bottom:auto;transform:translate(-50%,-50%)}
-.pv-rail .pv-rail-brand:active{cursor:grabbing}
-.pv-rail[data-side=right] .pv-rail-brand{align-self:flex-end}
-.pv-rail[data-pv-menu=icon]{width:var(--row);height:var(--row)}
-.pv-rail[data-pv-menu=icon] nav{display:none}
-.pv-rail[data-pv-menu=icon] .pv-section{display:none}
-html:has(.rail-shade:not([hidden])){overflow:hidden}
-
-/* Panel Vendor Livechat. Ukuran tulisan tetap sama ketika daftar perlu digulir. */
-.pv-rail[data-pv-menu=open]{
-  box-sizing:border-box;pointer-events:auto;container-type:inline-size;
-  left:var(--visible-x);top:var(--visible-y,0px);
-  width:min(var(--rail-width),var(--visible-w) - 34px - var(--edge-l) - var(--edge-r));
-  height:var(--usable-h);max-height:none;max-width:none;
-  padding:max(8px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
-  gap:6px;color:#fff;
+  position:fixed;z-index:40;top:0;left:0;height:100dvh;
+  box-sizing:border-box;width:calc(var(--rail-full) + var(--edge-l));padding-left:var(--edge-l);
+  display:flex;flex-direction:column;overflow:hidden;
+  padding-top:env(safe-area-inset-top);padding-bottom:max(16px,env(safe-area-inset-bottom));
+  color:white;user-select:none;-webkit-user-select:none;
   font:400 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
   background:
     radial-gradient(420px 320px at 8% 96%,rgba(251,146,60,.32),transparent 65%),
     radial-gradient(460px 380px at 105% 78%,rgba(244,114,182,.28),transparent 65%),
-    linear-gradient(178deg,#b82e36,#af272f 52%,#7e1b22);
+    linear-gradient(178deg,#b82e36,#af272f 52%,#7e1b22)
 }
-.pv-rail[data-pv-menu=open][data-side=left]{left:calc(var(--visible-x) + var(--edge-l))}
-.pv-rail[data-pv-menu=open][data-side=right]{
-  left:calc(var(--visible-x) + var(--visible-w) - var(--edge-r));transform:translateX(-100%)
-}
-html[data-portal-theme=dark] .pv-rail[data-pv-menu=open]{
+html[data-portal-theme=dark] .pv-rail{
   background:
     radial-gradient(420px 320px at 8% 96%,rgba(251,146,60,.4),transparent 65%),
     radial-gradient(460px 380px at 105% 78%,rgba(244,114,182,.4),transparent 65%),
     linear-gradient(178deg,#57141b,#6e1a21 50%,#3d0f14)
 }
-.pv-rail[data-pv-menu=open] .pv-rail-brand{
-  width:100%;height:auto;padding:8px 12px;border-radius:999px;
-  background:rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.25);
-  color:white;font-weight:500;cursor:pointer
+.pv-rail .pv-snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pv-rail :is(.pv-top,nav){position:relative}
+.pv-rail button{
+  position:relative;display:flex;align-items:center;flex:none;gap:10px;
+  border:0;padding:0;background:none;cursor:pointer;font:inherit;color:inherit;
+  text-align:left;touch-action:manipulation;-webkit-tap-highlight-color:transparent
 }
-.pv-rail[data-pv-menu=open] :is(.pv-hit,.pv-face){display:none}
-.pv-rail[data-pv-menu=open] button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
-.pv-rail .pv-section,.pv-rail .pv-tile-face{
-  display:flex;width:100%;align-items:center;gap:10px;min-width:0
-}
-.pv-rail :is(.pv-section,.pv-tile-face) svg{
+.pv-rail button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.pv-rail svg{
   flex:none;width:16px;height:16px;fill:none;stroke:currentColor;
   stroke-width:2;stroke-linecap:round;stroke-linejoin:round
 }
-.pv-rail .pv-section span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.pv-rail .pv-section svg:last-child{width:15px;height:15px;color:rgba(255,255,255,.7)}
+.pv-top{display:flex;align-items:center;gap:10px;flex:none;justify-content:space-between;padding:8px 12px}
+.pv-wordmark{width:164px;min-width:0;height:48px;object-fit:contain;object-position:left center}
+.pv-rail[data-pv-menu=mini] .pv-rail-brand{
+  display:grid;place-items:center;width:48px;height:48px;padding:2px;border-radius:10px
+}
+.pv-rail .pv-logo{width:42px;height:42px;background:url('./spm-white.webp') center/contain no-repeat}
+.pv-rail[data-pv-menu=mini] .pv-snow{opacity:.42}
+.pv-rail .pv-rail-brand{padding:6px;color:#ffffffb3;border-radius:6px}
+.pv-rail-brand span,.pv-rail .pv-close-icon{display:none}
 .pv-rail nav{
-  display:flex;flex:1;flex-direction:column;gap:6px;min-height:0;
+  container-type:inline-size;display:flex;flex:1;flex-direction:column;min-height:0;
   overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
-  touch-action:pan-y pinch-zoom
+  margin-top:4px;padding:0 12px 12px;touch-action:pan-y pinch-zoom
 }
 .pv-rail nav::-webkit-scrollbar{display:none}
+.pv-rail .pv-section{
+  width:100%;padding:8px 12px;border-radius:999px;
+  background:#ffffff1a;color:#fff;font-weight:500
+}
+.pv-rail .pv-section[aria-expanded=true]{
+  background:#ffffff38;box-shadow:inset 0 1px 0 #ffffff40;margin-bottom:6px
+}
+.pv-section svg:last-child{width:15px;height:15px;color:#ffffffb3}
+.pv-section[aria-expanded=false] svg:last-child{transform:rotate(180deg)}
+.pv-section[aria-expanded=true] .pv-rail-badge{display:none}
 .pv-menu-group{
   display:flex;flex:none;flex-direction:column;gap:2px;padding:6px;
-  border-radius:16px;border:1px solid rgba(255,255,255,.16);
-  background:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);
+  border-radius:16px;border:1px solid #ffffff29;
+  background:#ffffff21;box-shadow:inset 0 1px 0 #ffffff2e;
   -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)
 }
 .pv-rail .pv-rail-link{
-  padding:7px 10px;border-radius:10px;color:rgba(255,255,255,.8);
-  touch-action:pan-y pinch-zoom
+  width:100%;padding:7px 10px;border-radius:10px;color:#fffc;touch-action:pan-y pinch-zoom
 }
+.pv-rail .pv-tile-face{display:flex;width:100%;align-items:center;gap:10px;min-width:0}
 .pv-rail .pv-rail-name{flex:1;min-width:0;overflow-wrap:anywhere}
 .pv-rail .pv-rail-badge{
   flex:none;border-radius:999px;background:white;color:#af272f;
   font-size:10px;font-weight:600;padding:1px 6px;line-height:1.5
 }
-.pv-rail .pv-rail-profile{margin-top:auto;border-radius:9px}
+.pv-rail .pv-rail-profile{width:auto;margin:0 12px;border-radius:9px}
 .pv-rail .pv-rail-avatar{
   flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;
   overflow:hidden;background:white;color:#af272f;font-size:9px;line-height:1;font-weight:600
 }
 .pv-rail-avatar img{width:100%;height:100%;object-fit:cover}
 @media(hover:hover){
-  .pv-rail .pv-rail-link:hover{background:rgba(255,255,255,.1);color:white}
+  .pv-rail button:hover{background-color:#ffffff1a;color:white}
 }
 .pv-rail .pv-rail-link:is([aria-current=page],[aria-expanded=true]){
-  background:rgba(255,255,255,.22);color:white;font-weight:500
+  background:#ffffff38;color:white;font-weight:500
 }
-/* Pada zoom tinggi, prioritaskan label dan jumlah pesan. */
+
+/* Desktop keeps the page interactive, with an icon for every permitted link. */
+.pv-rail[data-pv-menu=mini]{width:calc(var(--rail-mini) + var(--edge-l))}
+.pv-rail[data-pv-menu=mini] .pv-top{justify-content:center;padding-inline:8px}
+.pv-rail[data-pv-menu=mini] :is(.pv-wordmark,.pv-rail-brand svg){display:none}
+.pv-rail[data-pv-menu=mini] .pv-rail-brand span{display:block}
+.pv-rail[data-pv-menu=mini] nav{padding-inline:8px}
+.pv-rail[data-pv-menu=mini] .pv-menu-group{
+  padding:4px 0 0;border:0;border-radius:0;box-shadow:none;background:none;backdrop-filter:none
+}
+.pv-rail[data-pv-menu=mini] .pv-menu-group::before{
+  content:'';margin:0 8px 6px;border-top:1px solid #ffffff26
+}
+.pv-rail[data-pv-menu=mini] .pv-rail-link{padding:8px 0}
+.pv-rail[data-pv-menu=mini] .pv-rail-profile{margin-inline:8px}
+.pv-rail[data-pv-menu=mini] .pv-tile-face{justify-content:center}
+.pv-rail[data-pv-menu=mini] .pv-rail-name{
+  position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap
+}
+.pv-rail[data-pv-menu=mini] .pv-rail-badge{position:absolute;top:2px;right:2px;padding-inline:4px}
+.pv-rail[data-pv-menu=mini] .pv-rail-brand:focus-visible{outline-offset:3px}
+
+/* The mobile drawer is the only overlay. Keep its launcher inside the visual viewport. */
+.rail-shade{position:fixed;inset:0;z-index:79;background:#2b0a0c80;backdrop-filter:blur(2px)}
+html:has(.rail-shade:not([hidden])),body:has(.rail-shade:not([hidden])){overflow:hidden}
+.pv-rail[data-layout=mobile]{
+  container-type:size;z-index:80;left:var(--view-x);top:var(--view-y);
+  width:min(252px,var(--view-w) - 32px);height:var(--view-h);
+  box-shadow:0 25px 50px -12px #0004
+}
+.pv-rail[data-layout=mobile][data-pv-menu=open] .pv-panel-icon{display:none}
+.pv-rail[data-layout=mobile][data-pv-menu=open] .pv-close-icon{display:block;width:17px;height:17px}
+.pv-rail[data-pv-menu=closed]{
+  top:calc(var(--view-y) + var(--view-h) - 68px - env(safe-area-inset-bottom));
+  left:calc(var(--view-x) + var(--edge-l) + 24px);width:44px;height:44px;
+  padding:0;overflow:visible;background:none;box-shadow:none;z-index:39
+}
+.pv-rail[data-pv-menu=closed] :is(.pv-wordmark,nav,.pv-rail-profile){display:none}
+.pv-rail[data-pv-menu=closed] .pv-top{padding:0}
+.pv-rail[data-pv-menu=closed] .pv-rail-brand{
+  width:44px;height:44px;padding:0;justify-content:center;border-radius:50%;
+  color:white;background:#af272f;box-shadow:0 10px 24px rgba(138,30,37,.4)
+}
+.pv-rail[data-pv-menu=closed] .pv-panel-icon{width:18px;height:18px}
+/* Keep the mobile menu beside the composer, clear of emoji, text and send controls. */
+.pv-rail[data-layout=mobile]:is([data-page=live-chat],[data-page=workspace])~#root form.items-end:has(>textarea){
+  padding-inline-start:62px
+}
+.pv-rail[data-pv-menu=closed]:is([data-page=live-chat],[data-page=workspace]):has(~#root form.items-end>textarea){
+  top:calc(var(--view-y) + var(--view-h) - 60px - env(safe-area-inset-bottom));
+  left:calc(var(--view-x) + var(--edge-l) + 16px)
+}
+.pv-rail[data-pv-menu=closed]:is([data-page=live-chat],[data-page=workspace]) .pv-rail-brand{
+  box-shadow:0 2px 6px #8a1e2533
+}
+@container (max-width:185px){
+  .pv-top .pv-wordmark{height:32px}
+  .pv-rail-profile .pv-rail-avatar{display:none}
+  .pv-rail .pv-top{padding:6px}
+  .pv-rail .pv-rail-profile{padding:5px 0;margin:0 6px}
+  .pv-rail nav{padding-inline:4px}
+}
+@container (max-height:230px){
+  .pv-rail .pv-top{padding-block:2px}
+  .pv-rail .pv-wordmark{height:32px}
+  .pv-rail .pv-rail-profile{padding-block:3px}
+}
 @container (max-width:180px){
-  .pv-rail .pv-rail-link{padding-inline:4px}
+  .pv-rail[data-layout=mobile] :is(.pv-section,.pv-rail-link){padding-inline:4px}
   .pv-rail .pv-tile-face,.pv-rail .pv-section{gap:5px}
 }
 @container (max-width:140px){
-  .pv-rail[data-pv-menu=open] .pv-rail-brand{padding-inline:3px}
   .pv-rail .pv-section{justify-content:center}
-  .pv-rail .pv-section span,.pv-rail .pv-tile-face svg,.pv-rail .pv-rail-avatar{display:none}
+  .pv-rail .pv-section .pv-rail-name,.pv-rail .pv-rail-profile .pv-rail-name{position:absolute;width:1px;clip-path:inset(50%)}
+  .pv-rail .pv-rail-profile .pv-rail-avatar{display:grid}
+  .pv-rail .pv-rail-profile .pv-tile-face{justify-content:center}
+  .pv-rail .pv-top{gap:0}
+  .pv-rail .pv-section svg:first-child{display:none}
+  .pv-rail[data-layout=mobile] .pv-tile-face svg{display:none}
   .pv-rail .pv-menu-group{padding-inline:2px}
   .pv-rail .pv-tile-face{flex-wrap:wrap}
   .pv-rail .pv-rail-name{flex-basis:48px}
 }
-
-/* Dua lapisan sama besar. Setiap lapisan memuat logo dan warna kacanya. */
-.pv-rail-brand .pv-face{
-  position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
-  border-radius:inherit;
-}
-.pv-rail-brand .pv-face-crimson{display:none}
-.pv-rail-brand .pv-mark-red{
-  position:relative;display:grid;place-items:center;width:var(--art);height:var(--art);
-}
-.pv-rail-brand .pv-mark-white{
-  /* Seimbangkan ruang transparan di sekeliling logo putih. */
-  transform:scale(1.159);
-}
 @media(prefers-reduced-motion:no-preference){
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand{
-    --cycle:6s;
-    --sweep-size:260% 100%;
-    --glass-glint:linear-gradient(145deg,#ffffff47,transparent 54%,#ffffff15);
-  }
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand::before{z-index:3}
-  .pv-rail[data-pv-menu=icon] .pv-mark-red{filter:drop-shadow(0 0 1px #fff8)}
-  .pv-rail[data-pv-menu=icon] .pv-mark-white{filter:drop-shadow(0 1px 1px #8710263d)}
-  .pv-rail[data-pv-menu=icon] .pv-face-frost{
-    --mask:linear-gradient(110deg,transparent 47%,#000 52%);
-    --fixed:100%;
-    background:var(--glass-glint),rgba(255,255,255,.46);
-  }
-  .pv-rail[data-pv-menu=icon] .pv-face-crimson{
-    --mask:linear-gradient(110deg,#000 48%,transparent 53%);
-    --fixed:0%;
-    background:var(--glass-glint),rgba(218,9,41,.84);
-  }
-  /* Pantulan tipis di garis 50% antara kedua warna kaca. */
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand::after{
-    content:"";position:absolute;inset:0;z-index:2;border-radius:inherit;pointer-events:none;
-    background:linear-gradient(110deg,
-      transparent 46.8%,#fff1ec12 48%,#ffffff36 49.3%,#ffffffdc 49.92%,
-      #ffffffdc 50.08%,#eafaff36 50.7%,#eafaff12 52%,transparent 53.2%)
-      100% 50% / var(--sweep-size) no-repeat;
-    --falloff:linear-gradient(180deg,#0006,#000 32%,#000d 57%,#0004);
-    -webkit-mask-image:var(--falloff);mask-image:var(--falloff);
-  }
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face{
-    display:grid;
-    -webkit-mask-image:var(--mask);mask-image:var(--mask);
-    -webkit-mask-size:var(--sweep-size);mask-size:var(--sweep-size);
-    -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
-  }
-  /* Satu gerak untuk kedua logo, warna kaca, dan pantulan. */
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand::after,
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face{
-    animation:glass-diagonal var(--cycle) ease-in-out infinite;
-  }
-  @keyframes glass-diagonal{
-    0%,8%,92%,100%{background-position:100% 50%;-webkit-mask-position:100% 50%;mask-position:100% 50%}
-    42%,58%{background-position:0% 50%;-webkit-mask-position:0% 50%;mask-position:0% 50%}
-  }
-  @supports not ((mask-image:linear-gradient(black,transparent)) or (-webkit-mask-image:linear-gradient(black,transparent))){
-    .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face{animation-name:edge-diagonal}
-    @keyframes edge-diagonal{
-      0%,8%,92%,100%{clip-path:polygon(var(--fixed) 0,-12% 0,-48% 100%,var(--fixed) 100%)}
-      42%,58%{clip-path:polygon(var(--fixed) 0,148% 0,112% 100%,var(--fixed) 100%)}
-    }
-  }
-  .pv-rail[data-pv-menu=icon][data-dragging] .pv-rail-brand::after,
-  .pv-rail[data-pv-menu=icon][data-dragging] .pv-rail-brand .pv-face{
-    animation-play-state:paused
-  }
-}
-
-/* Saat idle, logo dan kaki selalu tampil utuh. Kotak ini hanya untuk posisi. */
-:root{
-  --edge-l:env(safe-area-inset-left,0px);
-  --edge-r:env(safe-area-inset-right,0px);
-}
-.pv-rail[data-pv-menu=icon]:not([data-floating],[data-dragging]){
-  --dock-width:26px;--dock-height:48px;
-  top:calc(var(--visible-y,0px) + clamp(var(--top-limit),
-    (var(--usable-h) - var(--dock-height))*var(--dock-y,.5),
-    var(--usable-h) - var(--btm-limit) - var(--dock-height)));
-  left:calc(var(--visible-x) + var(--edge-l));width:var(--dock-width);height:var(--dock-height);
-}
-@media(prefers-reduced-transparency:reduce){
-  .rail-shade{-webkit-backdrop-filter:none;backdrop-filter:none;background:#17386155}
-  .pv-rail[data-pv-menu=icon] .pv-face-frost{background:#fff}
-  .pv-rail[data-pv-menu=icon] .pv-face-crimson{background:#da0929}
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand{background-color:#eef6ff;backdrop-filter:none;-webkit-backdrop-filter:none}
-  .pv-menu-group{background:#b6434b;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .pv-rail[data-layout=desktop]{transition:width .2s}
+  .pv-rail[data-layout=desktop]~#root.spm-view{transition:padding-inline-start .2s}
+  .pv-rail[data-layout=mobile][data-pv-menu=open]{animation:pv-slide .2s ease-out}
+  .pv-rail button{transition:background-color .15s,color .15s}
+  @keyframes pv-slide{from{transform:translateX(-100%)}}
 }
 @media(forced-colors:active){
-  .pv-rail .pv-rail-brand,.pv-rail .pv-rail-link{background:Canvas;color:CanvasText;border:1px solid ButtonText}
-  .pv-rail :is(button:not(.pv-rail-link),.pv-tile-face)::before,.pv-rail :is(.pv-rail-brand,.pv-tile-face)::after,
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face-crimson{display:none}
-  .pv-rail[data-pv-menu=icon] .pv-rail-brand .pv-face-frost{
-    animation:none;-webkit-mask:none;mask:none;background:Canvas
-  }
-  .pv-rail .pv-rail-brand .pv-bolt{forced-color-adjust:none}
-  .pv-rail .pv-rail-badge{border:1px solid ButtonText}
-  .pv-rail .pv-rail-link[aria-current=page]{color:HighlightText;background:Highlight}
-  .pv-rail button:focus-visible{outline-color:Highlight}
-  .pv-rail-link[aria-current=page]{outline:2px solid Highlight;outline-offset:-2px}
+  .pv-rail button:focus-visible,.pv-rail-link[aria-current=page]{outline:2px solid Highlight;outline-offset:-2px}
+  .pv-rail .pv-rail-badge,.pv-rail .pv-rail-brand{border:1px solid ButtonText}
 }
-@media(prefers-reduced-motion:no-preference){
-  .pv-rail .pv-rail-link{transition:background-color 150ms,color 150ms}
-  .pv-rail[data-pv-menu=open]{animation:pv-panel-in 180ms var(--rail-ease-out)}
-  @keyframes pv-panel-in{from{opacity:0}to{opacity:1}}
-  .rail-shade{animation:shade-in 200ms var(--rail-ease-out)}
-  @keyframes shade-in{from{opacity:0}to{opacity:1}}
-}
-@media(prefers-reduced-motion:reduce){:is(.spm-view,.pv-rail,.pv-rail *){transition:none!important}}
-
-/* Tepi tombol tidak mengubah lebar halaman. Hanya satu kontrol yang aktif. */
-/* Pegangan SiGesit tetap di atas latar menu, di sisi berlawanan dari daftar. */
-sicepat-pet[data-spm-edge]{--pet-z-index:85!important}
-.pv-rail[data-pv-menu=icon][data-side=right]:not([data-floating],[data-dragging]){
-  left:calc(var(--visible-x) + var(--visible-w) - var(--dock-width) - var(--edge-r))
-}
-
 }

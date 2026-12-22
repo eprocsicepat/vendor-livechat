@@ -1,10 +1,10 @@
 """Login, relogin, refresh, navigation and replay with the offline portal fixtures, no real accounts."""
 import os
 from playwright.sync_api import sync_playwright
-from sidebar import setup, tap, HANDLE, RAIL, SITE
+from sidebar import setup, tap, open_menu, RAIL, SITE
 
 GUIDE = '#spm-menu-guide[open]'
-PET = 'sicepat-pet[data-spm-edge]'
+PET = 'sicepat-pet'
 
 
 def sign_in(page, role):
@@ -42,6 +42,7 @@ def first_login(browser, role, width, height, motion='reduce'):
         sign_in(page, role)
         dialog = page.locator(GUIDE)
         dialog.wait_for()
+        assert 'laba-laba' not in dialog.inner_text()
         page.locator('.guide-character svg image').first.wait_for(state='attached')
         path = 'reverse-auction' if role == 'vendor' else 'dashboard'
         page.wait_for_url('**/#/'+path)
@@ -73,7 +74,7 @@ def first_login(browser, role, width, height, motion='reduce'):
         page.locator(PET).wait_for()
         assert not dialog.count()
         if motion == 'no-preference':
-            page.locator(HANDLE+'[data-edge-motion]').wait_for()
+            assert not page.locator('.pv-edge-fx,.pv-spider-rest,[data-edge-motion]').count()
             page.emulate_media(reduced_motion='reduce')
         page.reload()
         page.locator(PET).wait_for()
@@ -83,14 +84,14 @@ def first_login(browser, role, width, height, motion='reduce'):
             dialog.wait_for()
             tap(page, '#guide-confirm')
             page.locator(PET).wait_for()
-        tap(page, HANDLE)
+        open_menu(page)
         tap(page, RAIL+' .pv-rail-profile')
         page.locator('#portal-settings').get_by_role('button',name='Panduan menu').click()
         dialog.wait_for()
         assert not page.locator('#portal-settings[open]').count()
         tap(page,'#guide-confirm')
         page.locator(PET).wait_for()
-        tap(page, HANDLE)
+        open_menu(page)
         tap(page, RAIL+' [data-menu="live-chat"]')
         page.wait_for_url('**/#/live-chat')
         assert not dialog.count()
@@ -102,7 +103,7 @@ def first_login(browser, role, width, height, motion='reduce'):
         page.bring_to_front()
         assert not dialog.count()
 
-        tap(page, HANDLE)
+        open_menu(page)
         tap(page, RAIL+' .pv-rail-profile')
         page.locator('#portal-settings').get_by_role('button',name='Keluar').click()
         page.wait_for_url('**/#/')
