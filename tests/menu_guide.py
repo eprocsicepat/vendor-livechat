@@ -98,8 +98,9 @@ def first_login(browser, role, width, height, motion='reduce'):
         page.locator(PET).wait_for()
         assert not dialog.count()
         if path == 'dashboard':
-            tap(page, '.dash-heading button')
-            dialog.wait_for()
+            page.locator('.dash-filters').wait_for()
+            assert not page.locator('.dash-heading').count()
+            open_guide(page)
             tap(page, '#guide-confirm')
             page.locator(PET).wait_for()
         open_menu(page)

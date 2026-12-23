@@ -30,6 +30,7 @@ html[data-portal-theme=dark]{
 .pv-rail[data-pv-menu=mini]~#root.spm-view{--menu-width:var(--rail-mini)}
 #root.spm-view .fixed.bottom-5.left-5{left:calc(var(--menu-width) + 1.25rem)}
 .pv-rail{
+  --rail-icon-size:16px;
   position:fixed;z-index:40;top:0;left:0;height:100dvh;
   box-sizing:border-box;width:calc(var(--rail-full) + var(--edge-l));padding-left:var(--edge-l);
   display:flex;flex-direction:column;overflow:hidden;
@@ -48,8 +49,9 @@ html[data-portal-theme=dark]{
   text-align:left;touch-action:manipulation;-webkit-tap-highlight-color:transparent
 }
 .pv-rail button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.pv-rail svg,.pv-rail .pv-logo{width:var(--rail-icon-size);height:var(--rail-icon-size)}
 .pv-rail svg{
-  flex:none;width:16px;height:16px;fill:none;stroke:currentColor;
+  flex:none;fill:none;stroke:currentColor;
   stroke-width:2;stroke-linecap:round;stroke-linejoin:round
 }
 .pv-top{display:flex;align-items:center;gap:var(--spm-gap-action);flex:none;justify-content:space-between;padding:8px 12px}
@@ -57,7 +59,7 @@ html[data-portal-theme=dark]{
 .pv-rail[data-pv-menu=mini] .pv-rail-brand{
   display:grid;place-items:center;width:48px;height:48px;padding:2px;border-radius:10px
 }
-.pv-rail .pv-logo{width:42px;height:42px;background:url('./spm-white.webp') center/contain no-repeat}
+.pv-rail .pv-logo{background:url('./spm-white.webp') center/contain no-repeat}
 .pv-rail[data-pv-menu=mini] .pv-snow{opacity:.42}
 .pv-rail .pv-rail-brand{padding:6px;color:#ffffffb3;border-radius:6px}
 .pv-rail-brand span,.pv-rail .pv-close-icon{display:none}

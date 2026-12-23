@@ -188,9 +188,6 @@
   }
   #root .pv-dashboard .dash-filters .dash-presets button {min-height:calc(var(--spm-control-h,38px) - 8px)}
   #root .pv-dashboard .dash-cards > button {padding:var(--spm-gap,12px) var(--page-pad)}
-  @media (min-width:768px) {
-    #root .pv-dashboard .dash-cards {margin:-1px -4px 0}
-  }
   @container dashboard (max-width:570px) {
     #root .pv-dashboard .dash-content .dash-filters {gap:var(--spm-gap-action,8px)}
   }
@@ -214,7 +211,6 @@
     #root .pv-dashboard > main:has(#dash-detail) {padding-block-end:var(--spm-mobile-clearance,76px)}
   }
   @media (min-width:680px) and (max-height:520px) {
-    #root .pv-dashboard .pv-kpi-layout > .dash-cards,
     #root .pv-dashboard #dash-detail {padding-block-end:var(--spm-mobile-clearance,76px)}
   }
 }

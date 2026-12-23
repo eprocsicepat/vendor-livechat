@@ -3,7 +3,7 @@ import os
 import time
 from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
-from sidebar import setup, tap, open_menu, RAIL, check
+from sidebar import setup, tap, open_menu, RAIL, HANDLE, check
 
 CARDS = '.dash-cards>button'
 PANEL = '#dash-detail'
@@ -53,13 +53,13 @@ def fixture(p):
 def geometry(p):
     return p.evaluate("""()=>{
       const rect=s=>document.querySelector(s).getBoundingClientRect()
-      const k=rect('.dash-cards'), f=rect('.dash-filters'),d=rect('#dash-detail')
+      const box=rect('.dash-content'), f=rect('.dash-filters'), d=rect('#dash-detail')
       const cards=[...document.querySelectorAll('.dash-cards>button')].map(e=> {
         const r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height]})
       const fail=[...document.querySelectorAll('.pv-dashboard main,.dash-filters,.dash-presets,.dash-presets button,.dash-reset,.dash-cards,.dash-cards>button,.dash-cards>button>span,#dash-detail,#dash-detail article,.dash-results')].filter(
-        e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.clientWidth,e.scrollWidth])
-      return {cards,fail,width:document.documentElement.scrollWidth,filter:[f.left,innerWidth-f.right],
-        summary:[k.left,innerWidth-k.right],detail:[d.left,innerWidth-d.right],detailHeight:d.height}
+        e=>(e.id!=='dash-detail'||box.width>=860) && e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.clientWidth,e.scrollWidth])
+      return {cards,fail,width:document.documentElement.scrollWidth,container:box.width,
+        filter:[f.left,f.right],filterBottom:f.bottom,detail:[d.left,d.right],detailTop:d.top,detailHeight:d.height}
     }""")
 
 
@@ -67,15 +67,26 @@ def layout(p):
     w, h = (p.viewport_size[k] for k in ('width', 'height'))
     g = geometry(p)
     assert g['width'] == w and not g['fail'] and g['detailHeight'] > 0, g
-    a, b, c, d = g['cards']
+    assert len(g['cards']) == 4, g
+    assert not p.locator('.dash-heading').count()
+    left, right = g['filter']
+    assert abs(left-g['detail'][0]) <= 1 and abs(right-g['detail'][1]) <= 1, g
     if w < 768 and h > 520:
-        assert a[1:] == b[1:] and c[1:] == d[1:] and c[1] > a[1], g
-        assert g['filter'] == g['summary'] == g['detail'], g
-        left, right = g['filter']
-        assert 0 < left == right <= 14, g
-    else:
-        assert a[0] == b[0] == c[0] == d[0] and g['detail'][0] > a[0]+a[2], g
-        assert p.locator(PANEL).evaluate("e => getComputedStyle(e).overflowY === 'auto'")
+        assert 0 < left <= 14 and abs(left-(w-right)) <= 1, g
+    # The open sidebar changes the usable dashboard width without resizing the viewport.
+    columns = 4 if g['container'] >= 860 else 2
+    previous_bottom = g['filterBottom']
+    for start in range(0, 4, columns):
+        row = g['cards'][start:start+columns]
+        assert abs(row[0][0]-left) <= 1 and abs(row[-1][0]+row[-1][2]-right) <= 1, g
+        assert row[0][1] > previous_bottom, g
+        for i, (x, y, width, height) in enumerate(row):
+            assert width > 0 and height > 0 and abs(y-row[0][1]) <= 1, g
+            assert abs(width-row[0][2]) <= 1 and abs(height-row[0][3]) <= 1, g
+            if i:
+                assert x > row[i-1][0]+row[i-1][2], g
+        previous_bottom = max(y+height for _, y, _, height in row)
+    assert g['detailTop'] > previous_bottom, g
     return g
 
 
@@ -106,8 +117,16 @@ def exercise(browser, role, w, h):
         opened = layout(p)
         tap(p,RAIL+' [data-menu="dashboard"]')
         check(p,role,w>=768)
-        if w < 993:
+        if w < 768:
             assert before['cards'] == opened['cards'] == layout(p)['cards']
+        else:
+            tap(p,HANDLE)
+            check(p,role,False)
+            compact = layout(p)
+            assert compact['container'] > opened['container'], compact
+            open_menu(p)
+            check(p,role,True)
+            layout(p)
         open_card('po')
         assert p.locator('.dash-presets button').count() == 5
         tap(p,'.dash-presets button:nth-child(2)')
@@ -167,6 +186,6 @@ if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
         for role, w, h in [('admin',390,844),('admin',320,568),('vendor',360,800),
-                           ('procurement',740,360),('admin',768,1024),('procurement',1366,900)]:
+                           ('procurement',740,360),('admin',768,1024),('admin',1024,768),('procurement',1366,900)]:
             exercise(browser,role,w,h)
         browser.close()

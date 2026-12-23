@@ -6,6 +6,7 @@
   --dash-good: #086446;
   --dash-late: #a11838;
   --dash-warn: #844b08;
+  --dash-order: #2467a8;
 }
 html[data-portal-theme=dark] .pv-dashboard {
   --dash-control: #344052;
@@ -13,24 +14,11 @@ html[data-portal-theme=dark] .pv-dashboard {
   --dash-good: #a1efd1;
   --dash-late: #ffb1c5;
   --dash-warn: #ffd48f;
+  --dash-order: #97ccff;
 }
 #root .pv-dashboard .dash-content {
   display:flex;flex-direction:column;gap:var(--dash-gap);
   min-width:0;container:dashboard / inline-size;
-}
-.pv-dashboard .dash-heading {
-  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
-  color:var(--spm-ink);line-height:1.1
-}
-.dash-heading h1 {font-size:1.25rem;font-weight:700;letter-spacing:-.025em}
-.dash-heading button {
-  display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:6px 12px;
-  border:1px solid var(--spm-rule);border-radius:12px;background:var(--dash-control);
-  font-size:.9rem;font-weight:600;cursor:pointer
-}
-.dash-heading button:hover {color:var(--spm-accent)}
-@media(max-height:520px) and (min-width:680px) {
-  .pv-dashboard .dash-heading button {min-height:30px}
 }
 #root .pv-dashboard .dash-filters {
   display:flex;align-items:end;flex-wrap:wrap;gap:10px;flex:none;min-width:0
@@ -69,18 +57,34 @@ html[data-portal-theme=dark] .pv-dashboard {
 .pv-dashboard .dash-presets button[aria-pressed=true]:focus-visible {outline-color:white}
 .pv-dashboard .dash-presets button[aria-pressed=false]:hover,.pv-dashboard .dash-reset:enabled:hover {background:var(--spm-hover)}
 .pv-dashboard .pv-kpi-layout {
-  display:grid;grid-template-columns:clamp(250px,23cqw,300px) minmax(0,1fr);
-  align-items:stretch;gap:var(--dash-gap);min-width:0
+  display:grid;grid-template-columns:minmax(0,1fr);gap:var(--dash-gap);min-width:0
 }
-.pv-dashboard .dash-cards {display:flex;flex-direction:column;gap:12px;min-width:0}
+.pv-dashboard .dash-cards {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--dash-gap);min-width:0
+}
+@container dashboard (width < 860px) {
+  .pv-dashboard .dash-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 #root .pv-dashboard .dash-cards>button {
-  flex:none;justify-content:flex-start;gap:5px;padding:13px 15px;
-  overflow-wrap:anywhere;touch-action:manipulation
+  justify-content:flex-start;gap:5px;min-width:0;
+  overflow-wrap:anywhere;touch-action:manipulation;cursor:pointer
+}
+@supports(grid-template-rows:subgrid) {
+  #root .pv-dashboard .dash-cards>button {
+    display:grid;grid-row:span 3;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)
+  }
 }
 .pv-dashboard .dash-cards>button>span {min-width:0;width:100%}
-.pv-dashboard .dash-card-title {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:start}
-.pv-dashboard .dash-card-title span {font-size:.8375rem;line-height:1.35}
-.pv-dashboard .dash-card-title i {font-size:1rem;line-height:1.2}
+.pv-dashboard .dash-card-title {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;
+  font-weight:600;color:var(--spm-muted);line-height:1.3
+}
+.pv-dashboard .dash-card-icon {color:var(--spm-accent)}
+.pv-dashboard [data-card=po] .dash-card-icon {color:var(--dash-order)}
+.pv-dashboard [data-card=bids] .dash-card-icon {color:var(--dash-warn)}
+.pv-dashboard [data-card=wins] .dash-card-icon {color:var(--dash-good)}
+.pv-dashboard [data-card][aria-expanded=true] .dash-card-title {color:var(--spm-accent)}
+.pv-dashboard [data-card][aria-expanded=true] .dash-chevron {transform:rotate(180deg)}
 .pv-dashboard .dash-value {
   display:flex;flex-wrap:wrap;align-items:baseline;align-self:start;
   gap:3px 7px;font-size:1.625rem;font-weight:700;line-height:1.2
@@ -88,12 +92,12 @@ html[data-portal-theme=dark] .pv-dashboard {
 .pv-dashboard .dash-value>span {min-width:0;max-width:100%}
 .pv-dashboard .dash-amount {margin-inline-start:auto;font-size:1rem;font-weight:650}
 .pv-dashboard .dash-win {color:var(--dash-good);font-weight:600;font-size:.8125rem}
-.pv-dashboard .dash-note,.pv-dashboard .dash-action {font-size:.8rem;line-height:1.4;color:var(--spm-muted)}
-.pv-dashboard .dash-action {
-  display:flex;align-items:center;justify-content:space-between;gap:3px;
-  margin-top:auto;padding-top:3px;font-weight:600
+#root .pv-dashboard .dash-cards [data-card] .dash-note {
+  line-height:1.4;color:var(--spm-muted);align-self:start
 }
-#root .pv-dashboard main .pv-kpi-layout .dash-cards button[aria-expanded=false]>.dash-action {color:var(--spm-muted)}
+@container dashboard (max-width:860px) {
+  .pv-dashboard .dash-amount {margin-inline-start:0}
+}
 #dash-detail {
   min-width:0;overflow-wrap:anywhere;container:details / inline-size;
   font-variant-numeric:tabular-nums;padding:clamp(12px,1.5cqw,20px)
@@ -138,9 +142,9 @@ html[data-portal-theme=dark] .pv-dashboard {
   #root .pv-dashboard {height:100dvh;min-height:0;overflow:hidden}
   #root .pv-dashboard>main {overflow:auto;min-height:0;padding:13px 16px;overscroll-behavior:contain}
   #root .pv-dashboard .dash-content {height:100%}
-  .pv-dashboard .pv-kpi-layout {min-height:0;flex:1}
-  .pv-dashboard .pv-kpi-layout>section {overflow:auto;min-height:0;overscroll-behavior:contain;overflow-anchor:none}
-  .pv-dashboard .dash-cards {padding:1px 4px 12px}
+  .pv-dashboard .pv-kpi-layout {min-height:0;flex:1;grid-template-rows:auto minmax(228px,1fr)}
+  .pv-dashboard .pv-kpi-layout>#dash-detail {overflow:auto;min-height:0;overscroll-behavior:contain;overflow-anchor:none}
+  .pv-dashboard .pv-kpi-layout>#dash-detail[data-kpi=sla]:has(> .sla-grid) {overflow:hidden}
 }
 @container dashboard (min-width:650px) and (max-width:1170px) {
   #root .pv-dashboard .dash-filters:not([data-filter=period]) {
@@ -151,7 +155,12 @@ html[data-portal-theme=dark] .pv-dashboard {
   .pv-dashboard .dash-presets button {padding-inline:5px}
   .pv-dashboard .dash-filters[data-filter=activity] .dash-reset {grid-column:span 2}
 }
-@container dashboard (min-width:650px) and (max-width:1340px) {
+@container dashboard (min-width:1220px) and (max-width:1340px) {
+  .pv-dashboard .dash-filters[data-filter=sla] label {flex-basis:128px}
+  .pv-dashboard .dash-filters[data-filter=sla] .dash-search {flex-basis:204px}
+  .pv-dashboard .dash-filters[data-filter=sla] .dash-presets button {padding-inline:5px}
+}
+@container dashboard (min-width:650px) and (width < 1220px) {
   #root .pv-dashboard .dash-filters[data-filter=sla] {
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto minmax(270px,2.25fr);gap:var(--spm-gap)
   }
@@ -174,7 +183,9 @@ html[data-portal-theme=dark] .pv-dashboard {
   .pv-dashboard .dash-filters :is(input,select,.dash-reset) {height:34px;min-height:34px}
   .pv-dashboard .dash-presets button {min-height:26px}
   #root .pv-dashboard .dash-content {--dash-gap:8px}
-  .pv-dashboard .pv-kpi-layout {grid-template-columns:minmax(180px,29%) minmax(0,1fr)}
+  #root .pv-dashboard .dash-content {height:auto}
+  .pv-dashboard .pv-kpi-layout {flex:none;grid-template-rows:auto max(260px,70dvh)}
+  .pv-dashboard .pv-kpi-layout>#dash-detail[data-kpi=sla]:has(> .sla-grid) {overflow:auto}
   #root .pv-dashboard .dash-cards>button {padding:9px 11px}
   .pv-dashboard .dash-value {font-size:1.25rem}
 }
@@ -192,27 +203,19 @@ html[data-portal-theme=dark] .pv-dashboard {
 @media screen and (max-width:767px) and (min-height:521px), screen and (max-width:679px) {
   #root .pv-dashboard .dash-content {height:auto;gap:10px}
   .pv-dashboard .pv-kpi-layout {display:flex;flex-direction:column;gap:10px;flex:none}
-  .pv-dashboard .pv-kpi-layout>section {overflow:visible;flex:none}
-  .pv-dashboard .dash-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0;gap:9px}
+  .pv-dashboard .pv-kpi-layout>#dash-detail {overflow:visible;flex:none}
   #root .pv-dashboard .dash-cards>button {padding:clamp(9px,2.7vw,13px);row-gap:5px}
   .pv-dashboard .dash-value {font-size:1.33rem}
   .pv-dashboard .dash-amount {flex-basis:100%;font-size:.875rem;margin-inline-start:0}
-  .pv-dashboard .dash-card-title span {font-size:.8125rem}
-  .pv-dashboard .dash-card-title i {font-size:.875rem}
-  .pv-dashboard .dash-note,.pv-dashboard .dash-action {font-size:.78rem}
+  .pv-dashboard .dash-card-title {gap:5px}
   #dash-detail[data-kpi=empty] {min-height:150px;padding:18px}
-  @supports(grid-template-rows:subgrid) {
-    #root .pv-dashboard .dash-cards>button {
-      display:grid;grid-row:span 4;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)
-    }
-  }
 }
 @container dashboard (max-width:340px) {
   .pv-dashboard .dash-filters :is(input,select) {font-size:.8125rem;padding-inline:5px}
   .pv-dashboard .dash-presets button {font-size:.71875rem;padding-inline:1px}
   .pv-dashboard .dash-reset {padding-inline:5px}
-  .pv-dashboard .dash-action {font-size:.725rem}
-  .pv-dashboard .dash-card-title span {font-size:.775rem}
+  .pv-dashboard .dash-card-title {grid-template-columns:auto minmax(0,1fr)}
+  .pv-dashboard .dash-chevron {display:none}
 }
 @media (prefers-reduced-transparency:reduce),(forced-colors:active) {
   #root .pv-dashboard {--dash-control:var(--spm-solid);--dash-track:var(--spm-solid)}

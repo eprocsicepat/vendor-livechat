@@ -90,7 +90,10 @@ def check(p,role,opened):
         fit:within(r),buttonFits:within(handle),inert:root.inert,
         shade:!!document.querySelector('.rail-shade')?.getClientRects().length,
         labels, keys:links.map(b=>b.dataset.menu),
-        icons:links.every(b=>b.querySelector('svg').getBoundingClientRect().width===16),
+        icons:links.every(b=>{
+          const icon=b.querySelector('svg').getBoundingClientRect()
+          return icon.width===16 && icon.height===16
+        }),
         titles:links.every(b=>!!b.title),frame:main.querySelector('iframe')?.getBoundingClientRect().height}
     }""")
     assert status['buttonFits'],status
@@ -128,7 +131,10 @@ def check(p,role,opened):
         assert style==[True,'13px','13px','2px','16px',True,True],style
     elif desktop:
         assert status['titles'],status
-        assert p.locator(HANDLE+' .pv-logo').evaluate("e=>getComputedStyle(e).backgroundImage.includes('spm-white')")
+        assert p.locator(HANDLE+' .pv-logo').evaluate("""e=>{
+          const logo=e.getBoundingClientRect()
+          return logo.width===16 && logo.height===16 && getComputedStyle(e).backgroundImage.includes('spm-white')
+        }""")
         assert not p.locator(RAIL+' .pv-section').is_visible()
     else:
         left,top,width,height=status['handle']

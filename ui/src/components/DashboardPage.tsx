@@ -5,7 +5,7 @@ import DeliveryPanel, {type DeliverySample, type DeliveryCounts} from './Deliver
 import {visibleSla,type SlaSummary} from './slaModel';
 const SlaGrid=lazy(()=>import('./SlaGrid'));
 import {useEffect, useMemo, useState} from 'react';
-import {useMenuGuide} from './navigation/MenuGuide';
+import {ChevronDown, ClipboardCheck, Gavel, Timer, Trophy, type LucideIcon} from 'lucide-react';
 import AppSidebar, {type AppSidebarProps} from './AppSidebar';
 import {usePoSummary} from '../procurement/usePoSummary';
 import type {PurchaseOrderItem, ReverseAuction} from '../types/chat';
@@ -40,7 +40,6 @@ function choices(rows: Entry[], key: 'pic' | 'vendor') {
 }
 
 export default function DashboardPage(props: Props) {
-  const showGuide = useMenuGuide();
   const staff = props.simulationRole === 'procurement';
   const [preset,setPreset] = useState('all');
   const [from,setFrom] = useState('');
@@ -149,19 +148,19 @@ export default function DashboardPage(props: Props) {
   const outstanding=useMemo(()=>selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items,[selectedSla,samples,kpi]);
   const assessed=delivery?delivery.PASS+delivery.FAIL:0;
   const unavailable=rangeError?'Periksa rentang tanggal':poCount?.key===countKey?(poCount.error||'Gagal memuat data PO'):'Memuat data PO…';
-  const cards:{id:CardId;label:string;value:string;unit?:string;note:string;icon:string;color:string}[] = [
+  const cards:{id:CardId;label:string;value:string;unit?:string;note:string;icon:LucideIcon}[] = [
     {id:'sla',label:legacy?'SLA Pengiriman':'SLA Performance',
       value:sla?(sla.total?(100*sla.onTime/sla.total).toLocaleString('id-ID',{maximumFractionDigits:2})+' %':'—')
         :legacy&&delivery?(assessed?(delivery.PASS/assessed).toLocaleString('id-ID',{style:'percent',maximumFractionDigits:1}):'Belum dinilai'):'—',
       note:sla?(sla.total?number.format(sla.onTime)+' / '+number.format(sla.total)+' PO On Time':'Tidak ada PO')
         :kpi?.sla===null?'Laporan SLA Dash belum tersedia':!props.poScope?'Data pengiriman PO belum terhubung'
         :delivery?(kpi?.mb51?'MB51 · ':'')+delivery.PASS+' dari '+assessed+' pengiriman terukur tepat waktu':unavailable,
-      icon:'bi-speedometer2',color:'text-[#d01f3c]'},
-    {id:'po',label:'PO Dikelola (Valid)',value:kpi?number.format(kpi.count):'—',unit:'PO',note:props.poScope&&!kpi?unavailable:!staff?'Lihat PO untuk supplier Anda':props.poScope?'Lihat PO supplier':'Data PO belum terhubung',icon:'bi-receipt',color:'text-[#d01f3c]'},
+      icon:Timer},
+    {id:'po',label:'PO Dikelola (Valid)',value:kpi?number.format(kpi.count):'—',unit:'PO',note:props.poScope&&!kpi?unavailable:!staff?'Lihat PO untuk supplier Anda':props.poScope?'Lihat PO supplier':'Data PO belum terhubung',icon:ClipboardCheck},
     {id:'bids',label:staff?'Total Bid Masuk (RFQ)':'Total Bid Diajukan',value:pendingValue(number.format(count)),unit:'kali',
-      note:available?'Tersebar di '+number.format(packages)+' paket RFQ':'Jumlah penawaran dalam periode ini',icon:'bi-hammer',color:'text-[#d97706]'},
+      note:available?'Tersebar di '+number.format(packages)+' paket RFQ':'Jumlah penawaran dalam periode ini',icon:Gavel},
     {id:'wins',label:staff?'RFQ Selesai & Pemenang':'Menang dalam RFQ',value:pendingValue(number.format(winners.length)),unit:'RFQ',
-      note:available?'Nilai pemenang sebelum PPN: '+([...wonValues].map(([code,total])=>currency(total,code)).join(' · ')||'—'):'Peringkat pertama pada RFQ yang ditutup',icon:'bi-trophy',color:'text-[#16a34a]'},
+      note:available?'Nilai pemenang sebelum PPN: '+([...wonValues].map(([code,total])=>currency(total,code)).join(' · ')||'—'):'Peringkat pertama pada RFQ yang ditutup',icon:Trophy},
   ];
   const period = [from && dayLabel.format(new Date(from+'T00:00:00+07:00')),to && dayLabel.format(new Date(to+'T00:00:00+07:00'))];
   const periodLabel = from&&to?period.join(' – '):from?'Mulai '+period[0]:to?'Sampai '+period[1]:'Semua Periode';
@@ -174,12 +173,7 @@ export default function DashboardPage(props: Props) {
   return <div className="pv-dashboard min-h-dvh bg-[#f8f9fa] flex flex-col min-[993px]:flex-row">
     <AppSidebar {...props} activePage="dashboard"/>
     <main className="flex-1 min-w-0"><div className="dash-content">
-      <div className="dash-heading no-print">
-        <h1>Dashboard</h1>
-        <button type="button" aria-haspopup="dialog" onClick={showGuide}>
-          <i className="bi bi-question-circle" aria-hidden="true"/> Panduan menu
-        </button>
-      </div>
+      <h1 className="sr-only">Dashboard</h1>
       <section aria-busy={!ready&&!rangeError} aria-label="Filter Periodik Dashboard" className="dash-filters" data-filter={poMode ? detail : staff ? 'activity' : 'period'}>
           <label className="dash-date">Dari Tanggal
             <input className={inputClass+' mt-1 font-normal'} type="date" id="dash-start-date" value={from} max={to||undefined} onChange={e=>{setPreset('custom');setFrom(e.target.value);}}/></label>
@@ -213,13 +207,16 @@ export default function DashboardPage(props: Props) {
         <section aria-label="Ringkasan KPI Pengadaan" className="dash-cards">
           {cards.map(c=><button key={c.id} type="button" onClick={()=>toggle(c.id)} data-card={c.id} aria-controls="dash-detail" aria-expanded={detail===c.id}
             className={'text-left bg-white rounded-[0.5rem] p-4 border flex flex-col justify-between '+(detail===c.id?'border-[#d01f3c] ring-1 ring-[#d01f3c]':'border-[#dee2e6] hover:border-[#adb5bd]')}>
-            <span className="dash-card-title"><span className="text-[0.8rem] font-semibold text-[#6c757d]">{c.label}</span><i className={'bi '+c.icon+' '+c.color}/></span>
+            <span className="dash-card-title">
+              <c.icon aria-hidden="true" className="dash-card-icon" size={16} strokeWidth={1.8}/>
+              <span>{c.label}</span>
+              <ChevronDown aria-hidden="true" className="dash-chevron" size={16}/>
+            </span>
             <span className="dash-value text-[#212529] tabular-nums">
               <span>{c.value}{c.unit&&<span className="ml-1.5 text-sm font-medium text-[#6c757d]">{c.unit}</span>}</span>
               {c.id==='po'&&props.poScope&&<span className="dash-amount"><span className="sr-only">Total Nilai PO </span>{poTotal}</span>}
               {c.id==='wins'&&!staff&&available&&closedCount>0&&<small className="dash-win">Win Rate {Math.round(winners.length/closedCount*100)}%</small>}</span>
             <span className="dash-note">{c.note}</span>
-            <span className="dash-action">{c.id===detail?'Rincian aktif':'Klik untuk rincian'}<i className={'bi bi-chevron-'+(c.id===detail?'up':'down')}/></span>
           </button>)}
         </section>
         <section id="dash-detail" key={detail ?? 'empty'} data-kpi={detail ?? 'empty'} aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>
