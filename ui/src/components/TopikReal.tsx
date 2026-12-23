@@ -163,6 +163,40 @@ export default function TopikReal({ person, vendors, procurementMembers, onNavig
     [refreshTopics]
   );
 
+  async function deleteVendorMessage(topicId: string, messageId: string) {
+    const message = history?.messages.find(row => row.id === messageId);
+    if (person.role !== 'admin' || message?.senderRole !== 'vendor' ||
+        active.current?.topicId !== topicId || topicId !== selectedTopicId || topicIdFromRoute() !== topicId) {
+      throw Error('Pesan atau akses sudah berubah. Periksa kembali topik ini.');
+    }
+    let deleted = false;
+    const uncertain = 'Penghapusan belum terkonfirmasi. Periksa kembali pesan sebelum mencoba lagi.';
+    try {
+      const response = await fetch('/api/messages/' + encodeURIComponent(messageId) + '/moderate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visibility: 'deleted' }),
+        signal: AbortSignal.timeout(20000),
+      }).catch(() => { throw Error(uncertain); });
+      const data = await response.json().catch(() => null);
+      // The Worker can commit the deletion before cleaning up attachment storage.
+      if (response.status === 503 && data?.error === 'Pesan terhapus. Penyimpanan lampiran belum tersedia untuk pembersihan.') {
+        deleted = true;
+        return data.error as string;
+      }
+      if (!response.ok || data?.ok !== true) {
+        if (response.status === 404) throw Error('Pesan sudah tidak tersedia.');
+        if (response.status === 401 || response.status === 403) throw Error('Akses ditolak. Periksa kembali sesi Superadmin.');
+        throw Error(uncertain);
+      }
+      deleted = true;
+      return 'Pesan vendor telah dihapus.';
+    } finally {
+      if (active.current?.topicId === topicId) active.current.watcher.reconcile(messageId, deleted);
+      refreshTopics();
+    }
+  }
+
   return (
     <TopikPage
       userName={person.name}
@@ -186,6 +220,7 @@ export default function TopikReal({ person, vendors, procurementMembers, onNavig
       loadingOlder={history?.loadingOlder ?? false}
       onLoadOlder={() => active.current?.watcher.loadOlder()}
       onSendMessage={handleSendMessage}
+      onDeleteVendorMessage={person.role === 'admin' ? deleteVendorMessage : undefined}
       onNavigate={onNavigate}
       onSignOut={onSignOut}
     />

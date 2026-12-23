@@ -56,8 +56,14 @@ export function watchTopic(topicId: string, publish: (view: TopicHistory) => voi
   let accessEpoch = 0;
   const changes = new Set<string>();
   const unread = new Set<string>();
+  // A request started before a confirmed permanent deletion may still return
+  // that row. Keep it out of every page until this topic watcher is closed.
+  const deletedIds = new Set<string>();
 
   function show(fields: Partial<TopicHistory>) {
+    if (fields.messages && deletedIds.size) {
+      fields.messages = fields.messages.filter(row => !deletedIds.has(row.id));
+    }
     view = { ...view, ...fields };
     publish(view);
   }
@@ -81,7 +87,10 @@ export function watchTopic(topicId: string, publish: (view: TopicHistory) => voi
   }
 
   function rememberRead(data: Page) {
-    if (data.read_cursor) for (const id of JSON.parse(data.read_cursor) as string[]) unread.add(id);
+    if (!data.read_cursor) return;
+    for (const id of JSON.parse(data.read_cursor) as string[]) {
+      if (!deletedIds.has(id)) unread.add(id);
+    }
   }
 
   async function markVisibleRead() {
@@ -147,8 +156,10 @@ export function watchTopic(topicId: string, publish: (view: TopicHistory) => voi
       after = delta.next_cursor;
       rememberRead(delta);
       show({ messages: mergeTopicMessages(view.messages, delta.messages, ids), context: delta.context, error: '' });
-      queued ||= delta.has_more || changes.size > 0;
+      queued ||= delta.has_more;
     }
+    // A page request can take priority over rechecking a moderated message.
+    if (after && changes.size) queued = true;
     if (!signal.aborted) await markVisibleRead();
   }
 
@@ -225,6 +236,16 @@ export function watchTopic(topicId: string, publish: (view: TopicHistory) => voi
   document.addEventListener('visibilitychange', resume);
   return {
     refresh,
+    reconcile(messageId: string, deleted = false) {
+      if (signal.aborted || !messageId) return;
+      if (deleted) {
+        deletedIds.add(messageId);
+        unread.delete(messageId);
+        show({ messages: view.messages });
+      }
+      changes.add(messageId);
+      return refresh();
+    },
     append(message: TopikMessage) {
       if (view.context) show({ messages: mergeTopicMessages(view.messages, [message]) });
       changes.add(message.id);

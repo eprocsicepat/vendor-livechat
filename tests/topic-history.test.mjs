@@ -65,15 +65,27 @@ test('topic cursor pagination, moderation, unread and access loss keep the open 
   });
 
   let latest;
-  room = watchTopic('sample', next => { latest = next; }, () => {});
+  const published = [];
+  room = watchTopic('sample', next => { latest = next; published.push(next); }, () => {});
   await room.refresh();
   assert.equal(latest.messages.length, 500);
   assert.equal(latest.hasOlder, true);
   assert.deepEqual(reads, ['m719']);
   await room.refresh();
   assert.match(cursors.at(-1), /^after=/);
+  await t.test('a targeted check without a socket event preserves the older page cursor', async () => {
+    const older = source[301];
+    older.body = 'updated by server';
+    await room.reconcile(older.id);
+    const query = new URLSearchParams(cursors.at(-1));
+    assert.equal(query.get('after'), encode(source[719]));
+    assert.deepEqual(JSON.parse(query.get('include')), [older.id]);
+    assert.equal(latest.messages.find(row => row.id === older.id).body, older.body);
+    assert.equal(latest.hasOlder, true);
+  });
   room.loadOlder();
   await settled();
+  assert.equal(new URLSearchParams(cursors.at(-1)).get('before'), encode(source[220]));
   assert.equal(latest.messages.length, 720);
   assert.equal(latest.hasOlder, false);
   hidden.add('m122');
@@ -94,11 +106,41 @@ test('topic cursor pagination, moderation, unread and access loss keep the open 
   await settled();
   assert.equal(latest.messages.some(row => row.id === 'm0'), false);
   assert.equal(latest.messages.length, 720);
+
+  await t.test('uncertain moderation keeps the row until the server confirms it is gone', async () => {
+    hidden.add('m44');
+    const checking = room.reconcile('m44');
+    assert.equal(latest.messages.some(row => row.id === 'm44'), true);
+    await checking;
+    assert.equal(latest.messages.some(row => row.id === 'm44'), false);
+    assert.equal(latest.messages.length, 719);
+    assert.equal(latest.messages.at(-1).id, 'm720');
+  });
+
+  await t.test('confirmed deletion is immediate and stale in-flight data cannot restore the row', async () => {
+    // Capture a response with m45 before the deletion, without a socket notification.
+    const stale = room.reconcile('m45');
+    hidden.add('m45');
+    const start = published.length;
+    room.reconcile('m45', true);
+    assert.equal(latest.messages.some(row => row.id === 'm45'), false);
+    await stale;
+    assert.equal(latest.messages.length, 718);
+    assert.equal(latest.hasOlder, false);
+    assert.equal(published.slice(start).some(view => view.messages.some(row => row.id === 'm45')), false);
+    const query = new URLSearchParams(cursors.at(-1));
+    assert.deepEqual(JSON.parse(query.get('include')), ['m45']);
+    assert.equal(query.get('after'), encode(source[720]));
+  });
   deny = true;
   await room.refresh();
   assert.equal(latest.messages.length, 0);
   assert.equal(latest.context, null);
   assert.equal(latest.error, 'Akses ditutup');
+  room.stop();
+  const count = published.length;
+  await room.reconcile('m46', true);
+  assert.equal(published.length, count);
 });
 
 test('the Worker returns the same visible messages for full, incremental and targeted refreshes', async () => {

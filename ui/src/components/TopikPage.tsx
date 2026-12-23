@@ -63,18 +63,54 @@ interface TopikPageProps {
   onRetry: () => void;
   onLoadOlder: () => void;
   onSendMessage: (topicId: string, text: string) => Promise<void>;
+  onDeleteVendorMessage?: (topicId: string, messageId: string) => Promise<string>;
   onNavigate: (page: PageRoute) => void;
   onSignOut?: () => void;
 }
 
 type TopikFilter = 'Semua' | 'Open' | 'Closed';
 
-function clockWIB(ms: number): string {
-  return new Date(ms + 7 * 3600 * 1000).toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  });
+const clock = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const calendar = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+});
+const clockWIB = (ms: number) => clock.format(ms);
+
+function MessageTime({ms}: {ms: number}) {
+  if (!Number.isFinite(ms) || !Number.isFinite(new Date(ms).getTime())) return <span>Waktu tidak tersedia</span>;
+  return <time dateTime={new Date(ms).toISOString()} className="ml-auto text-right tabular-nums">
+    {calendar.format(ms)} <span className="whitespace-nowrap">· {clockWIB(ms)} WIB</span>
+  </time>;
+}
+
+function ConfirmVendorDelete({message, busy, cancel, confirm}: {
+  message: TopikMessage; busy: boolean; cancel: () => void; confirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return <dialog ref={dialog} aria-labelledby="vendor-delete-title" aria-describedby="vendor-delete-warning"
+    className="m-auto w-[min(400px,calc(100vw-32px))] max-h-[85dvh] overflow-auto rounded-2xl border-0 p-4 text-[var(--spm-ink)] shadow-xl backdrop:bg-slate-950/40"
+    onCancel={e=>{e.preventDefault(); if (!busy) cancel();}}>
+    <h2 id="vendor-delete-title" className="font-bold">Hapus pesan vendor?</h2>
+    <div className="my-3 rounded-xl border border-[var(--spm-rule)] bg-[var(--spm-control)] p-3 [overflow-wrap:anywhere]">
+      <strong>{message.senderLabel}{message.senderCompany && ' · ' + message.senderCompany}</strong>
+      <p className="my-2 line-clamp-3 whitespace-pre-wrap">{message.body || 'Pesan dengan lampiran'}</p>
+      <MessageTime ms={message.createdAt}/>
+    </div>
+    <p id="vendor-delete-warning">Pesan ini beserta lampirannya akan dihapus permanen untuk semua peserta. Tindakan ini tidak bisa dibatalkan.</p>
+    <div className="mt-4 flex flex-wrap justify-end gap-2">
+      <button type="button" disabled={busy} className="min-h-[38px] rounded-lg border border-[var(--spm-rule)] px-4" onClick={cancel}>Batal</button>
+      <button type="button" disabled={busy} className="min-h-[38px] rounded-lg bg-[#b71934] px-4 font-semibold text-white disabled:opacity-60" onClick={confirm}>
+        {busy ? 'Menghapus…' : 'Hapus Permanen'}
+      </button>
+    </div>
+  </dialog>;
 }
 
 function listTime(ms: number | null): string {
@@ -103,6 +139,7 @@ export default function TopikPage({
   context,
   loadingMessages, hasOlder, loadingOlder, historyError, onRetry, onLoadOlder,
   onSendMessage,
+  onDeleteVendorMessage,
   onNavigate,
   onSignOut,
 }: TopikPageProps) {
@@ -127,6 +164,29 @@ export default function TopikPage({
   const nearBottom = useRef(true);
   const scrollTopic = useRef<string | null>(null);
   const previousTop = useRef<{ id: string; offset: number } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{topicId: string; id: string} | null>(null);
+  const [moderation, setModeration] = useState<{topicId: string; text: string} | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deletePending = useRef(false);
+  const target = deleteTarget && deleteTarget.topicId === selectedTopicId && onDeleteVendorMessage
+    ? messages.find(m => m.id === deleteTarget.id && m.senderRole === 'vendor') : undefined;
+
+  async function confirmDeletion() {
+    if (deletePending.current || !selectedTopicId || !target || !onDeleteVendorMessage) return;
+    const topicId = selectedTopicId;
+    deletePending.current = true;
+    setDeleting(true);
+    try {
+      const text = await onDeleteVendorMessage(topicId, target.id);
+      setModeration({topicId, text});
+    } catch (error) {
+      setModeration({topicId, text: error instanceof Error ? error.message : 'Periksa kembali status penghapusan.'});
+    } finally {
+      setDeleteTarget(null);
+      deletePending.current = false;
+      setDeleting(false);
+    }
+  }
 
   const selectedTopic = useMemo(
     () => topics.find((t) => t.id === selectedTopicId) ?? null,
@@ -189,6 +249,8 @@ export default function TopikPage({
   // Tutup panel info saat berpindah topik.
   useEffect(() => {
     setInfoOpen(false);
+    setDeleteTarget(null);
+    setModeration(null);
   }, [selectedTopicId]);
 
   useEffect(() => {
@@ -441,6 +503,14 @@ export default function TopikPage({
                 </button>
               </header>
 
+              {target && <ConfirmVendorDelete message={target} busy={deleting}
+                cancel={()=>setDeleteTarget(null)} confirm={confirmDeletion}/>}
+              {moderation?.topicId === selectedTopic.id && (
+                <div role="status" className="flex items-center gap-2 border-b border-[var(--spm-rule)] bg-[var(--spm-control)] px-4 py-1 text-[var(--spm-ink)]">
+                  <span className="flex-1">{moderation.text}</span>
+                  <button type="button" className="size-[38px]" aria-label="Tutup pemberitahuan" onClick={()=>setModeration(null)}>✕</button>
+                </div>
+              )}
               <div ref={scrollRef} onScroll={e => {
                 const box = e.currentTarget;
                 nearBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -473,8 +543,16 @@ export default function TopikPage({
                             {m.senderCompany ? ` · ${m.senderCompany}` : ''}
                           </p>
                           <p className="m-0 whitespace-pre-wrap break-words">{m.body}</p>
-                          <p className={`m-0 mt-1 text-[0.62rem] text-right tabular-nums ${isProc ? 'text-white/70' : 'text-[#6c757d]'}`}>
-                            {clockWIB(m.createdAt)} WIB
+                          <p className="m-0 mt-1 flex items-center gap-2 leading-snug">
+                            {onDeleteVendorMessage && m.senderRole === 'vendor' && (
+                              <button type="button" disabled={deleting}
+                                aria-label={'Hapus pesan vendor dari ' + m.senderLabel} title="Hapus pesan vendor"
+                                className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-lg px-2 font-semibold text-[var(--spm-accent)] hover:bg-rose-500/10 focus-visible:outline disabled:opacity-50"
+                                onClick={()=>{setModeration(null);setDeleteTarget({topicId:selectedTopic.id,id:m.id});}}>
+                                <i aria-hidden="true" className="bi bi-trash3"/><span className="hidden sm:inline">Hapus</span>
+                              </button>
+                            )}
+                            <MessageTime ms={m.createdAt}/>
                           </p>
                         </div>
                       </div>
