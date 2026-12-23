@@ -174,7 +174,8 @@ def access(browser):
         tap(page,'.login-form .login-primary')
         assert_signed_in(page, 'vendor')
         page.reload()
-        page.locator(PET).wait_for()
+        page.locator(RAIL).wait_for()
+        assert not page.locator(PET).is_visible()
         assert not page.locator(GUIDE).count()
         assert not errors, errors
         print('PASS guest, failed login, required password change and completion',flush=True)
@@ -195,7 +196,8 @@ def registration(browser):
         frame.locator('button').evaluate('()=>parent.postMessage({signedIn:true}, location.origin)')
         assert_signed_in(page, 'vendor')
         page.reload()
-        page.locator(PET).wait_for()
+        page.locator(RAIL).wait_for()
+        assert not page.locator(PET).is_visible()
         assert not page.locator(GUIDE).count() and not errors, errors
         print('PASS auto-login after registration',flush=True)
     finally:

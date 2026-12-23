@@ -110,8 +110,17 @@ def exercise(browser, role, w, h):
         assert p.locator(PANEL).get_attribute('data-kpi') == ('po' if staff else 'empty')
         sla('31,1%')
         assert '64.550.250' in p.locator('[data-card="wins"]').inner_text()
+        assert p.locator('[data-card="wins"] .dash-note').get_attribute('title') == 'Nilai pemenang sebelum PPN'
+        assert p.locator(CARDS+' > .dash-value > .dash-note').count() == 4
         open_card('po')
         before = layout(p)
+        # The legacy MB51 caption may wrap. The shorter totals should fit beside their counts.
+        if before['cards'][0][2] >= 260:
+            for key in ('po', 'bids', 'wins'):
+                card = p.locator('[data-card="'+key+'"]')
+                count = card.locator('.dash-primary').bounding_box()
+                note = card.locator('.dash-note').bounding_box()
+                assert abs(count['y'] - note['y']) <= 1 and note['x'] > count['x']+count['width'], key
         open_menu(p)
         check(p,role,True)
         opened = layout(p)

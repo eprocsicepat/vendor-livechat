@@ -1,6 +1,8 @@
-import {useLayoutEffect, useRef, useState} from 'react';
+import {createContext, type ReactNode, useCallback, useLayoutEffect, useRef, useState} from 'react';
 
-type Props={page:string;role?:string;accountId?:string;pending:boolean};
+type Props={page:string;role?:string;accountId?:string;pending:boolean;active:boolean;children:ReactNode};
+type Preference={enabled:boolean;setEnabled:(enabled:boolean)=>void};
+export const PetPreference=createContext<Preference|null>(null);
 type Role='guest'|'procurement'|'vendor';
 type Pet=HTMLElement & {
   setSession(s:{status:'guest'}|{status:'authenticated';role:'vendor'|'procurement'}):boolean;
@@ -12,7 +14,7 @@ type Pet=HTMLElement & {
   setStoryEnabled(value:boolean):void;
   react(event:string,epoch:number):void;
   closeCompanion(options:{quiet:boolean}):void;
-  minimize():void;
+  hide():void;
   restore():void;
   destroy():void;
 };
@@ -62,19 +64,51 @@ function context(role:Role,page:string) {
   }
 }
 
-export default function PortalPet({role,accountId,page,pending}:Props){
+export default function PortalPet({role,accountId,page,pending,active,children}:Props){
   const verified:Role=!accountId?'guest':role==='vendor'?'vendor':
     role==='procurement'||role==='admin'?'procurement':'guest';
   const storageKey=verified==='guest'?null:'portal:si-gesit:enabled:v1:'+accountId;
-  return <Companion key={JSON.stringify([storageKey,role])} role={verified} page={page} pending={pending} storageKey={storageKey}/>;
+  // Load the animation only on first use. Hiding it later keeps this session's favorites.
+  const [choice,setChoice]=useState<{key:string|null;enabled:boolean;loaded:boolean}>();
+  const select=useCallback((enabled:boolean)=>{
+    setChoice(prev=>prev?.key===storageKey&&prev.enabled===enabled?prev:{
+      key:storageKey,enabled,loaded:enabled||(prev?.key===storageKey&&prev.loaded)
+    });
+  },[storageKey]);
+  useLayoutEffect(()=>{
+    if(!active)return;
+    if(!storageKey){select(true);return;}
+    function refresh(){
+      try{select(localStorage.getItem(storageKey!)==='1')}catch{/* Keep the in-memory choice. */}
+    }
+    refresh();
+    const abort=new AbortController();
+    const options={signal:abort.signal};
+    window.addEventListener('storage',event=>{
+      if(event.key===storageKey||event.key===null)refresh();
+    },options);
+    window.addEventListener('pageshow',refresh,options);
+    document.addEventListener('visibilitychange',refresh,options);
+    return ()=>abort.abort();
+  },[active,storageKey,select]);
+  const setEnabled=useCallback((enabled:boolean)=>{
+    select(enabled);
+    if(storageKey)try{localStorage.setItem(storageKey,enabled?'1':'0')}catch{/* Optional on shared devices. */}
+  },[storageKey,select]);
+  const current=active&&choice?.key===storageKey?choice:undefined;
+  return <PetPreference.Provider value={active&&storageKey?{enabled:!!current?.enabled,setEnabled}:null}>
+    {children}
+    {current?.loaded&&<Companion key={JSON.stringify([storageKey,role])} role={verified} page={page}
+      pending={pending} storageKey={storageKey} enabled={current.enabled} setEnabled={setEnabled}/>}
+  </PetPreference.Provider>;
 }
 
-function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending:boolean;storageKey:string|null}){
+function Companion({role,page,pending,storageKey,enabled,setEnabled}:Preference&{role:Role;page:string;pending:boolean;storageKey:string|null}){
   const [failed,setFailed]=useState(false);
   const [attempt,setAttempt]=useState(0);
-  const current=useRef({page,pending});
+  const current=useRef({page,pending,enabled});
   const update=useRef<null|(()=>void)>(null);
-  useLayoutEffect(()=>{current.current={page,pending};update.current?.()},[page,pending]);
+  useLayoutEffect(()=>{current.current={page,pending,enabled};update.current?.()},[page,pending,enabled]);
   useLayoutEffect(()=>{
     const abort=new AbortController();
     const signal=abort.signal;
@@ -148,31 +182,10 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       if(on)pauses.add(reason);else pauses.delete(reason);
       pet?.setSuspended(reason,on);
     }
-    function save(mini:boolean){
-      if(storageKey)try{localStorage.setItem(storageKey,mini?'0':'1')}catch{/* Optional on shared devices. */}
-    }
     function stop(){
-      abort.abort();childEvents?.abort();observer.disconnect();modeObserver.disconnect();
+      abort.abort();childEvents?.abort();observer.disconnect();
       clearTimeout(scrollTimer);cancelAnimationFrame(frame);update.current=null;
       pet?.destroy();pet=undefined;
-    }
-    const modeObserver=new MutationObserver(()=>{
-      if(!pet)return;
-      save(pet.dataset.mode==='minimized');
-      placePending=true;queue();
-    });
-    let modeDirty=true;
-    function invalidateMode(){modeDirty=true;queue()}
-    function applyStoredMode(el:Pet){
-      if(!modeDirty||!storageKey)return;
-      modeDirty=false;
-      let mini:boolean;
-      try{mini=localStorage.getItem(storageKey)!=='1'}catch{return}
-      if(mini===(el.dataset.mode==='minimized'))return;
-      if(mini)el.minimize();else el.restore();
-      // Do not write a change from another tab back over a newer preference.
-      modeObserver.takeRecords();
-      placePending=true;
     }
     // Try the lower right first. Move away from inputs, links and action buttons.
     // Keep the user's drag position unless it would cover a critical control.
@@ -211,8 +224,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
           boxes.push({left:b.left+dx,right:b.right+dx,top:b.top+dy,bottom:b.bottom+dy});
         }
       }
-      const mini=el.dataset.mode==='minimized';
-      const overlaps=(left:number,top:number)=>boxes.some(b=>b.left<left+r.width-2&&b.right>left+(mini?0:r.width*.15)&&b.top<top+r.height&&b.bottom>top);
+      const overlaps=(left:number,top:number)=>boxes.some(b=>b.left<left+r.width-2&&b.right>left+r.width*.15&&b.top<top+r.height&&b.bottom>top);
       const originX=x+8,originY=Math.min(Math.max(y,topInset)+8,Math.max(y+8,y+h-8-r.height));
       const maxX=Math.max(0,w-r.width-16),maxY=Math.max(0,y+h-8-r.height-originY);
       if(preferred){
@@ -237,7 +249,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       search:for(const py of [bottom,.88,.77,.65,.55,.42,.3,.15,0])for(const px of [1,0,.72,.28,.5]){
         const left=originX+px*maxX,top=originY+py*maxY;
         if(overlaps(left,top))continue;
-        const l=left+(mini?0:r.width*.20),right=left+r.width*(mini?1:.8);
+        const l=left+r.width*.20,right=left+r.width*.8;
         let score=0;
         for(const b of labels){
           if(b.left<right&&b.right>l&&b.top<top+r.height&&b.bottom>top)
@@ -251,6 +263,10 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
     }
     function sync(){
       const el=pet;if(!el||signal.aborted)return;
+      if(!current.current.enabled){
+        if(el.dataset.mode!=='hidden')el.hide();
+        return;
+      }
       bindFrame();
       const docs=child?[document,child]:[document];
       const next=current.current.page;
@@ -266,7 +282,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       pause('user',document.hidden||privacy||editing||busy);
       const hidden=pauses.size>0;
       const resumed=el.hidden&&!hidden;
-      if(el.hidden!==hidden)el.hidden=hidden;
+      if(resumed&&el.dataset.mode==='hidden')el.restore();
+      else if(el.hidden!==hidden)el.hidden=hidden;
       if(routeChanged){
         const firstPage=!activePage||activePage==='login'||activePage==='register';
         if(activePage)el.closeCompanion({quiet:false});
@@ -278,8 +295,6 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
         el.setPage(key,{epoch,announce:!quiet&&key!=='dashboard'&&key!=='login'});
       }
       if(hidden)return;
-      // restore() unhides the pet, so defer mode changes until all pauses end.
-      applyStoredMode(el);
       const h=window.visualViewport?.height??innerHeight;
       // The component already adds an 8px margin above the pet.
       const header=next==='home'?document.querySelector('header'):null;
@@ -311,17 +326,8 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       const reduce=document.createElement('button');
       reduce.className='reduce';reduce.type='button';reduce.textContent='−';reduce.title='Kecilkan Si Gesit';
       reduce.setAttribute('aria-label',reduce.title);
-      reduce.addEventListener('click',()=>{el.minimize();root.querySelector<HTMLElement>('.launcher')?.focus({preventScroll:true})},{signal});
+      reduce.addEventListener('click',()=>setEnabled(false),{signal});
       root.querySelector('.panel')?.append(reduce);
-      root.querySelector('.launcher')?.setAttribute('aria-label','Tampilkan Si Gesit');
-      if(storageKey){
-        window.addEventListener('storage',event=>{
-          if(event.key===storageKey||event.key===null)invalidateMode();
-        },{signal});
-        document.addEventListener('visibilitychange',invalidateMode,{signal});
-        window.addEventListener('pageshow',invalidateMode,{signal});
-      }
-      modeObserver.observe(el,{attributes:true,attributeFilter:['data-mode']});
       el.addEventListener('pet-position-change',event=>{
         const anchor=(event as CustomEvent<{anchor?:unknown}>).detail?.anchor;
         if(validAnchor(anchor))remember(anchor);
@@ -354,7 +360,7 @@ function Companion({role,page,pending,storageKey}:{role:Role;page:string;pending
       window.clearTimeout(timer);
       stop();
     };
-  },[role,storageKey,attempt]);
-  if(!failed)return null;
+  },[role,storageKey,attempt,setEnabled]);
+  if(!failed||!enabled)return null;
   return <button type="button" className="fixed bottom-3 right-3 z-20 rounded-full border bg-white p-2 text-sm text-red-800" onClick={()=>{setFailed(false);setAttempt(n=>n+1)}}>Muat ulang Si Gesit</button>;
 }

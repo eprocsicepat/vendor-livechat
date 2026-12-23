@@ -293,9 +293,9 @@ export default function App() {
   return <MenuGuide key={person.id} open={guideOpen} setOpen={setGuideOpen}>{content()}</MenuGuide>;
   };
   const verified=ready&&!restricted&&petSession!=='guest'?person:null;
-  return <><ScreenBoundary page={page}><Suspense fallback={<p role="status">Memuat portal…</p>}>{renderRoute()}</Suspense></ScreenBoundary>
-    {ready&&import.meta.env.VITE_SI_GESIT==='1'&&
-      <PortalPet page={restricted?'login':page} accountId={verified?.id} role={verified?.role}
-        pending={Boolean(person&&!restricted&&petSession==='pending')}/>}
-  </>;
+  return <PortalPet page={restricted?'login':page} accountId={verified?.id} role={verified?.role}
+    active={ready&&import.meta.env.VITE_SI_GESIT==='1'&&(!person||restricted||!!verified)}
+    pending={Boolean(person&&!restricted&&petSession==='pending')}>
+    <ScreenBoundary page={page}><Suspense fallback={<p role="status">Memuat portal…</p>}>{renderRoute()}</Suspense></ScreenBoundary>
+  </PortalPet>;
 }

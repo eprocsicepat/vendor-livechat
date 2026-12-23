@@ -214,13 +214,6 @@
     #root .pv-dashboard #dash-detail {padding-block-end:var(--spm-mobile-clearance,76px)}
   }
 }
-/* The open rail narrows the tablet content area. Leave a landing spot below the last row. */
-@media screen and (min-width:768px) and (max-width:1003px) {
-  body:has(sicepat-pet[data-mode=minimized]) #root .pv-dashboard #dash-detail[data-kpi=po],
-  body:has(sicepat-pet[data-mode=minimized]) #root main:has(#fltItemSearch,#fltAddrSearch) > div.space-y-4 {
-    padding-block-end:64px;
-  }
-}
 @media screen and (min-width:761px) {
   #root .partner-login .partner-form :is(.login-primary,.login-secondary,.login-field input) {min-height:var(--spm-control-h,38px)}
 }

@@ -71,7 +71,7 @@ html[data-portal-theme=dark] .pv-dashboard {
 }
 @supports(grid-template-rows:subgrid) {
   #root .pv-dashboard .dash-cards>button {
-    display:grid;grid-row:span 3;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)
+    display:grid;grid-row:span 2;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr)
   }
 }
 .pv-dashboard .dash-cards>button>span {min-width:0;width:100%}
@@ -85,18 +85,22 @@ html[data-portal-theme=dark] .pv-dashboard {
 .pv-dashboard [data-card=wins] .dash-card-icon {color:var(--dash-good)}
 .pv-dashboard [data-card][aria-expanded=true] .dash-card-title {color:var(--spm-accent)}
 .pv-dashboard [data-card][aria-expanded=true] .dash-chevron {transform:rotate(180deg)}
-.pv-dashboard .dash-value {
+#root .pv-dashboard .dash-cards [data-card] .dash-value {
   display:flex;flex-wrap:wrap;align-items:baseline;align-self:start;
-  gap:3px 7px;font-size:1.625rem;font-weight:700;line-height:1.2
+  gap:3px 4px;color:var(--spm-ink);line-height:1.3
 }
 .pv-dashboard .dash-value>span {min-width:0;max-width:100%}
-.pv-dashboard .dash-amount {margin-inline-start:auto;font-size:1rem;font-weight:650}
-.pv-dashboard .dash-win {color:var(--dash-good);font-weight:600;font-size:.8125rem}
-#root .pv-dashboard .dash-cards [data-card] .dash-note {
-  line-height:1.4;color:var(--spm-muted);align-self:start
+.pv-dashboard .dash-primary {font-weight:700}
+.pv-dashboard .dash-note {color:var(--spm-muted);font-weight:400}
+.pv-dashboard [data-card=po] .dash-note[title] {color:inherit;font-weight:700}
+.pv-dashboard .dash-note::before {
+  content:"";display:inline-block;vertical-align:.2em;width:11px;height:3px;
+  margin-inline-end:3px;border-radius:3px;background:var(--spm-ink)
 }
-@container dashboard (max-width:860px) {
-  .pv-dashboard .dash-amount {margin-inline-start:0}
+.pv-dashboard .dash-win {color:var(--dash-good);font-weight:600}
+@container dashboard (width < 500px) {
+  .pv-dashboard .dash-note {flex-basis:100%}
+  .pv-dashboard .dash-note::before {display:none}
 }
 #dash-detail {
   min-width:0;overflow-wrap:anywhere;container:details / inline-size;
@@ -187,7 +191,6 @@ html[data-portal-theme=dark] .pv-dashboard {
   .pv-dashboard .pv-kpi-layout {flex:none;grid-template-rows:auto max(260px,70dvh)}
   .pv-dashboard .pv-kpi-layout>#dash-detail[data-kpi=sla]:has(> .sla-grid) {overflow:auto}
   #root .pv-dashboard .dash-cards>button {padding:9px 11px}
-  .pv-dashboard .dash-value {font-size:1.25rem}
 }
 @container dashboard (max-width:649px) {
   #root .pv-dashboard .dash-filters {
@@ -205,8 +208,6 @@ html[data-portal-theme=dark] .pv-dashboard {
   .pv-dashboard .pv-kpi-layout {display:flex;flex-direction:column;gap:10px;flex:none}
   .pv-dashboard .pv-kpi-layout>#dash-detail {overflow:visible;flex:none}
   #root .pv-dashboard .dash-cards>button {padding:clamp(9px,2.7vw,13px);row-gap:5px}
-  .pv-dashboard .dash-value {font-size:1.33rem}
-  .pv-dashboard .dash-amount {flex-basis:100%;font-size:.875rem;margin-inline-start:0}
   .pv-dashboard .dash-card-title {gap:5px}
   #dash-detail[data-kpi=empty] {min-height:150px;padding:18px}
 }

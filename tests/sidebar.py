@@ -50,7 +50,6 @@ def setup(browser, role, w, h, motion='reduce', touch_desktop=False, *, start_lo
     p.goto(SITE+'/#/'+(route_name or ('login' if role=='guest' else 'dashboard')),wait_until='domcontentloaded')
     if role!='guest' and not start_logged_out:
         p.locator(HANDLE).wait_for(timeout=15000)
-        p.locator('sicepat-pet').wait_for(state='attached',timeout=15000)
         p.evaluate('document.fonts.ready')
     return p,errors
 

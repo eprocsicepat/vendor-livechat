@@ -1,13 +1,14 @@
 import {
-  ArrowLeft, ChevronRight, CircleHelp, CircleUserRound, Compass, KeyRound, Keyboard,
+  ArrowLeft, Bot, ChevronRight, CircleHelp, CircleUserRound, Compass, KeyRound, Keyboard,
   LockKeyhole, LogOut, Search, Snowflake, type LucideIcon,
 } from 'lucide-react';
 import {getAuctionBadge} from '../auctionBadge';
+import {PetPreference} from './DashboardPet';
 import {availableLinks} from '../portalLinks';
 import {useMenuGuide} from './navigation/MenuGuide';
 import {navigation} from './navigation/rail';
 import './navigation/settings.css';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   PageRoute,
   ProcurementMember,
@@ -33,7 +34,8 @@ export interface AppSidebarProps {
 type SettingDetailId = 'profile' | 'account' | 'privacy' | 'shortcuts' | 'help';
 
 interface SettingsMenuItem {
-  id: SettingDetailId | 'menu-guide' | 'snow';
+  id: SettingDetailId | 'menu-guide' | 'snow' | 'si-gesit';
+  checked?: boolean;
   icon: LucideIcon;
   title: string;
   subtitle: string;
@@ -127,6 +129,7 @@ export default function AppSidebar({
   }, []);
 
   // Interactive settings preferences
+  const pet=useContext(PetPreference);
   const [snow,setSnow]=useState(()=>{
     try{return localStorage.getItem('portal:sidebar:snow')!=='off'}catch{return true}
   });
@@ -187,6 +190,7 @@ export default function AppSidebar({
     },
     {
       id: 'snow',
+      checked: snow,
       icon: Snowflake,
       title: 'Efek salju',
       subtitle: snow ? 'Aktif di area merah sidebar' : 'Nonaktif',
@@ -195,6 +199,14 @@ export default function AppSidebar({
         try{localStorage.setItem('portal:sidebar:snow',snow?'off':'on')}catch{/* Optional preference. */}
       },
     },
+    ...(pet?[{
+      id: 'si-gesit' as const,
+      checked: pet.enabled,
+      icon: Bot,
+      title: 'Si Gesit',
+      subtitle: pet.enabled ? 'Sembunyikan Si Gesit' : 'Tampilkan Si Gesit setelah menutup pengaturan',
+      action: () => pet.setEnabled(!pet.enabled),
+    }]:[]),
     {
       id: 'profile',
       icon: CircleUserRound,
@@ -386,10 +398,11 @@ export default function AppSidebar({
             {filteredSettings.map(item=>(
               <li key={item.id}>
                 <button type="button" className="settings-tile" title={item.subtitle} onClick={item.action}
-                  role={item.id==='snow'?'switch':undefined} aria-checked={item.id==='snow'?snow:undefined}>
+                  role={item.checked!==undefined?'switch':undefined} aria-checked={item.checked}
+                  aria-label={item.checked!==undefined?item.title:undefined}>
                   <item.icon size={16} aria-hidden="true"/>
                   <span>{item.title}<small className="sr-only"> {item.subtitle}</small></span>
-                  {item.id==='snow'
+                  {item.checked!==undefined
                     ? <span className="settings-switch" aria-hidden="true"/>
                     : <ChevronRight size={14} aria-hidden="true"/>}
                 </button>

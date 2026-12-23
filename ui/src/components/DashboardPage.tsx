@@ -148,7 +148,7 @@ export default function DashboardPage(props: Props) {
   const outstanding=useMemo(()=>selectedSla?samples?.filter(row=>(row.open_qty??0)>0).length:kpi?.outstanding_items,[selectedSla,samples,kpi]);
   const assessed=delivery?delivery.PASS+delivery.FAIL:0;
   const unavailable=rangeError?'Periksa rentang tanggal':poCount?.key===countKey?(poCount.error||'Gagal memuat data PO'):'Memuat data PO…';
-  const cards:{id:CardId;label:string;value:string;unit?:string;note:string;icon:LucideIcon}[] = [
+  const cards:{id:CardId;label:string;value:string;unit?:string;note:string;noteLabel?:string;icon:LucideIcon}[] = [
     {id:'sla',label:legacy?'SLA Pengiriman':'SLA Performance',
       value:sla?(sla.total?(100*sla.onTime/sla.total).toLocaleString('id-ID',{maximumFractionDigits:2})+' %':'—')
         :legacy&&delivery?(assessed?(delivery.PASS/assessed).toLocaleString('id-ID',{style:'percent',maximumFractionDigits:1}):'Belum dinilai'):'—',
@@ -156,11 +156,14 @@ export default function DashboardPage(props: Props) {
         :kpi?.sla===null?'Laporan SLA Dash belum tersedia':!props.poScope?'Data pengiriman PO belum terhubung'
         :delivery?(kpi?.mb51?'MB51 · ':'')+delivery.PASS+' dari '+assessed+' pengiriman terukur tepat waktu':unavailable,
       icon:Timer},
-    {id:'po',label:'PO Dikelola (Valid)',value:kpi?number.format(kpi.count):'—',unit:'PO',note:props.poScope&&!kpi?unavailable:!staff?'Lihat PO untuk supplier Anda':props.poScope?'Lihat PO supplier':'Data PO belum terhubung',icon:ClipboardCheck},
+    {id:'po',label:'PO Dikelola (Valid)',value:kpi?number.format(kpi.count):'—',unit:'PO',
+      note:props.poScope?(kpi?poTotal:unavailable):staff?'Data PO belum terhubung':'Lihat PO untuk supplier Anda',
+      noteLabel:props.poScope&&kpi?'Total Nilai PO':undefined,icon:ClipboardCheck},
     {id:'bids',label:staff?'Total Bid Masuk (RFQ)':'Total Bid Diajukan',value:pendingValue(number.format(count)),unit:'kali',
       note:available?'Tersebar di '+number.format(packages)+' paket RFQ':'Jumlah penawaran dalam periode ini',icon:Gavel},
     {id:'wins',label:staff?'RFQ Selesai & Pemenang':'Menang dalam RFQ',value:pendingValue(number.format(winners.length)),unit:'RFQ',
-      note:available?'Nilai pemenang sebelum PPN: '+([...wonValues].map(([code,total])=>currency(total,code)).join(' · ')||'—'):'Peringkat pertama pada RFQ yang ditutup',icon:Trophy},
+      note:available?([...wonValues].map(([code,total])=>currency(total,code)).join(' · ')||'—'):'Peringkat pertama pada RFQ yang ditutup',
+      noteLabel:available?'Nilai pemenang sebelum PPN':undefined,icon:Trophy},
   ];
   const period = [from && dayLabel.format(new Date(from+'T00:00:00+07:00')),to && dayLabel.format(new Date(to+'T00:00:00+07:00'))];
   const periodLabel = from&&to?period.join(' – '):from?'Mulai '+period[0]:to?'Sampai '+period[1]:'Semua Periode';
@@ -212,11 +215,13 @@ export default function DashboardPage(props: Props) {
               <span>{c.label}</span>
               <ChevronDown aria-hidden="true" className="dash-chevron" size={16}/>
             </span>
-            <span className="dash-value text-[#212529] tabular-nums">
-              <span>{c.value}{c.unit&&<span className="ml-1.5 text-sm font-medium text-[#6c757d]">{c.unit}</span>}</span>
-              {c.id==='po'&&props.poScope&&<span className="dash-amount"><span className="sr-only">Total Nilai PO </span>{poTotal}</span>}
-              {c.id==='wins'&&!staff&&available&&closedCount>0&&<small className="dash-win">Win Rate {Math.round(winners.length/closedCount*100)}%</small>}</span>
-            <span className="dash-note">{c.note}</span>
+            <span className="dash-value tabular-nums">
+              <span className="dash-primary">{c.value}{c.unit&&<span className="ml-1.5">{c.unit}</span>}</span>
+              <span className="dash-note" title={c.noteLabel}>
+                {c.noteLabel&&<span className="sr-only">{c.noteLabel} </span>}{c.note}
+              </span>
+              {c.id==='wins'&&!staff&&available&&closedCount>0&&<small className="dash-win">Win Rate {Math.round(winners.length/closedCount*100)}%</small>}
+            </span>
           </button>)}
         </section>
         <section id="dash-detail" key={detail ?? 'empty'} data-kpi={detail ?? 'empty'} aria-label="Panel Rincian KPI" className={'bg-white border border-[#dee2e6] rounded-[0.5rem] w-full flex-1 min-w-0 '+(detail?'p-4 sm:p-5':'flex flex-col justify-center items-center text-center p-8 min-h-[280px]')}>

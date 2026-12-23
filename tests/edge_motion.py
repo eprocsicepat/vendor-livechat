@@ -1,4 +1,4 @@
-"""Offline tests for sidebar snow and the independent SiGesit launcher."""
+"""Offline tests for sidebar snow and the Si Gesit profile switch."""
 import os
 from playwright.sync_api import sync_playwright
 from sidebar import RAIL, HANDLE, setup, tap, open_menu
@@ -39,14 +39,50 @@ def snow(browser):
             page.reload()
             page.locator(HANDLE).wait_for()
             layer.wait_for(state='visible' if enabled else 'hidden')
-        pet=page.locator('sicepat-pet')
-        pet.locator('.launcher').click()
-        page.locator('sicepat-pet[data-mode=expanded]').wait_for()
-        pet.locator('.reduce').click()
-        pet.locator('.launcher').wait_for()
         assert not page.locator('.pv-edge-fx,.pv-spider-rest').count()
         assert not errors, errors
-        print('PASS animated snow, reduced motion, clipping, saved preference and SiGesit',flush=True)
+        print('PASS animated snow, reduced motion, clipping and saved preference',flush=True)
+    finally:page.context.close()
+
+def companion(browser,role,width):
+    page,errors=setup(browser,role,width,800)
+    try:
+        pet=page.locator('sicepat-pet')
+        expanded=page.locator('sicepat-pet[data-mode=expanded]')
+        settings=page.locator('#portal-settings[open]')
+        toggle=settings.get_by_role('switch',name='Si Gesit',exact=True)
+        def switch(enabled):
+            open_menu(page)
+            tap(page,RAIL+' .pv-rail-profile')
+            toggle.wait_for()
+            assert toggle.evaluate("el=>el.closest('li').previousElementSibling.textContent.includes('Efek salju')")
+            assert toggle.get_attribute('aria-checked')==str(not enabled).lower()
+            toggle.click()
+            assert toggle.get_attribute('aria-checked')==str(enabled).lower()
+            page.keyboard.press('Escape')
+            settings.wait_for(state='hidden')
+            if enabled:
+                expanded.wait_for()
+            else:
+                pet.wait_for(state='hidden')
+            assert not pet.locator('.launcher').is_visible()
+        assert not pet.is_visible()
+        switch(True)
+        page.reload()
+        expanded.wait_for()
+        pet.locator('.reduce').click()
+        pet.wait_for(state='hidden')
+        assert not pet.locator('.launcher').is_visible()
+        switch(True)
+        switch(False)
+        page.reload()
+        page.locator(HANDLE).wait_for()
+        open_menu(page)
+        tap(page,RAIL+' .pv-rail-profile')
+        assert toggle.get_attribute('aria-checked')=='false'
+        assert not pet.count()
+        assert not errors,errors
+        print('PASS profile switch, minimize without launcher and saved Si Gesit preference',role,width,flush=True)
     finally:page.context.close()
 
 def drawer(browser):
@@ -83,6 +119,8 @@ if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         snow(browser)
+        companion(browser,'admin',1366)
+        companion(browser,'vendor',390)
         drawer(browser)
         composer(browser)
         browser.close()
