@@ -112,6 +112,7 @@ def exercise(browser, role, w, h):
         assert '64.550.250' in p.locator('[data-card="wins"]').inner_text()
         assert p.locator('[data-card="wins"] .dash-note').get_attribute('title') == 'Nilai pemenang sebelum PPN'
         assert p.locator(CARDS+' > .dash-value > .dash-note').count() == 4
+        assert p.locator(CARDS+' .dash-separator').all_text_contents() == ['-'] * 4
         open_card('po')
         before = layout(p)
         # The legacy MB51 caption may wrap. The shorter totals should fit beside their counts.

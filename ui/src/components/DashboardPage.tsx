@@ -218,6 +218,7 @@ export default function DashboardPage(props: Props) {
             <span className="dash-value tabular-nums">
               <span className="dash-primary">{c.value}{c.unit&&<span className="ml-1.5">{c.unit}</span>}</span>
               <span className="dash-note" title={c.noteLabel}>
+                <span className="dash-separator" aria-hidden="true">-</span>
                 {c.noteLabel&&<span className="sr-only">{c.noteLabel} </span>}{c.note}
               </span>
               {c.id==='wins'&&!staff&&available&&closedCount>0&&<small className="dash-win">Win Rate {Math.round(winners.length/closedCount*100)}%</small>}

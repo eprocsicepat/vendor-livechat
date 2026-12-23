@@ -93,14 +93,11 @@ html[data-portal-theme=dark] .pv-dashboard {
 .pv-dashboard .dash-primary {font-weight:700}
 .pv-dashboard .dash-note {color:var(--spm-muted);font-weight:400}
 .pv-dashboard [data-card=po] .dash-note[title] {color:inherit;font-weight:700}
-.pv-dashboard .dash-note::before {
-  content:"";display:inline-block;vertical-align:.2em;width:11px;height:3px;
-  margin-inline-end:3px;border-radius:3px;background:var(--spm-ink)
-}
+.pv-dashboard .dash-separator {font-weight:400;margin-inline-end:4px}
 .pv-dashboard .dash-win {color:var(--dash-good);font-weight:600}
 @container dashboard (width < 500px) {
   .pv-dashboard .dash-note {flex-basis:100%}
-  .pv-dashboard .dash-note::before {display:none}
+  .pv-dashboard .dash-separator {display:none}
 }
 #dash-detail {
   min-width:0;overflow-wrap:anywhere;container:details / inline-size;

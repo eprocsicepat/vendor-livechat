@@ -103,7 +103,7 @@ html[data-portal-theme=dark] #root :is(.portal-chat,.portal-topics) {
 #root .portal-topics[data-view=list] .topic-list>button>span {margin:0;line-height:1.4;gap:6px}
 #root .portal-topics[data-view=list] .topic-list>button>.topic-summary {margin-top:2px;color:var(--spm-muted)}
 #root .portal-topics .topic-project {flex:0 0 auto;max-width:45%}
-#root .portal-topics .topic-separator {flex:none;width:11px;height:3px;border-radius:3px;background:var(--spm-ink)}
+#root .portal-topics .topic-separator {flex:none;font-weight:400}
 #root .portal-topics .topic-count {margin-left:auto;color:var(--spm-muted);font-weight:600}
 #root .portal-topics[data-view=cards]>section {
   flex:1 1 100%; width:100%;background:transparent;border:0;box-shadow:none;

@@ -138,8 +138,9 @@ def topics(p,sent):
     fits(p,'.portal-topics main','[aria-label="Kirim pesan"]')
     keyboard(p,'Tulis pesan topik')
     p.get_by_label('Tulis pesan topik').fill('Balasan uji')
-    p.get_by_label('Kirim pesan',exact=True).click()
-    p.locator(".portal-topics main").get_by_text('Balasan uji',exact=True).first.wait_for()
+    with p.expect_response(lambda r: r.request.method=='POST' and '/api/topics/t0/messages' in r.url):
+        p.get_by_label('Kirim pesan',exact=True).click()
+    p.locator('.portal-topics [data-message-id="2"]').get_by_text('Balasan uji',exact=True).wait_for()
     assert sent==['Balasan uji','topic'],sent
     p.get_by_label('Buka info topik').click()
     p.get_by_label('Tutup info topik').wait_for()
@@ -158,6 +159,7 @@ def topics(p,sent):
     assert items.first.locator('.bi-pin-angle-fill').count()==1
     assert items.nth(2).locator('.topic-status').inner_text()=='Closed'
     assert items.first.locator('.topic-summary .topic-project').inner_text()=='Kantor'
+    assert items.first.locator('.topic-summary .topic-separator').inner_text()=='-'
     assert '0 pesan' in items.nth(1).inner_text()
     assert 'Topik privat / terkunci' in items.nth(3).inner_text()
     assert 'privat-terkunci' not in items.nth(3).inner_html()

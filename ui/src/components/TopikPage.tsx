@@ -426,7 +426,7 @@ export default function TopikPage({
                     <span className="topic-summary flex items-center gap-2">
                       {!gallery && t.projectName && <>
                         <span className="topic-project font-semibold truncate" title={t.projectName}>{t.projectName}</span>
-                        <span className="topic-separator" aria-hidden="true"/>
+                        <span className="topic-separator" aria-hidden="true">-</span>
                       </>}
                       <span className="grow text-[0.72rem] text-[#495057] truncate" title={preview}>
                         {preview}
