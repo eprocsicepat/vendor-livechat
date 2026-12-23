@@ -12,7 +12,7 @@
   --pv-radius:var(--spm-radius,12px);
   --pv-caption:var(--spm-ui-size); --pv-label:var(--spm-ui-size);
   --pv-body:var(--spm-ui-size); --pv-field:var(--spm-ui-size);
-  --pv-subtitle:.875rem; --pv-title:1rem; --pv-total:1.0625rem;
+  --pv-subtitle:var(--spm-ui-size); --pv-title:var(--spm-ui-size); --pv-total:var(--spm-ui-size);
   --pv-ink:#202530;
   --pv-muted:#59697b;
   --pv-accent:#d91d3d;

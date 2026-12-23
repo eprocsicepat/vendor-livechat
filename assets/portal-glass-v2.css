@@ -228,7 +228,7 @@ body:has(>#root) { background:var(--spm-solid) }
 :root{
   --spm-ui-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --spm-ui-size:13px;
-  --spm-title-size:18px;
+  --spm-title-size:var(--spm-ui-size);
   --spm-gap-action:8px;
   --spm-gap:12px;
   --spm-pad:16px;
@@ -241,27 +241,23 @@ html body{
   letter-spacing:normal;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
   -webkit-text-size-adjust:100%;text-size-adjust:100%
 }
-html body :is(button,input,select,option,textarea,dialog,table,kbd,.font-sans,.font-mono){
+html body :is(button,input,select,option,textarea,dialog,table,kbd,code,pre,samp,.font-sans,.font-mono){
   font-family:var(--spm-ui-font)
 }
-/* Beberapa modul menentukan ukuran lewat utilitas atau deklarasi inline.
-   Samakan teks biasa tanpa menimpa ikon, lencana, dan angka KPI. */
-body :where(#root,#app,#stage-settings,#modal-root,.timeline,dialog,.portal-header,.in-workspace)
+/* Satu ukuran teks layar, termasuk isi judul, angka KPI dan lencana.
+   Pertahankan skala rem tata letak dan ukuran ikon. */
+body :where(#root,#app,#stage-settings,#modal-root,.timeline,.hero,dialog,.portal-header,.in-workspace)
   :where(button,label,legend,summary,select,input,textarea,option,p,span,small,li,th,td,dt,dd,kbd,a,
-         time,output,caption,blockquote,figcaption,strong,b,
-         .text-xs,.text-sm,.text-base,div[class*="text-["],.form-control,.btn,.muted,.alert):not(
-    h1,h2,h3,h4,h5,h6,:is(h1,h2,h3,h4,h5,h6) *,i,.bi,.icon,.badge,.badge *,
-    .dash-value,.dash-value>span:first-child,.stat-value,.kpi-value,.settings-avatar,
-    .sr-only,svg *,[aria-hidden=true]){
-  font-size:var(--spm-ui-size)!important
+         time,output,caption,blockquote,figcaption,strong,b,em,code,pre,samp,abbr,sub,sup,
+         h1,h2,h3,h4,h5,h6,.badge,.stat-value,.kpi-value,.dash-value,.settings-avatar,
+         .text-xs,.text-sm,.text-base,.text-lg,.text-xl,div[class*="text-["],.form-control,.btn,.muted,.alert):not(
+    i,.bi,.icon,.sr-only,svg *,[aria-hidden=true]){
+  font-size:var(--spm-ui-size)!important;
+  letter-spacing:normal
 }
 body :is(#root,#app,#stage-settings,#modal-root,.timeline,.hero,dialog) :is(h1,h2){
-  font-size:var(--spm-title-size);line-height:1.3;font-weight:700
+  line-height:1.4;font-weight:700
 }
-body :is(#root,#app,#stage-settings,#modal-root,.timeline,dialog) h3{font-size:15px;font-weight:600}
-#root .pv-dashboard .dash-value{font-size:22px}
+body :is(#root,#app,#stage-settings,#modal-root,.timeline,dialog) :is(h3,h4,h5,h6){font-weight:600}
+#root .pv-dashboard .dash-value{font-weight:700}
 #root #dash-detail td::before{font-size:var(--spm-ui-size)}
-/* Hindari zoom otomatis pada Safari iOS selama mengetik. */
-@supports (-webkit-touch-callout:none){
-  body :is(#root,#app,#stage-settings,#modal-root,.timeline,dialog) :is(input,select,textarea):focus{font-size:16px!important}
-}

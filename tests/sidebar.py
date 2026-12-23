@@ -125,7 +125,7 @@ def check(p,role,opened):
                   getComputedStyle(r).backgroundImage.includes('linear-gradient'),
                   !!active && getComputedStyle(active).backgroundColor!=='rgba(0, 0, 0, 0)']
         }""")
-        assert style==[True,'13px','10px','2px','16px',True,True],style
+        assert style==[True,'13px','13px','2px','16px',True,True],style
     elif desktop:
         assert status['titles'],status
         assert p.locator(HANDLE+' .pv-logo').evaluate("e=>getComputedStyle(e).backgroundImage.includes('spm-white')")

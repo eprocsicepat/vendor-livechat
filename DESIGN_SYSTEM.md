@@ -6,8 +6,8 @@ Gunakan ukuran dalam piksel CSS. Variabel bersama ditetapkan di `ui/public/porta
 
 | Elemen | Variabel | Acuan |
 | --- | --- | --- |
-| Teks umum, label, kolom input dan teks tombol | `--spm-ui-font`, `--spm-ui-size` | Font sistem sidebar, 13 px |
-| Judul halaman | `--spm-title-size` | 18 px |
+| Semua teks, termasuk judul, KPI, label, lencana, masukan dan tombol | `--spm-ui-font`, `--spm-ui-size` | Font sistem sidebar, 13 px |
+| Judul dan angka utama | `--spm-title-size` mengikuti `--spm-ui-size` | 13 px, tebal 600 atau 700 |
 | Ikon dan teks, kelompok aksi dan tombol filter | `--spm-gap-action` | 8 px |
 | Kolom, panel, jarak antarkartu | `--spm-gap` | 12 px |
 | Ruang dalam kartu dan tepi halaman | `--spm-pad` | 16 px, 12 px pada ruang sempit |
@@ -15,9 +15,11 @@ Gunakan ukuran dalam piksel CSS. Variabel bersama ditetapkan di `ui/public/porta
 | Sudut kartu biasa | `--spm-radius` | 12 px |
 | Ruang gulir akhir bila ada tombol menu melayang | `--spm-mobile-clearance` | 76 px ditambah area aman bawah perangkat |
 
-Pada layar sangat sempit, ruang luar 8 px dapat membantu menjaga tombol dan tabel tetap terjangkau. Pertahankan area sentuh besar untuk pemicu menu dan login seluler. Biarkan label dua baris memperbesar tinggi bila perlu. Ukuran ikon, angka KPI, lencana, kontrol dalam tab, tombol tabel, serta daftar virtual punya kebutuhan sendiri. `--spm-control` menyimpan warna.
+Pada layar sangat sempit, ruang luar 8 px dapat membantu menjaga tombol dan tabel tetap terjangkau. Pertahankan area sentuh besar untuk pemicu menu dan login seluler. Biarkan label dua baris memperbesar tinggi bila perlu. Pertahankan ukuran ikon dan tinggi baris virtual. `--spm-control` menyimpan warna.
 
 ## Penerapan
+
+- Bedakan hierarki teks dengan ketebalan. Periksa ukuran hasil render, termasuk judul dan peringkat RFQ setelah memilih penawaran, label otomatis tabel seluler, teks dalam dialog, placeholder, dan dokumen tertanam. Jaga ukuran dasar rem, ikon, dan gaya cetak.
 
 - Sejajarkan tepi kiri dan kanan panel utama. Gunakan satu sumber jarak di tiap baris atau kolom. Hindari penjumlahan gap dan margin antarelemen. Beri kolom fleksibel lebar minimum nol. Judul dan kategori panjang boleh turun baris tanpa menimpa kartu tetangga.
 - Untuk ruang percakapan, cek lebar aktual setelah dikurangi sidebar. Ukur daftar dan detail. Pertahankan baris virtual kontak staf 56 px. Jaga tombol kirim dan tombol menu melayang tidak bertumpuk.

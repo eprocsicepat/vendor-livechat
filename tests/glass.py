@@ -72,6 +72,15 @@ def summary(browser):
         actions=p.locator('.rfq-summary-actions button')
         actions.first.wait_for()
         assert actions.count()==2
+        # The selected RFQ has a separate title and ranking heading, absent from the list.
+        title=p.locator('section.no-print + main h2').first
+        rank=p.get_by_text('Peringkat Penawaran',exact=True).first
+        for heading in (title,rank):
+            heading.wait_for()
+            assert heading.evaluate("""e=>{
+              const s=getComputedStyle(e)
+              return s.fontSize==='13px' && Number(s.fontWeight)>=600
+            }""")
         assert actions.evaluate_all("""buttons=>buttons.every(b=>{
           const s=getComputedStyle(b)
           return s.backgroundColor==='rgb(255, 255, 255)' && s.color==='rgb(0, 0, 0)'
@@ -166,14 +175,14 @@ def routes(browser,w,h):
             elif key == 'timeline':
                 heading=target.locator('.hero h1').first
                 heading.wait_for()
-                assert heading.evaluate('e=>getComputedStyle(e).fontSize')=='18px'
+                assert heading.evaluate('e=>getComputedStyle(e).fontSize')=='13px'
             elif key == 'notifications':
                 target.locator('#stage-settings [data-setting="notification-help"]').click()
                 modal=target.locator('#modal-root .modal')
                 modal.wait_for()
                 assert modal.evaluate("""(e,font)=>[...e.querySelectorAll('h2,button,p')].every(node=>{
                     const c=getComputedStyle(node)
-                    return c.fontFamily===font && c.fontSize===(node.matches('h2')?'18px':'13px')
+                    return c.fontFamily===font && c.fontSize==='13px'
                 })""",family)
                 p.keyboard.press('Escape')
                 modal.wait_for(state='hidden')

@@ -1,4 +1,4 @@
-"""Inspect spacing in the built portal with network-isolated fixture data."""
+"""Inspect spacing and rendered text in the built portal with network-isolated fixture data."""
 import argparse
 import json
 import os
@@ -24,7 +24,23 @@ MEASURE = """panel=>{
     !e.matches('input,textarea,select') && ['clip','hidden'].includes(css(e).overflowX) && css(e).textOverflow!=='ellipsis');
   const sample=all('.dash-filters,.dash-cards,.topic-tools,.topic-list,.portal-chat aside>div.flex-wrap,.form-actions,.user-tools,.users-toolbar,.section-head,.timeline,.timeline .card,#stage-settings,.directory-filters,.crystal-stats,.crystal-project-grid,.settings-list,.settings-detail,.guide-actions,.pv-menu-group,#app .card,.support-admin-layout');
   const summary=e=>[short(e),css(e).columnGap,css(e).rowGap,css(e).padding];
-  return {viewport:[win.innerWidth,win.innerHeight],overflow:Math.max(0,root.scrollWidth-root.clientWidth),
+  // Measure the element that actually draws the text, including generated table labels.
+  const fonts={family:css(d.body).fontFamily,sizes:{},mismatches:[]};
+  function measureText(el,pseudo=''){
+    const s=win.getComputedStyle(el,pseudo||null);
+    if(pseudo==='::before' && ['none','normal','""'].includes(s.content))return;
+    fonts.sizes[s.fontSize]=(fonts.sizes[s.fontSize]||0)+1;
+    if((s.fontSize!=='13px'||s.fontFamily!==fonts.family)&&fonts.mismatches.length<6)
+      fonts.mismatches.push([short(el)+pseudo,s.fontSize,s.fontFamily]);
+  }
+  for(const el of d.querySelectorAll('body *')){
+    if(el.closest('svg,script,style,.bi,.icon,template')||!visible(el))continue;
+    if([...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())||
+       el.matches('input:not([type=hidden],[type=checkbox],[type=radio]),textarea,select'))measureText(el);
+    if(el.matches('input[placeholder],textarea[placeholder]'))measureText(el,'::placeholder');
+    if(el.matches('td[data-label],td[data-title]'))measureText(el,'::before');
+  }
+  return {typography:fonts,viewport:[win.innerWidth,win.innerHeight],overflow:Math.max(0,root.scrollWidth-root.clientWidth),
      controls:parts.length, clipped:bad.slice(0,8).map(short),cards:[...new Set([panel,...sample].map(e=>JSON.stringify(summary(e))))].map(s=>JSON.parse(s)).slice(0,28),
      heights:[...new Set(parts.filter(e=>e.innerText?.trim()&&rect(e).height>22&&rect(e).height<60).map(e=>round(rect(e).height)))].sort((a,b)=>a-b)};
 }"""
@@ -93,6 +109,9 @@ def audit(browser,role,w,h,out,baseline):
         target.first.wait_for()
         p.wait_for_timeout(150)
         record=target.first.evaluate(MEASURE)
+        if not baseline:
+            fonts=record['typography']
+            assert fonts['family']==sidebar_family and not fonts['mismatches'],(role,w,key,fonts)
         selectors={
             'dashboard':('.dash-filters',12),
             'reverse-auction':('section.no-print:has(+main)>div:first-child>div:last-child',8),
@@ -122,6 +141,7 @@ def audit(browser,role,w,h,out,baseline):
         assert not errors,(role,key,w,errors[:2])
     try:
         dashboard.fixture(p)
+        sidebar_family=p.locator(RAIL+' [data-menu] .pv-rail-name').first.evaluate('e=>getComputedStyle(e).fontFamily')
         keys=p.locator(RAIL+' [data-menu]:not([hidden])').evaluate_all('els=>els.map(e=>e.dataset.menu)')
         assert sorted(keys)==sorted(MENUS[role]),(role,keys)
         for key in keys:
