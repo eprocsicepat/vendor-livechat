@@ -387,6 +387,19 @@ export default function TopikPage({
             ) : (
               filteredTopics.map((t) => {
                 const isSelected = t.id === selectedTopicId;
+                const preview = t.canRead ? t.lastMessage || `${t.messageCount} pesan` : 'Topik privat / terkunci';
+                const status = (
+                  <span className={`topic-status shrink-0 text-[0.62rem] font-semibold px-1.5 py-0.5 rounded ${
+                    t.status === 'open' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    {t.status === 'open' ? 'Open' : 'Closed'}
+                  </span>
+                );
+                const privacy = t.isPrivate && (
+                  <span className="shrink-0 text-[0.62rem] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                    Privat
+                  </span>
+                );
                 return (
                   <button
                     key={t.id}
@@ -400,40 +413,36 @@ export default function TopikPage({
                     }`}
                   >
                     <span className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="flex items-center gap-1.5 min-w-0 grow">
                         {t.isPinned && <i className="bi bi-pin-angle-fill text-[#d01f3c] text-[0.7rem] shrink-0" />}
-                        <span className="text-[0.82rem] font-bold text-[#212529] truncate">{t.title}</span>
+                        <span className="text-[0.82rem] font-bold text-[#212529] truncate" title={t.title}>{t.title}</span>
                       </span>
-                      <span className="text-[0.68rem] text-[#6c757d] shrink-0 tabular-nums">{listTime(t.lastActivity)}</span>
+                      {!!t.lastActivity && <span className="text-[0.68rem] text-[#6c757d] shrink-0 tabular-nums">{listTime(t.lastActivity)}</span>}
+                      {!gallery && status}
                     </span>
-                    <span className="block text-[0.72rem] text-[#6c757d] truncate">
+                    {gallery && <span className="block text-[0.72rem] text-[#6c757d] truncate">
                       {t.projectName}
-                    </span>
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="text-[0.72rem] text-[#495057] truncate">
-                        {t.canRead ? t.lastMessage || `${t.messageCount} pesan` : 'Topik privat / terkunci'}
+                    </span>}
+                    <span className="topic-summary flex items-center gap-2">
+                      {!gallery && t.projectName && <>
+                        <span className="topic-project font-semibold truncate" title={t.projectName}>{t.projectName}</span>
+                        <span className="topic-separator" aria-hidden="true"/>
+                      </>}
+                      <span className="grow text-[0.72rem] text-[#495057] truncate" title={preview}>
+                        {preview}
                       </span>
+                      {!gallery && privacy}
                       {t.unreadCount > 0 && (
                         <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-[#d01f3c] text-white text-[0.65rem] font-bold inline-flex items-center justify-center">
-                          {t.unreadCount}
+                          {t.unreadCount}<span className="sr-only"> pesan belum dibaca</span>
                         </span>
                       )}
                     </span>
-                    <span className="flex items-center gap-1.5 pt-0.5">
-                      <span
-                        className={`text-[0.62rem] font-semibold px-1.5 py-0.5 rounded ${
-                          t.status === 'open' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {t.status === 'open' ? 'Open' : 'Closed'}
-                      </span>
-                      {gallery && t.canRead && <span className="topic-count">{t.messageCount} pesan</span>}
-                      {t.isPrivate && (
-                        <span className="text-[0.62rem] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
-                          Privat
-                        </span>
-                      )}
-                    </span>
+                    {gallery && <span className="flex items-center gap-1.5 pt-0.5">
+                      {status}
+                      {t.canRead && <span className="topic-count">{t.messageCount} pesan</span>}
+                      {privacy}
+                    </span>}
                   </button>
                 );
               })

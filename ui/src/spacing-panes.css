@@ -69,6 +69,10 @@
     border-radius:var(--pane-radius);
     overflow-wrap:anywhere;
   }
+  #root .portal-topics[data-view=list] .topic-list>button {
+    padding-block:10px var(--action-gap);
+    padding-inline-end:var(--action-gap);
+  }
 
   #root .portal-topics [aria-labelledby=create-topic-title] {padding:var(--pane-pad)}
   #root .portal-topics [aria-labelledby=create-topic-title] :is(h2,form>*:not(:last-child)) {

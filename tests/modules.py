@@ -26,6 +26,8 @@ def fixture(page,role):
                project_name='Kantor' if i%2==0 else 'Logistik',project_id='p'+str(i%2),project_status='open',
                last_activity=now,created_at=now,can_read=i!=3,is_private=i==3,is_pinned=i==0,
                message_count=17,last_message='privat-terkunci' if i==3 else 'Cek spesifikasi dan lokasi pengiriman.') for i in range(12)]
+    topics[1].update(last_activity=None,last_message=None,message_count=0)
+    topics[4].update(unread_count=12,last_message='A'*150)
     sent = []
     def chat(r):
         if r.request.method=='POST':
@@ -150,8 +152,26 @@ def topics(p,sent):
     p.get_by_role('button',name='Daftar',exact=True).click()
     p.reload()
     p.locator('.portal-topics[data-view=list]').wait_for()
+    items=p.locator(CARD)
+    items.first.wait_for()
+    assert items.first.locator(':scope > span:first-child .topic-status').inner_text()=='Open'
+    assert items.first.locator('.bi-pin-angle-fill').count()==1
+    assert items.nth(2).locator('.topic-status').inner_text()=='Closed'
+    assert items.first.locator('.topic-summary .topic-project').inner_text()=='Kantor'
+    assert '0 pesan' in items.nth(1).inner_text()
+    assert 'Topik privat / terkunci' in items.nth(3).inner_text()
+    assert 'privat-terkunci' not in items.nth(3).inner_html()
+    assert '12' in items.nth(4).locator('.topic-summary').inner_text()
+    assert items.evaluate_all("""cards=>cards.every(c=>c.children.length===2 &&
+        c.offsetHeight<=70 && c.scrollWidth<=c.clientWidth+1 &&
+        [...c.children].every(row=>row.scrollWidth<=row.clientWidth+1))""")
+    items.first.press('Enter')
+    p.locator('[data-active-topic="t0"]').wait_for()
+    p.get_by_label(back,exact=True).click()
+    items.first.wait_for()
     p.get_by_role('button',name='Kartu',exact=True).click()
     p.locator('.portal-topics[data-view=cards]').wait_for()
+    assert items.first.locator('.topic-count').inner_text()=='17 pesan'
 
 
 if __name__=='__main__':
