@@ -24,7 +24,7 @@ import type {
 import AppSidebar from './AppSidebar';
 
 const bidTaxLabel = (bid: AuctionBid) => bid.taxMode === "non_ppn" ? "Non PPN" : "PPN 11%";
-const vendorBidLimit = 3;
+const regularBidLimit = 2;
 
 interface ReverseAuctionPageProps {
   summaryPdfUrl?: string;
@@ -287,6 +287,10 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function bidBreakdown(count: number, negotiations = 0): string {
+  return negotiations ? `${count - negotiations} Bid + ${negotiations} Nego` : `${count} Bid`;
+}
+
 function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
   const esc = escapeHtml;
   const best = auction.bids[0];
@@ -305,7 +309,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
     ['Batas Penawaran', batas],
     ['Ditutup Pada', closedAt],
     ['Vendor Diundang', String(auction.vendors.length)],
-    ['Total Penawaran', String(totalBids)],
+    ['Total Penawaran', bidBreakdown(totalBids, auction.bids.reduce((sum, b) => sum + (b.negotiationCount ?? 0), 0))],
     ['Pilihan pajak', 'PPN 11% atau Non PPN'],
     ['Subtotal penawaran terbaik', best?.excl ?? '—'],
     [best ? bidTaxLabel(best) : 'Pajak', best?.ppn ?? '—'],
@@ -321,7 +325,7 @@ function buildSummaryHtml(auction: ReverseAuction, userName: string): string {
             <td class="num">${esc(b.excl)}</td>
             <td class="num">${bidTaxLabel(b)} · ${esc(b.ppn)}</td>
             <td class="num bold">${esc(b.incl)}</td>
-            <td class="num">${b.count}</td>
+            <td class="num">${bidBreakdown(b.count, b.negotiationCount)}</td>
             <td>${esc(b.time)}</td>
           </tr>`
         )
@@ -874,13 +878,22 @@ export default function ReverseAuctionPage({
   const submitted = selectedAuction?.myBidSubmissions ?? (onSubmitAuctionBid
     ? selectedAuction?.bidCount
     : selectedAuction?.bids.find(b => b.vendor === `${userRoleLabel} - ${userName}`)?.count) ?? 0;
-  const remainingBids = Math.max(0, vendorBidLimit - submitted);
-  // Never carry a PDF or a pending confirmation to another RFQ or revision.
+  const isNegotiation = !!selectedAuction?.extension;
+  const quotaReady = !onSubmitAuctionBid || !!selectedAuctionDetails;
+  const remainingBids = !quotaReady ? 0 : isNegotiation
+    ? (submitted >= 1 && submitted <= regularBidLimit && !selectedAuction?.myNegotiationUsed ? 1 : 0)
+    : Math.max(0, regularBidLimit - submitted);
+  const needsConfirmation = isNegotiation || !submitted;
+  const quotaLabel = !quotaReady ? 'Memeriksa riwayat…'
+    : isNegotiation ? (remainingBids ? 'Kesempatan nego 1 kali' : submitted ? 'Jatah nego habis' : 'Belum ada penawaran awal')
+    : remainingBids ? `Sisa ${remainingBids} dari ${regularBidLimit} penawaran`
+    : submitted > regularBidLimit ? 'Jatah habis' : 'Batas 2 penawaran tercapai';
+  // Never carry a PDF or a pending confirmation to another RFQ, revision or window.
   useEffect(() => {
     setBidMode(false);
     setBidDocFile(null);
     setBidError('');
-  }, [selectedAuction?.id, selectedAuction?.rfq]);
+  }, [selectedAuction?.id, selectedAuction?.rfq, selectedAuction?.extension?.eventId]);
   // Update controls at the deadline, without rendering the entire list on every tick.
   const biddingOpen = useSyncExternalStore(
     selectedAuction?.status === 'Live' ? clock.subscribe : noTicks,
@@ -1323,7 +1336,7 @@ export default function ReverseAuctionPage({
       showToast('Ukuran PDF maksimal 5 MB.');
       return;
     }
-    if (!submitted && !confirmed) {
+    if (needsConfirmation && !confirmed) {
       firstBidDialog.current?.showModal();
       return;
     }
@@ -1416,7 +1429,7 @@ export default function ReverseAuctionPage({
     setBidMode(false);
     setBidDocFile(null);
     setBidItemPrices({});
-    showToast('Penawaran berhasil dikirim ke peringkat lelang!');
+    showToast(isNegotiation ? 'Harga nego berhasil dikirim.' : 'Penawaran berhasil dikirim ke peringkat lelang!');
   };
 
   const handleDownloadSummaryText = () => {
@@ -1454,7 +1467,7 @@ export default function ReverseAuctionPage({
       `Nama File: ${bid.file}`,
       `ID Lelang: ${selectedAuction.id} (${selectedAuction.title})`,
       `Vendor: ${bid.vendor}`,
-      `Peringkat Saat Ini: #${bid.rank} (${bid.count}x bid)`,
+      `Peringkat Saat Ini: #${bid.rank} (${bidBreakdown(bid.count, bid.negotiationCount)})`,
       `Waktu Kirim: ${bid.time}`,
       `Harga Excl. PPN: ${bid.excl}`,
       `PPN 11%: ${bid.ppn}`,
@@ -2158,7 +2171,7 @@ export default function ReverseAuctionPage({
                 >
                   <i className="bi bi-arrow-left" />
                 </button>
-                <h2 className="m-0 text-base font-bold text-slate-900 flex-1">Ajukan Penawaran</h2>
+                <h2 className="m-0 text-base font-bold text-slate-900 flex-1">{isNegotiation ? 'Ajukan Nego' : 'Ajukan Penawaran'}</h2>
                 <button
                   type="button"
                   onClick={() => setBidMode(false)}
@@ -2177,10 +2190,10 @@ export default function ReverseAuctionPage({
                     <strong className="text-slate-900">{selectedAuction.title}</strong>
                   </p>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700" role="status">
-                    <strong>{remainingBids ? `Penawaran ke-${submitted + 1} dari ${vendorBidLimit}` : 'Batas penawaran tercapai'}</strong>
-                    <span className="block mt-1">{remainingBids
-                      ? 'Maksimal 3 kali per vendor untuk RFQ ini, termasuk saat diperpanjang. Penawaran berikutnya harus lebih rendah.'
-                      : 'Anda sudah menggunakan seluruh kesempatan untuk RFQ ini.'}</span>
+                    <strong>{remainingBids && !isNegotiation ? `Penawaran ke-${submitted + 1} dari ${regularBidLimit}` : quotaLabel}</strong>
+                    <span className="block mt-1">{!remainingBids ? 'Periksa riwayat RFQ sebelum melanjutkan.'
+                      : isNegotiation ? 'Anda diundang untuk nego melalui Perpanjangan Terbatas. Harga harus lebih rendah dari penawaran terakhir Anda.'
+                      : 'Harga berikutnya harus lebih rendah. Nego hanya tersedia satu kali melalui undangan Perpanjangan Terbatas.'}</span>
                   </div>
                   {bidHasItems ? (
                     <div className="space-y-2">
@@ -2292,14 +2305,14 @@ export default function ReverseAuctionPage({
                       disabled={bidPending || !biddingOpen || !remainingBids}
                       className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer disabled:opacity-50"
                     >
-                      {bidPending ? 'Mengirim…' : !remainingBids ? 'Batas tercapai' : biddingOpen ? 'Kirim Penawaran' : 'Waktu penawaran habis'}
+                      {bidPending ? 'Mengirim…' : !remainingBids ? 'Batas tercapai' : !biddingOpen ? 'Waktu penawaran habis' : isNegotiation ? 'Kirim Nego' : 'Kirim Penawaran'}
                     </button>
                   </div>
                 </fieldset>
               </form>
-              {submitted === 0 && <dialog ref={firstBidDialog} aria-labelledby="first-bid-title" aria-describedby="first-bid-terms"
+              {needsConfirmation && remainingBids > 0 && <dialog ref={firstBidDialog} aria-labelledby="first-bid-title" aria-describedby="first-bid-terms"
                 className="m-auto w-[min(92vw,28rem)] max-h-[90dvh] overflow-auto rounded-xl bg-white p-4 text-slate-900 text-sm shadow-xl backdrop:bg-slate-900/40 [overflow-wrap:anywhere]">
-                <h3 id="first-bid-title" className="m-0 font-bold">Kirim penawaran pertama?</h3>
+                <h3 id="first-bid-title" className="m-0 font-bold">{isNegotiation ? 'Kirim harga nego?' : 'Kirim penawaran pertama?'}</h3>
                 <p className="mt-2 font-semibold">{selectedAuction.id} · {selectedAuction.title}</p>
                 <dl className="my-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
                   <dt>Vendor</dt><dd className="text-right">{userRoleLabel}</dd>
@@ -2308,12 +2321,13 @@ export default function ReverseAuctionPage({
                   <dt className="font-bold">Total</dt><dd className="text-right font-bold">{formatMoney(previewIncl)}</dd>
                   <dt>Dokumen PDF</dt><dd className="text-right">{bidDocFile?.name}</dd>
                 </dl>
-                <p id="first-bid-terms" className="leading-relaxed">Setiap vendor dapat mengirim maksimal <strong>3 penawaran per RFQ</strong>.
-                  {' '}Setelah penawaran pertama tersimpan, Anda masih bisa mengirim <strong>2 kali</strong> dengan harga lebih rendah. Perpanjangan waktu tidak menambah kesempatan.</p>
+                <p id="first-bid-terms" className="leading-relaxed">{isNegotiation
+                  ? <>Ini <strong>satu-satunya kesempatan nego</strong> untuk RFQ ini. Harga harus lebih rendah dari penawaran terakhir Anda. Setelah terkirim, harga tidak dapat diajukan lagi.</>
+                  : <>Setiap vendor dapat mengirim maksimal <strong>2 penawaran per RFQ</strong>. Harga berikutnya harus lebih rendah. Setelah 1 atau 2 penawaran, Anda bisa <strong>nego 1 kali</strong> jika diundang melalui Perpanjangan Terbatas.</>}</p>
                 <div className="mt-4 flex flex-wrap justify-end gap-2">
                   <button type="button" className="min-h-10 rounded-lg border px-4" onClick={() => firstBidDialog.current?.close()}>Batal</button>
                   <button type="button" className="min-h-10 rounded-lg bg-[#d01f3c] text-white px-4 font-semibold"
-                    onClick={() => void handleSubmitBid(true)}>Ya, kirim penawaran</button>
+                    disabled={!biddingOpen || bidPending} onClick={() => void handleSubmitBid(true)}>{isNegotiation ? 'Ya, kirim nego' : 'Ya, kirim penawaran'}</button>
                 </div>
               </dialog>}
             </div>
@@ -2339,7 +2353,7 @@ export default function ReverseAuctionPage({
                       <span>{selectedAuction.deadline}</span>
                       {selectedAuction.extension && (
                         <span className="font-semibold text-emerald-700">
-                          Perpanjangan terbatas{selectedAuction.extension.vendorIds && ` · ${selectedAuction.extension.vendorIds.length} vendor`}
+                          Perpanjangan terbatas · Nego{selectedAuction.extension.vendorIds && ` · ${selectedAuction.extension.vendorIds.length} vendor`}
                         </span>
                       )}
                     </div>
@@ -2363,7 +2377,7 @@ export default function ReverseAuctionPage({
                           selectedAuction.status === 'Live' ? (
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-xs font-semibold text-slate-600" role="status">
-                                {remainingBids ? `Sisa ${remainingBids} dari ${vendorBidLimit} penawaran` : 'Batas 3 penawaran tercapai'}
+                                {quotaLabel}
                               </span>
                               <button
                                 type="button"
@@ -2371,7 +2385,7 @@ export default function ReverseAuctionPage({
                                 disabled={!biddingOpen || !remainingBids || bidPending}
                                 className="px-3.5 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer whitespace-nowrap disabled:opacity-50"
                               >
-                                + Ajukan Penawaran
+                                {isNegotiation ? '+ Ajukan Nego' : '+ Ajukan Penawaran'}
                               </button>
                             </div>
                           ) : (
@@ -2428,7 +2442,7 @@ export default function ReverseAuctionPage({
                       <>
                         <button type="button" disabled={!selectedAuctionDetails} onClick={() => setExtending(true)}
                           className="no-print rounded-lg bg-[#d01f3c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#bb1a35] disabled:opacity-50">
-                          <i className="bi bi-clock-history mr-1" aria-hidden="true" />Perpanjang RFQ
+                          <i className="bi bi-clock-history mr-1" aria-hidden="true" />Perpanjang RFQ untuk Nego
                         </button>
                         {extending && selectedAuctionDetails && (
                           <AuctionExtension key={selectedAuction.id} auction={selectedAuction} onClose={() => setExtending(false)}
@@ -2577,7 +2591,7 @@ export default function ReverseAuctionPage({
                       <div className="py-3.5 @min-[32rem]:py-0 @min-[32rem]:pl-4">
                         <span className="text-[11px] text-slate-500">{vendorFinalResult ? 'Jumlah bid saya' : 'Total Bid Masuk'}</span>
                         <div className="tabular-nums text-base sm:text-lg font-bold text-slate-900 mt-0.5">
-                          {totalBidCount} Bid
+                          {bidBreakdown(totalBidCount, selectedAuction.bids.reduce((sum, b) => sum + (b.negotiationCount ?? 0), 0))}
                         </div>
                       </div>
                     </div>
@@ -2707,7 +2721,7 @@ export default function ReverseAuctionPage({
                                   Bid
                                 </span>
                                 <span className="tabular-nums font-semibold text-slate-800">
-                                  {b.count}
+                                  {bidBreakdown(b.count, b.negotiationCount)}
                                 </span>
                               </div>
 
@@ -2774,7 +2788,7 @@ export default function ReverseAuctionPage({
                                   <td className="px-4 py-4 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
                                     {b.incl}
                                   </td>
-                                  <td className="px-4 py-4 text-center">{b.count}</td>
+                                  <td className="px-4 py-4 text-center">{bidBreakdown(b.count, b.negotiationCount)}</td>
                                   <td className="px-4 py-4 text-slate-500 whitespace-nowrap">
                                     {b.time}
                                   </td>

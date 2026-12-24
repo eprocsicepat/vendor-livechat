@@ -52,6 +52,7 @@ export interface AuctionBid {
   ppn: string;
   incl: string;
   count: number;
+  negotiationCount?: number;
   time: string;
   file: string;
   bidId?: string;
@@ -76,6 +77,7 @@ export type InvitedVendorStatus =
 export interface AuctionVendorItem {
   id?: string;
   active?: boolean;
+  canNegotiate?: boolean;
   name: string;
   status: InvitedVendorStatus;
   confirmedAt?: string;
@@ -109,7 +111,7 @@ export interface ReverseAuction {
   rfq: string;
   title: string;
   status: AuctionStatus;
-  extension?: { deadline: number; vendorIds?: string[] } | null;
+  extension?: { deadline: number; eventId: string; vendorIds?: string[] } | null;
   everExtended?: boolean;
   secondsLeft: number;
   deadline: string;
@@ -123,6 +125,7 @@ export interface ReverseAuction {
   discussions: AuctionDiscussionMessage[];
   bidCount?: number;
   myBidSubmissions?: number;
+  myNegotiationUsed?: boolean;
   listTotals?: { bids: number; invitedVendors: number };
   myParticipation?: boolean;
   vendorCount?: number;

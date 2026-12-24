@@ -20,7 +20,7 @@ export default function AuctionExtension({ auction, extend, onClose }: Props) {
     dialog.current?.showModal();
   }, []);
 
-  const invited = auction.vendors.flatMap(v => v.id && v.active !== false ? [{ id: v.id, name: v.name }] : []);
+  const invited = auction.vendors.flatMap(v => v.id && v.active !== false && v.canNegotiate ? [{ id: v.id, name: v.name }] : []);
   const chosen = invited.filter(v => selected.includes(v.id));
   const query = search.trim().toLowerCase();
   const visible = review ? chosen : invited.filter(v => v.name.toLowerCase().includes(query));
@@ -59,20 +59,21 @@ export default function AuctionExtension({ auction, extend, onClose }: Props) {
           <p className="mt-1 break-words text-slate-600">{auction.id} · {auction.title}</p>
         </div>
         {review ? (
-          <p>Hanya {chosen.length} vendor berikut yang dapat mengajukan penawaran mulai sekarang hingga{' '}
+          <p>Hanya {chosen.length} vendor berikut yang dapat mengirim harga nego satu kali hingga{' '}
             <strong>{new Date(deadline).toLocaleString('id-ID', {
               timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
             })} WIB</strong>.
           </p>
         ) : (
           <>
+            <p>Perpanjangan Terbatas memberi kesempatan nego satu kali per RFQ kepada vendor terpilih yang sudah mengirim 1 atau 2 penawaran. Membuka ulang sesi tidak menambah jatah.</p>
             <label className="block font-semibold">
               Batas waktu baru (WIB)
               <input type="datetime-local" required value={until} onChange={e => { setUntil(e.target.value); setError(''); }}
                 className="mt-1 block w-full min-w-0 rounded border border-slate-300 bg-white px-3 py-2 font-normal" />
             </label>
             <label className="block font-semibold">
-              Vendor yang boleh menawar <span className="font-normal text-slate-600">({chosen.length} dipilih)</span>
+              Undang vendor untuk nego <span className="font-normal text-slate-600">({chosen.length} dipilih)</span>
               <input type="search" value={search} onChange={e => setSearch(e.target.value)}
                 placeholder="Cari nama vendor atau PIC" className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 font-normal" />
             </label>
@@ -90,7 +91,7 @@ export default function AuctionExtension({ auction, extend, onClose }: Props) {
               )}
             </li>
           ))}
-          {!visible.length && <li className="p-3 text-slate-600">{invited.length ? 'Vendor tidak ditemukan.' : 'Tidak ada vendor aktif dalam daftar undangan.'}</li>}
+          {!visible.length && <li className="p-3 text-slate-600">{invited.length ? 'Vendor tidak ditemukan.' : 'Tidak ada vendor aktif yang memenuhi syarat nego.'}</li>}
         </ul>
         {stale && <p role="alert">Undangan berubah. <button type="button" className="underline" onClick={() => {
           setSelected(chosen.map(v => v.id));

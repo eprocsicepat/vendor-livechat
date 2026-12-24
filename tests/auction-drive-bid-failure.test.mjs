@@ -144,14 +144,21 @@ test('a vendor can submit and read the complete PDF during a Drive outage and ar
   // Smaller PDFs use the inline storage path, including when credentials are invalid.
   tokenState='invalid_client';
   const small=Buffer.from('%PDF-1.7\nExample\n%%EOF');
+  // Fail before the second regular bid, while the vendor still has a slot.
+  // Saving a bid without its document would consume that slot and lose the offer.
+  await db.prepare("CREATE TRIGGER block_test_pdf BEFORE INSERT ON auction_bid_documents BEGIN SELECT RAISE(ABORT,'storage unavailable'); END").run();
+  await check(await submit('no-storage-002',small,90),500);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_bids').first()).n,1);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_bid_documents').first()).n,1);
+  assert.equal((await status()).pendingDocuments,0);
+  await db.prepare('DROP TRIGGER block_test_pdf').run();
   const inline = await check(await submit('inline-quote-02',small,90),201);
   const response=await app.fetch(origin+'/api/auctions/a/document?bid='+encodeURIComponent(inline.id),{headers:headers('admin')});
   assert.equal(response.status,200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()),small);
   assert.match((await status()).folderMessage,/konfigurasi/i);
-  // An unavailable local store must never acknowledge a bid without its document.
-  await db.prepare("CREATE TRIGGER block_test_pdf BEFORE INSERT ON auction_bid_documents BEGIN SELECT RAISE(ABORT,'storage unavailable'); END").run();
-  await check(await submit('no-storage-003',small,80),500);
+  await check(await submit('third-regular-003',small,80),409);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_bids').first()).n,2);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM auction_bid_documents').first()).n,2);
   assert.equal((await status()).pendingDocuments,1);
 });

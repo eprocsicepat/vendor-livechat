@@ -234,29 +234,40 @@ async function browserFixture(t) {
   return {runtime,origin,open,errors};
 }
 
-test('vendor confirms only the first bid, cancellation and HTML do not consume a slot', {
+test('vendor confirms the first bid and the invited negotiation, cancellation and HTML do not consume a slot', {
   skip: process.env.RFQ_BROWSER_TEST !== '1',
 }, async t => {
-  const {runtime,open,errors} = await browserFixture(t);
+  const {runtime,origin,open,errors} = await browserFixture(t);
   const db = await runtime.getD1Database('DB');
   await db.prepare("UPDATE auction_assignments SET acknowledged_at=NULL WHERE auction_id='a1'").run();
-  const {page} = await open('vendor');
+  await db.prepare("UPDATE users SET role='admin' WHERE id='procurement'").run();
+  const {page,context} = await open('vendor');
+  const admin = async (action,data) => {
+    const response = await context.request.post(origin+'/api/auctions/a1/'+action,{
+      headers:{origin,cookie:'vdp_session=local-procurement'},data
+    });
+    assert.equal(response.status(),200,await response.text());
+  };
   const start = page.getByRole('button',{name:/Ajukan Penawaran/});
   const send = page.getByRole('button',{name:'Kirim Penawaran',exact:true});
   const dialog = page.getByRole('dialog',{name:'Kirim penawaran pertama?'});
   const confirm = dialog.getByRole('button',{name:'Ya, kirim penawaran'});
   const count = () => db.prepare("SELECT count(*) AS n FROM auction_bids WHERE auction_id='a1'").first('n');
-  async function fill(amount) {
-    await start.click();
+  const nego = page.getByRole('button',{name:/Ajukan Nego/});
+  const sendNego = page.getByRole('button',{name:'Kirim Nego',exact:true});
+  async function fill(amount,negotiation=false) {
+    await (negotiation ? nego : start).click();
     await page.locator('#bid-amount-input').fill(String(amount));
     await page.locator('#bid-doc-input').setInputFiles({name:'dummy.pdf',mimeType:'application/pdf',
       buffer:Buffer.from('%PDF-1.7\n% Test only\n%%EOF\n')});
-    await send.click();
+    await (negotiation ? sendNego : send).click();
   }
   let posts = 0;
   page.on('request',r => {if(r.method()==='POST' && /\/a1\/(ack|bid)$/.test(r.url())) posts++;});
-  await page.getByText('Sisa 3 dari 3 penawaran').waitFor();
+  await page.getByText('Sisa 2 dari 2 penawaran').waitFor();
   await fill(1500000);
+  await dialog.getByText('2 penawaran per RFQ').waitFor();
+  await dialog.getByText('nego 1 kali').waitFor();
   await dialog.getByText('dummy.pdf').waitFor();
   await dialog.getByText(/1\.500\.000/).waitFor();
   await dialog.getByRole('button',{name:'Batal'}).click();
@@ -274,10 +285,6 @@ test('vendor confirms only the first bid, cancellation and HTML do not consume a
   await page.getByText(/Pengiriman belum terkonfirmasi/).waitFor();
   assert.equal(await count(),0);
   await page.getByText(/Terpilih: dummy.pdf/).waitFor();
-  await send.click();
-  await confirm.click();
-  await page.getByText('Sisa 2 dari 3 penawaran').waitFor();
-  assert.equal(await count(),1);
   // The Worker can commit a PDF before a gateway loses the response. A
   // deliberate retry of the untouched draft must return the same receipt.
   let savedId;
@@ -286,28 +293,90 @@ test('vendor confirms only the first bid, cancellation and HTML do not consume a
     savedId = (await accepted.json()).id;
     await route.fulfill({status:502,contentType:'text/html',body:'<html>Bad gateway</html>'});
   },{times:1});
-  await fill(1300000);
+  await send.click();
+  await confirm.click();
+  await page.getByText('Penawaran ke-2 dari 2').waitFor();
   await page.getByText(/Pengiriman belum terkonfirmasi/).waitFor();
-  assert.equal(await count(),2);
+  assert.equal(await count(),1);
   assert.ok(savedId);
   const replay = page.waitForResponse(r => r.url().endsWith('/api/auctions/a1/bid'));
   await send.click();
   const receipt = await replay;
   assert.equal(receipt.status(),200);
   assert.equal((await receipt.json()).id,savedId);
-  await page.getByText('Sisa 1 dari 3 penawaran').waitFor();
+  await page.getByText('Sisa 1 dari 2 penawaran').waitFor();
+  assert.equal(await count(),1);
+  await fill(1300000);
+  await page.getByText('Batas 2 penawaran tercapai').waitFor();
   assert.equal(await count(),2);
-  await fill(1200000);
-  await page.getByText('Batas 3 penawaran tercapai').waitFor();
-  assert.equal(await count(),3);
   assert.ok(await start.isDisabled());
   await page.reload();
-  await page.getByText('Batas 3 penawaran tercapai').waitFor();
+  await page.getByText('Batas 2 penawaran tercapai').waitFor();
   assert.ok(await start.isDisabled());
+  await admin('status',{status:'closed'});
+  await admin('extend',{vendorIds:['vendor'],deadline:Date.now()+3600000});
+  await page.reload();
+  await page.getByText('Kesempatan nego 1 kali').waitFor();
+  assert.equal(await start.count(),0);
+  await fill(1200000,true);
+  const approval = page.getByRole('dialog',{name:'Kirim harga nego?'});
+  await approval.getByText('dummy.pdf').waitFor();
+  await approval.getByRole('button',{name:'Batal'}).click();
+  assert.equal(await count(),2);
+  await sendNego.click();
+  await approval.getByRole('button',{name:'Ya, kirim nego'}).click();
+  await page.getByText('Jatah nego habis').waitFor();
+  assert.equal(await count(),3);
+  assert.ok(await nego.isDisabled());
+  await page.reload();
+  await page.getByText('Jatah nego habis').waitFor();
+  await page.getByText('2 Bid + 1 Nego',{exact:true}).first().waitFor();
+  assert.ok(await nego.isDisabled());
   await page.getByRole('button').filter({has:page.getByText('RFQ2',{exact:true})}).click();
-  await page.getByText('Sisa 3 dari 3 penawaran').waitFor();
+  await page.getByText('Sisa 2 dari 2 penawaran').waitFor();
   await fill(2000000);
   await dialog.waitFor();
+  assert.deepEqual(errors,[]);
+});
+
+test('admin can invite a vendor after one bid, with no fresh slot for exhausted vendors', {
+  skip: process.env.RFQ_BROWSER_TEST !== '1',
+}, async t => {
+  const {runtime,origin,open,errors} = await browserFixture(t);
+  const db = await runtime.getD1Database('DB');
+  await db.prepare("UPDATE users SET role='admin' WHERE id='procurement'").run();
+  await db.prepare("INSERT INTO auction_bids VALUES ('prior','a1','vendor',2500000,10)").run();
+  for (const id of ['none','exhausted']) {
+    await db.prepare("INSERT INTO users(id,username,name,password_hash,password_salt,role,created_at) VALUES(?,?,?,'fixture','fixture','vendor',1)").bind(id,id,id).run();
+    await db.prepare("INSERT INTO auction_assignments VALUES('a1',?,1)").bind(id).run();
+  }
+  for (let i=1; i<=3; i++) {
+    await db.prepare("INSERT INTO auction_bids VALUES (?,'a1','exhausted',?,?)").bind('old'+i,3000000-i,i).run();
+  }
+  const {page,context} = await open('procurement');
+  const closed = await context.request.post(origin+'/api/auctions/a1/status',{headers:{origin},data:{status:'closed'}});
+  assert.equal(closed.status(),200);
+  await page.reload();
+  await page.getByRole('button',{name:/Semua/}).first().click();
+  await page.getByRole('button').filter({has:page.getByText('RFQ1',{exact:true})}).click();
+  await page.getByRole('button',{name:/Perpanjang RFQ/}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox',{name:'vendor',exact:true}).check();
+  assert.equal(await dialog.getByRole('checkbox').count(),1);
+  // The input is in WIB, seven hours ahead of UTC. Set it to an hour from now.
+  await dialog.locator('input[type=datetime-local]').fill(new Date(Date.now()+8*3600000).toISOString().slice(0,16));
+  await dialog.getByRole('button',{name:'Lanjutkan'}).click();
+  await page.route('**/api/auctions/a1/extend',route => route.fulfill({
+    status:200,contentType:'text/html',body:'<!DOCTYPE html><title>Login</title>'
+  }),{times:1});
+  await dialog.getByRole('button',{name:'Perpanjang sekarang'}).click();
+  await dialog.getByText(/Perpanjangan belum terkonfirmasi/).waitFor();
+  await dialog.getByRole('button',{name:'Lanjutkan'}).click();
+  await dialog.getByRole('button',{name:'Perpanjang sekarang'}).click();
+  await dialog.waitFor({state:'hidden'});
+  const {page:vendor} = await open('vendor');
+  await vendor.getByText('Kesempatan nego 1 kali').waitFor();
+  assert.ok(await vendor.getByRole('button',{name:/Ajukan Nego/}).isEnabled());
   assert.deepEqual(errors,[]);
 });
 

@@ -142,8 +142,16 @@
     button.addEventListener("click", action); $("actions").append(button);
   }
 
-  function submittedBids(detail) {
-    return Math.max(detail.bids[0]?.bid_count || 0, detail.events.filter(event => event.type === "bid").length);
+  function bidQuota(detail) {
+    const submissions = detail.events.filter(event => event.type === "bid");
+    const used = Math.max(detail.bids[0]?.bid_count || 0, submissions.length);
+    const negotiation = !!detail.auction.extension;
+    const remaining = negotiation
+      ? (used >= 1 && used <= 2 && !submissions.some(e => e.negotiation) ? 1 : 0)
+      : Math.max(0, 2 - used);
+    const reason = negotiation ? (used ? "Jatah nego habis." : "Nego memerlukan penawaran awal.")
+      : used > 2 ? "Jatah habis." : "Batas 2 penawaran tercapai. Nego hanya melalui undangan Perpanjangan Terbatas.";
+    return { used, remaining, negotiation, reason };
   }
 
   function controls() {
@@ -166,21 +174,22 @@
     }
     $("operation").hidden = false;
     $("vendor-offer-requirements").hidden = false;
-    $("action-title").textContent = "Penawaran Anda";
+    const { remaining, negotiation, reason } = bidQuota(state.detail);
+    $("action-title").textContent = negotiation ? "Nego Anda" : "Penawaran Anda";
     const acknowledged = Boolean(assignment?.acknowledged_at);
-    const remaining = Math.max(0, 3 - submittedBids(state.detail));
     const help = document.createElement("p");
     if (!open) help.textContent = "Penerimaan penawaran sudah berakhir.";
-    else if (!remaining) help.textContent = "Batas 3 penawaran untuk RFQ ini sudah tercapai.";
+    else if (!remaining) help.textContent = reason;
     else if (!acknowledged) help.textContent = "Baca spesifikasi RFQ di atas dan konfirmasikan sebelum mengirim penawaran.";
     else if (auction.status === "live") help.textContent = bids.length ? "Masukkan harga yang lebih rendah dari penawaran terakhir Anda." : "RFQ sudah dikonfirmasi. Masukkan penawaran pertama Anda.";
     else help.textContent = "RFQ sudah dikonfirmasi. Penawaran tersedia saat Submit Penawaran berlangsung.";
-    if (open && remaining) help.textContent += " Sisa " + remaining + " dari 3 penawaran.";
+    if (open && remaining) help.textContent += negotiation ? " Kesempatan nego 1 kali." : " Sisa " + remaining + " dari 2 penawaran.";
     $("actions").append(help);
     if (!remaining) return;
     if (open && !acknowledged) addAction("Saya sudah membaca RFQ", async () => mutate("ack", {rfqVersion: auction.rfq_version, clientInfo: await collectClientInfo()}, "Konfirmasi RFQ tersimpan."), true);
     if (auction.status === "live" && acknowledged) {
       $("bid-form").hidden = false;
+      $("bid-form").querySelector('button[type="submit"]').textContent = negotiation ? "Kirim nego" : "Kirim penawaran";
       $("amount-label").textContent = "Penawaran Harga (" + auction.currency + " - Excl PPN)";
       const unit = String(1 / 10 ** digits(auction.currency));
       $("amount").step = unit; $("amount").min = unit;
@@ -193,7 +202,8 @@
     switch (event.type) {
       case "created": return "Sesi Submit Penawaran dibuat";
       case "ack": return "RFQ dikonfirmasi";
-      case "bid": return "Penawaran " + money(detail.amount, currency);
+      case "bid": return (event.negotiation ? "Nego " : "Penawaran ") + money(detail.amount, currency);
+      case "restricted_extension": return "Perpanjangan Terbatas untuk nego";
       case "lifecycle": return statusName(detail.from) + " → " + statusName(detail.to);
       case "extended": case "extension": return "Batas waktu diperpanjang";
       case "revision": case "revised": return "RFQ direvisi";
@@ -251,7 +261,8 @@
 
   function paintDetail(next) {
     const {auction, assignments = [], bids, events} = next;
-    const changed = state.detail?.auction.id !== auction.id;
+    const changed = state.detail?.auction.id !== auction.id || state.detail?.auction.rfq_version !== auction.rfq_version ||
+      state.detail?.auction.extension?.eventId !== auction.extension?.eventId;
     state.detail = next;
     $("detail").hidden = false;
     $("title").textContent = auction.title;
@@ -282,8 +293,13 @@
     }
     $("ranking-title").textContent = isStaff() ? "Peringkat penawaran" : "Penawaran terbaik Anda";
     $("participants").hidden = !isStaff();
+    const negotiations = new Map();
+    for (const e of events) {
+      if (e.type === "bid" && e.negotiation && !e.excluded) negotiations.set(e.actor_id, (negotiations.get(e.actor_id) || 0) + 1);
+    }
     table("bids", ["Peringkat", ...(isStaff() ? ["Vendor"] : []), "Excl. PPN", "PPN 11%", "Incl. PPN", "Bid", "Waktu"], bids.map(b =>
-      [b.rank, ...(isStaff() ? [b.vendor_name] : []), money(b.amount, auction.currency), money(ppnOf(b.amount), auction.currency), money(b.amount + ppnOf(b.amount), auction.currency), b.bid_count, dateTimeShort(b.created_at)]
+      [b.rank, ...(isStaff() ? [b.vendor_name] : []), money(b.amount, auction.currency), money(ppnOf(b.amount), auction.currency), money(b.amount + ppnOf(b.amount), auction.currency),
+        negotiations.has(b.vendor_id) ? `${b.bid_count - negotiations.get(b.vendor_id)} Bid + ${negotiations.get(b.vendor_id)} Nego` : b.bid_count, dateTimeShort(b.created_at)]
     ), "Belum ada penawaran.");
     $("bids").dataset.staff = isStaff() ? "1" : "0";
     if (isStaff()) {
@@ -746,8 +762,9 @@
   $("bid-form").onsubmit = async event => {
     event.preventDefault();
     const {auction, bids} = state.detail;
-    const used = submittedBids(state.detail);
-    if (used >= 3) return message("Batas 3 penawaran untuk RFQ ini sudah tercapai.", true);
+    const { used, remaining, negotiation, reason } = bidQuota(state.detail);
+    if (!remaining) return message(reason, true);
+    const extensionId = auction.extension?.eventId;
     const raw = $("amount").value;
     const [whole = "", ...fractionParts] = raw.split(",");
     const integer = whole.replace(/\D/g, "");
@@ -762,34 +779,41 @@
     const file = $("bid-document").files[0];
     if (file && (file.size > 5 * 1024 * 1024 || !/\.pdf$/i.test(file.name))) return message("Pilih PDF maksimal 5 MB.",true);
     const confirmed = await window.uiConfirm({
-      title: used ? "Kirim penawaran ini?" : "Kirim penawaran pertama?",
-      message: "Maksimal 3 penawaran per vendor per RFQ, termasuk saat diperpanjang. Penawaran berikutnya harus lebih rendah.",
+      title: negotiation ? "Kirim harga nego?" : used ? "Kirim penawaran ini?" : "Kirim penawaran pertama?",
+      message: negotiation ? "Ini satu-satunya kesempatan nego untuk RFQ ini. Harga harus lebih rendah dari penawaran terakhir Anda."
+        : "Maksimal 2 penawaran per vendor per RFQ. Harga berikutnya harus lebih rendah. Setelah 1 atau 2 penawaran, Anda bisa nego 1 kali jika diundang melalui Perpanjangan Terbatas.",
       amount: money(amount, auction.currency),
       amountNote: "Harga Excl PPN",
       rows: [
-        ["Penawaran", (used + 1) + " dari 3"],
+        negotiation ? ["Nego", "1 dari 1"] : ["Penawaran", (used + 1) + " dari 2"],
         ["Dokumen dasar harga", file ? file.name : "Tidak dilampirkan"],
         ["Batas penawaran", dateTime(auction.deadline)]
       ],
-      confirmText: "Kirim penawaran",
+      confirmText: negotiation ? "Kirim nego" : "Kirim penawaran",
       cancelText: "Batal"
     });
     if (!confirmed) return;
-    if (state.selected !== auction.id || state.detail?.auction.rfq_version !== auction.rfq_version || submittedBids(state.detail) !== used) {
+    const unchanged = () => state.selected === auction.id && state.detail?.auction.id === auction.id &&
+      state.detail.auction.rfq_version === auction.rfq_version && state.detail.auction.extension?.eventId === extensionId &&
+      bidQuota(state.detail).used === used;
+    if (!unchanged()) {
       return message("Submit Penawaran atau RFQ berubah. Periksa kembali penawaran Anda.", true);
     }
-    if (!pendingBid || pendingBid.fields.amount !== amount || pendingBid.fields.rfqVersion !== auction.rfq_version || pendingBid.file !== file) {
-      pendingBid = {fields: {amount, rfqVersion: auction.rfq_version, requestId: crypto.randomUUID()}, file};
+    if (!pendingBid || pendingBid.fields.amount !== amount || pendingBid.fields.rfqVersion !== auction.rfq_version ||
+        pendingBid.fields.extensionId !== extensionId || pendingBid.file !== file) {
+      pendingBid = {fields: {amount, rfqVersion: auction.rfq_version, requestId: crypto.randomUUID(),
+        ...(negotiation ? {negotiation:true, extensionId} : {})}, file};
     }
     let payload = pendingBid.fields;
     const clientInfo = await collectClientInfo();
+    if (pendingBid?.fields !== payload || !unchanged()) return message("RFQ berubah. Periksa kembali sebelum mengirim.", true);
     if (file) {
       payload = new FormData();
       for (const [key,value] of Object.entries(pendingBid.fields)) payload.append(key,value);
       payload.append("clientInfo", clientInfo);
       payload.append("document",file);
     } else payload = {...pendingBid.fields, clientInfo};
-    mutate("bid", payload, "Penawaran tersimpan.");
+    mutate("bid", payload, negotiation ? "Harga nego tersimpan." : "Penawaran tersimpan.");
   };
   $("picker").onchange = async event => {
     state.selected = event.target.value;

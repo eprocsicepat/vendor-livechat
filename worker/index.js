@@ -345,14 +345,18 @@ var completionField = `CASE WHEN a.status='closed' THEN CASE WHEN a.status_actor
   (SELECT e.created_at FROM auction_events e WHERE e.auction_id=a.id AND e.type='lifecycle'
    AND json_extract(e.detail,'$.to')='closed' ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1) END END AS completed_at`;
 var auctionSource = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id LEFT JOIN auction_extensions x ON x.auction_id=a.id";
-var auctionColumns = completionField + ",a.*,r.reference,r.title,r.specification,x.vendor_ids AS extension_vendors";
+var auctionColumns = completionField + ",a.*,r.reference,r.title,r.specification,x.vendor_ids AS extension_vendors,x.event_id AS extension_id";
 var auctionFields = "SELECT " + auctionColumns + " " + auctionSource;
+// A restricted window starts only after regular bidding closes. Its event
+// survives closing and reopening the window. Use insertion order, not request
+// timestamps, to classify historical bids without changing the ranking data.
+const firstNegotiationEvent = "(SELECT MIN(rowid) FROM auction_events WHERE auction_id=? AND type='restricted_extension')";
 function auctionForViewer(row, staff) {
   if (!row) return row;
-  const { extension_vendors, ...auction } = row;
+  const { extension_vendors, extension_id, ...auction } = row;
   if (!extension_vendors) return auction;
   const vendorIds = JSON.parse(extension_vendors);
-  auction.extension = staff ? { deadline: row.deadline, vendorIds } : { deadline: row.deadline };
+  auction.extension = { deadline: row.deadline, eventId: extension_id, ...(staff ? { vendorIds } : {}) };
   return auction;
 }
 function captureAudit(request, body) {
@@ -483,12 +487,13 @@ async function roomDetails(db, auction, user, staff) {
     FROM auction_current_assignments av JOIN users u ON u.id=av.vendor_id
     WHERE av.auction_id=? ${staff ? "" : "AND av.vendor_id=?"} ORDER BY u.name,av.vendor_id`).bind(...visible);
   const events = db.prepare(`SELECT e.*,u.name AS actor_name,d.filename,
+    CASE WHEN e.type='bid' AND e.rowid>${firstNegotiationEvent} THEN 1 ELSE 0 END AS negotiation,
     EXISTS(SELECT 1 FROM auction_events x WHERE x.id='excluded-bid:'||e.id AND x.type='bid_excluded') AS excluded
     FROM auction_events e LEFT JOIN users u ON e.actor_id=u.id
     LEFT JOIN auction_bid_documents d ON d.bid_id=e.id
     WHERE e.auction_id=? AND (e.type<>'discussion' OR NOT EXISTS(
       SELECT 1 FROM auction_events m WHERE m.id='removed:event:'||e.id AND m.type='vendor_post_removed'))
-    ${staff ? "" : "AND (e.actor_id=? OR e.type='lifecycle')"} ORDER BY e.created_at,e.rowid`).bind(...visible);
+    ${staff ? "" : "AND (e.actor_id=? OR e.type='lifecycle')"} ORDER BY e.created_at,e.rowid`).bind(auction.id, ...visible);
   const result = await db.batch([bids, assignments, events]);
   if (!staff && !result[1].results.length) return null;
   const marker = "\n%%RA-DATA%%";
@@ -636,7 +641,7 @@ async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Submit Penawaran sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
 }
 __name(acknowledge, "acknowledge");
-const maxVendorBids = 3;
+const regularBidLimit = 2;
 async function submitBid(db, auction, user, body, timestamp, env, file, audit2, ctx) {
   const auctionId = auction.id;
   const marker = "\n%%RA-DATA%%";
@@ -697,15 +702,30 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2, 
   }, "storedBid");
   if (staleSpecification) return await storedBid() ?? invalid("Spesifikasi barang berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
   if (auction.status === "closed") return await storedBid() ?? invalid("Waktu penawaran Anda sudah berakhir.", 409);
+  const negotiation = body.negotiation === true;
+  const phaseChanged = () => invalid("Tahap RFQ berubah. Muat ulang sebelum mengirim penawaran atau nego.", 409);
+  if (negotiation !== Boolean(auction.extension) ||
+      (negotiation && (!body.extensionId || body.extensionId !== auction.extension.eventId))) {
+    return await storedBid() ?? phaseChanged();
+  }
   try {
     // A master edit can change the specification without changing the formal RFQ version.
     const matchingRfq = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND a.rfq_version=? AND r.specification=?";
-    // Check the lifetime count in the write itself. Two tabs cannot spend the
-    // last slot together. Extensions and ranking corrections keep their history.
+    // Check the phase, invitation (also guarded by the DB trigger), and lifetime
+    // limits inside the write, including after a slow PDF upload or two tabs.
     const usedBids = "SELECT count(*) AS used FROM auction_bids WHERE auction_id=? AND vendor_id=?";
+    const allowed = negotiation
+      ? `EXISTS (SELECT 1 FROM auction_extensions x WHERE x.auction_id=a.id AND x.event_id=?)
+         AND (${usedBids}) BETWEEN 1 AND ?
+         AND NOT EXISTS (SELECT 1 FROM auction_bids b JOIN auction_events e ON e.id=b.id
+           WHERE b.auction_id=? AND b.vendor_id=? AND e.rowid>${firstNegotiationEvent})`
+      : `NOT EXISTS (SELECT 1 FROM auction_extensions x WHERE x.auction_id=a.id) AND (${usedBids}) < ?`;
+    const quotaArgs = negotiation
+      ? [body.extensionId, auctionId, user.id, regularBidLimit, auctionId, user.id, auctionId]
+      : [auctionId, user.id, regularBidLimit];
     const insert = db.prepare(`INSERT INTO auction_bids(id,auction_id,vendor_id,amount,created_at)
-      SELECT ?,a.id,?,?,? ${matchingRfq} AND (${usedBids}) < ?`)
-      .bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion, auction.specification, auctionId, user.id, maxVendorBids);
+      SELECT ?,a.id,?,?,? ${matchingRfq} AND ${allowed}`)
+      .bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion, auction.specification, ...quotaArgs);
     const statements = [insert];
     if (audit2) statements.push(auditInsert(db, auctionId, user.id, "bid", audit2, timestamp));
     if (file) {
@@ -724,7 +744,15 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2, 
       const existing = await storedBid();
       if (existing) return existing;
       const usage = await db.prepare(usedBids).bind(auctionId, user.id).first();
-      if (usage.used >= maxVendorBids) return invalid(`Batas ${maxVendorBids} penawaran untuk RFQ ini sudah tercapai.`, 409);
+      if (negotiation) {
+        if (!usage.used) return invalid("Nego memerlukan penawaran awal pada RFQ ini.", 409);
+        if (usage.used > regularBidLimit) return invalid("Jatah habis. Maksimal 2 penawaran dan 1 nego per RFQ.", 409);
+        const previous = await db.prepare(`SELECT 1 FROM auction_bids b JOIN auction_events e ON e.id=b.id
+          WHERE b.auction_id=? AND b.vendor_id=? AND e.rowid>${firstNegotiationEvent} LIMIT 1`).bind(auctionId, user.id, auctionId).first();
+        if (previous) return invalid("Kesempatan 1 kali nego untuk RFQ ini sudah digunakan.", 409);
+        return phaseChanged();
+      }
+      if (usage.used >= regularBidLimit) return invalid("Batas 2 penawaran tercapai. Nego hanya melalui undangan Perpanjangan Terbatas.", 409);
       return invalid("Data RFQ berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
     }
 
@@ -945,7 +973,8 @@ async function auctionApi(request, env, user, ctx) {
     if (!multipart) return submitBid(db, auction, user, body, timestamp, env, null, captureAudit(request, body));
     const form = await request.formData().catch(() => null);
     if (!form?.get("document")) return invalid("Dokumen tidak terbaca.");
-    const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), taxMode: form.get("taxMode"), items: form.get("items") };
+    const fields = { amount: Number(form.get("amount")), rfqVersion: Number(form.get("rfqVersion")), requestId: form.get("requestId"), clientInfo: form.get("clientInfo"), taxMode: form.get("taxMode"), items: form.get("items"),
+      negotiation: form.get("negotiation") === "true", extensionId: form.get("extensionId") };
     return submitBid(db, auction, user, fields, timestamp, env, form.get("document"), captureAudit(request, fields), ctx);
   }
   if (method === "POST" && action === "status") return staff ? changeStatus(db, auction, user, body?.status, timestamp) : deny();

@@ -73,7 +73,8 @@ function eventText(event, currency) {
   switch (event.type) {
     case "created": return "Sesi Submit Penawaran dibuat";
     case "ack": return "RFQ dikonfirmasi";
-    case "bid": return "Penawaran " + money(detail.amount, currency) + (event.excluded ? " (dikeluarkan dari peringkat)" : "");
+    case "bid": return (event.negotiation ? "Nego " : "Penawaran ") + money(detail.amount, currency) + (event.excluded ? " (dikeluarkan dari peringkat)" : "");
+    case "restricted_extension": return "Perpanjangan terbatas untuk nego";
     case "bid_excluded": return "Penawaran dikeluarkan dari peringkat dan perhitungan RFQ";
     case "vendor_post_removed": return "Postingan vendor dihapus dari Diskusi";
     case "lifecycle": return statusName(detail.from) + " -> " + statusName(detail.to);
@@ -141,6 +142,14 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
   const {auction, bids = [], assignments = [], events = [], audit = []} = detail;
   const final = Boolean(report);
   const results = final ? report.results : bids;
+  const negotiations = new Map();
+  for (const event of events) {
+    if (event.type === "bid" && event.negotiation && !event.excluded) {
+      negotiations.set(event.actor_id, (negotiations.get(event.actor_id) ?? 0) + 1);
+    }
+  }
+  const totalBids = results.reduce((total, r) => total + (r.bid_count || 0), 0);
+  const totalNego = results.reduce((total, r) => total + (negotiations.get(r.vendor_id) || 0), 0);
   const nonTaxable = new Set(events.filter(event => {
     if (event.type !== "bid") return false;
     try { return JSON.parse(event.detail)?.taxMode === "non_ppn"; } catch { return false; }
@@ -294,7 +303,7 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
     ["Batas penawaran", dateTime(auction.deadline)],
     ["Ditutup pada", report ? dateTime(report.report.closed_at) : closedEvent ? dateTime(closedEvent.created_at) : "—"],
     ["Vendor diundang", String(final ? results.length : assignments.length)],
-    ["Total penawaran", String(results.reduce((total, r) => total + (r.bid_count || 0), 0))],
+    ["Total penawaran", totalNego ? `${totalBids - totalNego} Bid + ${totalNego} Nego` : String(totalBids)],
     ["Pajak penawaran terbaik", bestBid ? taxLabel(bestBid) : "—"],
     ["Subtotal penawaran terbaik", best != null ? money(best, auction.currency) : "Belum ada penawaran"],
     ["Nominal pajak", bestBid ? money(totalsFor(bestBid).tax, auction.currency) : "—"],
@@ -524,13 +533,14 @@ export async function buildSummaryPdf({detail, report = null, userName, generate
       {label: "Excl. PPN", align: "right"},
       {label: "Pajak", align: "right", wrap: true},
       {label: "Incl. PPN", align: "right"},
-      {label: "Bid", align: "center"},
+      {label: totalNego ? "Bid + Nego" : "Bid", align: "center"},
       {label: "Waktu"},
     ],
     rows: results.map(r => [
       r.rank ?? "—", r.vendor_name,
       money(r.amount, auction.currency), r.amount == null ? "—" : taxLabel(r) + " · " + money(totalsFor(r).tax, auction.currency), money(totalsFor(r).total, auction.currency),
-      r.bid_count ?? "—", dateTimeShort(r.created_at ?? r.acknowledged_at),
+      negotiations.has(r.vendor_id) ? `${r.bid_count - negotiations.get(r.vendor_id)} + ${negotiations.get(r.vendor_id)}` : r.bid_count ?? "—",
+      dateTimeShort(r.created_at ?? r.acknowledged_at),
     ]),
   });
   y -= 7 * MM;

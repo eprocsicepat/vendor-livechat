@@ -155,6 +155,10 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   assert.equal(updated.auctions[0].status,'live');
   assert.equal(updated.selectedDetail.auction.deadline,deadline);
   assert.equal(updated.selectedDetail.auction.extension?.vendorIds,undefined);
+  const extensionId = updated.selectedDetail.auction.extension.eventId;
+  assert.ok(extensionId);
+  assert.equal(updated.auctions[0].extension.eventId,extensionId);
+  const negotiation = {rfqVersion:1,negotiation:true,extensionId};
   assert.equal((await poll('chosen',updated)).selectedDetail.unchanged,true);
   const admin = await request('admin','auctions/a');
   assert.deepEqual([...admin.auction.extension.vendorIds].sort(),extension.vendorIds);
@@ -177,16 +181,28 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   await request('procurement','auctions/a/vendors',{add:[],remove:['chosen']},[403,409]);
   await request('admin','auctions/a/vendors',{add:['outsider'],remove:[]},[403,409]);
   await request('second','auctions/a/ack',{rfqVersion:1});
+  // An invitation and acknowledgment alone cannot replace an initial offer.
+  await request('second','auctions/a/bid',{...negotiation,amount:95},409);
   await request('admin','auctions/a/vendors',{add:[],remove:['second']});
   await bid('second',95,404);
-  await bid('chosen',201,409);
+  await request('chosen','auctions/a/bid',{...negotiation,amount:201},409);
   const form = new FormData();
   form.set('rfqVersion','1');
   form.set('amount','120');
   form.set('requestId','selected-vendor-test');
   form.set('taxMode','non_ppn');
   form.set('document',new File(['%PDF-1.4\n%%EOF'],'bid.pdf',{type:'application/pdf'}));
+  form.set('extensionId',extensionId);
+  // An ordinary submission cannot silently use the vendor's only negotiation.
+  await request('chosen','auctions/a/bid',form,409);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM auction_bid_documents").first('n'),0);
+  form.set('negotiation','true');
   const receipt = await request('chosen','auctions/a/bid',form,201);
+  assert.equal((await request('chosen','auctions/a/bid',form)).id,receipt.id);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM auction_bid_documents").first('n'),1);
+  const negotiated = await request('chosen','auctions/a');
+  assert.deepEqual(negotiated.events.filter(e=>e.type==='bid').map(e=>e.negotiation),[0,1]);
+  await request('chosen','auctions/a/bid',{...negotiation,amount:110},409);
   await request('other','auctions/a/document?bid='+encodeURIComponent(receipt.id),undefined,404);
   await request('other','auctions/a/report',undefined,404);
   assert.equal((await request('other','dashboard')).activity[0].status,'closed');
@@ -204,22 +220,38 @@ test('only Superadmin can reopen a closed RFQ for current invitees and control t
   await extend('admin',{vendorIds:['other'],deadline:deadline+60_000});
   assert.deepEqual((await poll('chosen')).auctions,[]);
   await bid('chosen',90,404);
-  await bid('other',100);
+  const nextId = (await request('other','auctions/a')).auction.extension.eventId;
+  assert.ok(nextId);
+  assert.notEqual(nextId,extensionId);
+  await request('other','auctions/a/bid',{...negotiation,amount:100},409);
+  await request('other','auctions/a/bid',{...negotiation,extensionId:nextId,amount:100},201);
   const repeated = await poll('procurement');
   assert.equal(repeated.auctions.length,1);
   assert.equal(repeated.auctions[0].was_extended,1);
+  // Reinviting either vendor must not grant a fresh negotiation slot.
+  await request('admin','auctions/a/status',{status:'closed'});
+  await extend('admin',{vendorIds:['other','chosen'],deadline:deadline+120_000});
+  for (const vendor of ['chosen','other']) {
+    const reopened = await request(vendor,'auctions/a');
+    assert.deepEqual(reopened.events.filter(e=>e.type==='bid').map(e=>e.negotiation),[0,1]);
+    await request(vendor,'auctions/a/bid',{...negotiation,extensionId:reopened.auction.extension.eventId,amount:90},409);
+  }
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM auction_bids WHERE auction_id='a'").first('n'),4);
 });
 
 test('timeout permits a restricted extension, fixes its deadline and regenerates the final report at expiry', async t => {
   const {db,request,bid,poll} = await setup(t);
   await bid('other',200);
+  await bid('chosen',220);
   await db.prepare("UPDATE auctions SET deadline=1 WHERE id='a'").run();
   const deadline = Date.now() + 90_000;
   await request('admin','auctions/a/extend',{vendorIds:['chosen'],deadline});
-  await bid('chosen',100);
+  const extensionId = (await request('chosen','auctions/a')).auction.extension.eventId;
+  const negotiation = {rfqVersion:1,negotiation:true,extensionId};
+  await request('chosen','auctions/a/bid',{...negotiation,amount:100},201);
   const active = await poll('chosen');
   assert.equal(active.auctions[0].deadline,deadline,'normal automatic extensions cannot move the Superadmin deadline');
-  await bid('chosen',99,[403,404,409],deadline);
+  await request('chosen','auctions/a/bid',{...negotiation,amount:99},[403,404,409],deadline);
   const end = await poll('chosen',active);
   assert.equal(end.auctions[0].status,'closed');
   assert.equal((await poll('admin')).auctions[0].was_extended,1);

@@ -34,7 +34,7 @@ export function MenuGuide({open, setOpen, children}: {
 
 const examples = [
   {name:'Dashboard', icon:LayoutDashboard, text:'Di Dashboard, Anda bisa melihat ringkasan aktivitas pengadaan.'},
-  {name:'Submit Penawaran', icon:FileUp, text:'Setiap vendor bisa mengirim maksimal 3 penawaran per RFQ. Konfirmasikan penawaran pertama. Harga berikutnya harus lebih rendah.'},
+  {name:'Submit Penawaran', icon:FileUp, text:'Setiap vendor bisa submit maksimal 2 kali per RFQ. Setelah 1 atau 2 penawaran, vendor yang diundang lewat Perpanjangan Terbatas bisa nego 1 kali dengan harga lebih rendah.'},
   {name:'Live Chat', icon:MessageCircle, text:'Di Live Chat, Anda bisa mengobrol dengan tim Procurement.'},
 ];
 

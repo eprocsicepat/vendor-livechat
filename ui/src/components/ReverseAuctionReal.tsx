@@ -49,6 +49,7 @@ type AuctionRow = {
   extension_seconds: number;
   extension_limit: number;
   bid_count: number;
+  negotiated?: boolean;
   vendor_count: number;
   list_bid_count?: number;
   list_vendor_count?: number;
@@ -58,7 +59,7 @@ type AuctionRow = {
 
 type BidRow = { canCorrect?: boolean; bid_id: string; vendor_id: string; vendor_name: string; amount: number; created_at: number; bid_count: number; rank: number };
 type AssignmentRow = { vendor_id: string; vendor_name: string; acknowledged_at: number | null; active?: boolean };
-type EventRow = { excluded?: number; actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
+type EventRow = { excluded?: number; negotiation?: number; actor_id: string; id: string; type: string; created_at: number; detail: string; actor_name: string | null; filename: string | null };
 type QuestionRow = { alias?: string; id: string; vendor_id: string; vendor_name: string; question: string; created_at: number; answer: string | null; answered_at: number | null };
 type DiscussionRow = { alias?: string; id: string; actor_id: string; actor_name: string | null; actor_role: string | null; created_at: number; detail: string };
 type RoomDetail = { auction: AuctionRow; bids: BidRow[]; bidItemSpecifications: { code: string; spec: string | null }[]; assignments: AssignmentRow[]; events: EventRow[]; revision: string; serverTime: number };
@@ -212,7 +213,7 @@ function describeEvent(e: EventRow, currency: string, vendorNames: ReadonlyMap<s
     }
     case 'bid': {
       const amount = typeof detail.amount === 'number' ? formatAuctionMoney(detail.amount, currency) : '';
-      return e.excluded ? `Penawaran ${amount} · Dikeluarkan dari peringkat` : `Penawaran ${amount}`;
+      return `${e.negotiation ? 'Nego' : 'Penawaran'} ${amount}${e.excluded ? ' · Dikeluarkan dari peringkat' : ''}`;
     }
     case 'ack':
       return 'Konfirmasi penerimaan RFQ';
@@ -414,6 +415,8 @@ export default function ReverseAuctionReal({
         // Vendor history also includes submissions removed from the ranking.
         myBidSubmissions: isVendor ? Math.max(row.bid_count, detail?.auction.id === row.id
           ? detail.events.filter(e => e.type === 'bid' && e.actor_id === person.id).length : 0) : undefined,
+        myNegotiationUsed: isVendor && (row.negotiated || (detail?.auction.id === row.id &&
+          detail.events.some(e => e.type === 'bid' && e.actor_id === person.id && e.negotiation))),
         vendorCount: row.vendor_count,
         listTotals: {
           bids: row.list_bid_count ?? row.bid_count,
@@ -431,8 +434,17 @@ export default function ReverseAuctionReal({
   const selectedAuctionDetails = useMemo<AuctionDetailsPayload | undefined>(() => {
     if (!detail || detail.auction.id !== selectedUuid) return undefined;
     const fileByVendor: Record<string, string> = {};
+    // Excluded submissions use a slot, but stay out of the ranking totals.
+    const submissions = new Map<string, number>();
+    const negotiated = new Set<string>();
+    const rankedNegotiations = new Map<string, number>();
     for (const e of detail.events) {
-      if (e.type === 'bid' && !e.excluded && e.filename && e.actor_name) fileByVendor[e.actor_name] = e.filename;
+      if (e.type !== 'bid') continue;
+      submissions.set(e.actor_id, (submissions.get(e.actor_id) ?? 0) + 1);
+      if (e.negotiation) negotiated.add(e.actor_id);
+      if (e.excluded) continue;
+      if (e.negotiation) rankedNegotiations.set(e.actor_id, (rankedNegotiations.get(e.actor_id) ?? 0) + 1);
+      if (e.filename && e.actor_name) fileByVendor[e.actor_name] = e.filename;
     }
     const bidVendorIds = new Set(detail.bids.map((b) => b.vendor_id));
     const bids: AuctionBid[] = detail.bids.map((b) => {
@@ -459,6 +471,7 @@ export default function ReverseAuctionReal({
         ppn: formatAuctionMoney(tax, detail.auction.currency),
         incl: formatAuctionMoney(total, detail.auction.currency),
         count: b.bid_count,
+        negotiationCount: rankedNegotiations.get(b.vendor_id) ?? 0,
         time: formatDateTimeWIB(b.created_at),
         file: fileByVendor[b.vendor_name] ?? 'Penawaran_Vendor.pdf',
         bidId: b.bid_id,
@@ -468,6 +481,7 @@ export default function ReverseAuctionReal({
     });
     const vendors: AuctionVendorItem[] = detail.assignments.map((a) => ({
       id: a.vendor_id, name: a.vendor_name, active: a.active,
+      canNegotiate: [1, 2].includes(submissions.get(a.vendor_id) ?? 0) && !negotiated.has(a.vendor_id),
       status: bidVendorIds.has(a.vendor_id)
         ? 'Sudah Bid'
         : a.acknowledged_at
@@ -699,12 +713,14 @@ export default function ReverseAuctionReal({
       if (ack?.ok !== true) throw new Error('Konfirmasi RFQ belum diterima. Penawaran belum dikirim.');
     }
     // Keep the same ID for a manual retry of the same draft after a lost response.
-    const payload = JSON.stringify([uuid, person.id, rfqVersion, numericAmount, taxMode, items]);
+    const extensionId = auction.extension?.eventId;
+    const payload = JSON.stringify([uuid, person.id, rfqVersion, extensionId, numericAmount, taxMode, items]);
     if (pendingBid.current?.payload !== payload || pendingBid.current.file !== file) {
       pendingBid.current = { payload, file, requestId: crypto.randomUUID() };
     }
     const { requestId } = pendingBid.current;
-    const fields = { amount: numericAmount, taxMode, rfqVersion, requestId };
+    const fields = { amount: numericAmount, taxMode, rfqVersion, requestId,
+      ...(extensionId ? { negotiation: true, extensionId } : {}) };
     let body: FormData | string;
     if (file) {
       const form = new FormData();
@@ -724,7 +740,7 @@ export default function ReverseAuctionReal({
       pendingBid.current = null;
       // Keep the counter accurate even when the subsequent list refresh fails.
       if (response.status === 201) setRows(previous => previous.map(row => row.id === uuid
-        ? { ...row, bid_count: Math.max(row.bid_count, (auction.bidCount ?? 0) + 1) } : row));
+        ? { ...row, negotiated: !!extensionId, bid_count: Math.max(row.bid_count, (auction.bidCount ?? 0) + 1) } : row));
     }
     revisionRef.current = null;
     listRevisionRef.current = null;
@@ -827,7 +843,8 @@ export default function ReverseAuctionReal({
         } : undefined}
         onExtendAuction={person.role === 'admin' ? async (auction, vendorIds, deadline) => {
           const uuid = requireUuid(auction);
-          await apiJson('/api/auctions/' + encodeURIComponent(uuid) + '/extend', { vendorIds, deadline });
+          const result = await apiJson<{ok: boolean}>('/api/auctions/' + encodeURIComponent(uuid) + '/extend', { vendorIds, deadline });
+          if (result?.ok !== true) throw new Error('Perpanjangan belum terkonfirmasi. Periksa status RFQ sebelum mencoba lagi.');
           listRevisionRef.current = null;
           revisionRef.current = null;
           await refreshRef.current();
