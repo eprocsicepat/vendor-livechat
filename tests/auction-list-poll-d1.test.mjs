@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {readFileSync, readdirSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -194,9 +194,7 @@ test('idle RFQ polling skips the full list, next poll reflects bids and invitati
   }
 });
 
-test('two active browser tabs update on the next scheduled RFQ poll', {
-  skip: process.env.RFQ_BROWSER_TEST !== '1',
-}, async t => {
+async function browserFixture(t) {
   const require = createRequire(import.meta.url);
   const paths = [...require.resolve.paths('playwright'),path.join(path.dirname(process.execPath),'../node_modules')];
   const {chromium} = require(require.resolve('playwright',{paths}));
@@ -207,9 +205,11 @@ test('two active browser tabs update on the next scheduled RFQ poll', {
   const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   t.after(() => browser.close());
   const assets = path.join(root,'assets');
+  const build = path.join(root,'ui','dist');
   const errors = [];
   async function open(role) {
     const context = await browser.newContext({serviceWorkers:'block'});
+    await context.routeWebSocket('**/*', () => {});
     await context.addCookies([{name:'vdp_session',value:'local-'+role,url:origin}]);
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
@@ -218,7 +218,8 @@ test('two active browser tabs update on the next scheduled RFQ poll', {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname.startsWith('/api/')) return route.continue();
-      const file = path.join(assets,url.pathname === '/' ? 'index.html' : url.pathname);
+      const name = url.pathname === '/' ? 'index.html' : url.pathname;
+      const file = existsSync(path.join(build,name)) ? path.join(build,name) : path.join(assets,name);
       return route.fulfill({path:file}).catch(() => route.abort());
     });
     await page.goto(origin+'/?selected=a1#/reverse-auction');
@@ -230,6 +231,90 @@ test('two active browser tabs update on the next scheduled RFQ poll', {
     await row.click();
     return {page,row,context};
   }
+  return {runtime,origin,open,errors};
+}
+
+test('vendor confirms only the first bid, cancellation and HTML do not consume a slot', {
+  skip: process.env.RFQ_BROWSER_TEST !== '1',
+}, async t => {
+  const {runtime,open,errors} = await browserFixture(t);
+  const db = await runtime.getD1Database('DB');
+  await db.prepare("UPDATE auction_assignments SET acknowledged_at=NULL WHERE auction_id='a1'").run();
+  const {page} = await open('vendor');
+  const start = page.getByRole('button',{name:/Ajukan Penawaran/});
+  const send = page.getByRole('button',{name:'Kirim Penawaran',exact:true});
+  const dialog = page.getByRole('dialog',{name:'Kirim penawaran pertama?'});
+  const confirm = dialog.getByRole('button',{name:'Ya, kirim penawaran'});
+  const count = () => db.prepare("SELECT count(*) AS n FROM auction_bids WHERE auction_id='a1'").first('n');
+  async function fill(amount) {
+    await start.click();
+    await page.locator('#bid-amount-input').fill(String(amount));
+    await page.locator('#bid-doc-input').setInputFiles({name:'dummy.pdf',mimeType:'application/pdf',
+      buffer:Buffer.from('%PDF-1.7\n% Test only\n%%EOF\n')});
+    await send.click();
+  }
+  let posts = 0;
+  page.on('request',r => {if(r.method()==='POST' && /\/a1\/(ack|bid)$/.test(r.url())) posts++;});
+  await page.getByText('Sisa 3 dari 3 penawaran').waitFor();
+  await fill(1500000);
+  await dialog.getByText('dummy.pdf').waitFor();
+  await dialog.getByText(/1\.500\.000/).waitFor();
+  await dialog.getByRole('button',{name:'Batal'}).click();
+  await send.click();
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(posts,0);
+  await page.getByText(/Terpilih: dummy.pdf/).waitFor();
+  await page.route('**/api/auctions/a1/bid',route => route.fulfill({
+    status:200,contentType:'text/html',body:'<!DOCTYPE html><title>Login</title>'
+  }),{times:1});
+  await send.click();
+  await confirm.click();
+  await page.getByText(/Pengiriman belum terkonfirmasi/).waitFor();
+  assert.equal(await count(),0);
+  await page.getByText(/Terpilih: dummy.pdf/).waitFor();
+  await send.click();
+  await confirm.click();
+  await page.getByText('Sisa 2 dari 3 penawaran').waitFor();
+  assert.equal(await count(),1);
+  // The Worker can commit a PDF before a gateway loses the response. A
+  // deliberate retry of the untouched draft must return the same receipt.
+  let savedId;
+  await page.route('**/api/auctions/a1/bid',async route => {
+    const accepted = await route.fetch({maxRedirects:0});
+    savedId = (await accepted.json()).id;
+    await route.fulfill({status:502,contentType:'text/html',body:'<html>Bad gateway</html>'});
+  },{times:1});
+  await fill(1300000);
+  await page.getByText(/Pengiriman belum terkonfirmasi/).waitFor();
+  assert.equal(await count(),2);
+  assert.ok(savedId);
+  const replay = page.waitForResponse(r => r.url().endsWith('/api/auctions/a1/bid'));
+  await send.click();
+  const receipt = await replay;
+  assert.equal(receipt.status(),200);
+  assert.equal((await receipt.json()).id,savedId);
+  await page.getByText('Sisa 1 dari 3 penawaran').waitFor();
+  assert.equal(await count(),2);
+  await fill(1200000);
+  await page.getByText('Batas 3 penawaran tercapai').waitFor();
+  assert.equal(await count(),3);
+  assert.ok(await start.isDisabled());
+  await page.reload();
+  await page.getByText('Batas 3 penawaran tercapai').waitFor();
+  assert.ok(await start.isDisabled());
+  await page.getByRole('button').filter({has:page.getByText('RFQ2',{exact:true})}).click();
+  await page.getByText('Sisa 3 dari 3 penawaran').waitFor();
+  await fill(2000000);
+  await dialog.waitFor();
+  assert.deepEqual(errors,[]);
+});
+
+test('two active browser tabs update on the next scheduled RFQ poll', {
+  skip: process.env.RFQ_BROWSER_TEST !== '1',
+}, async t => {
+  const {origin,open,errors} = await browserFixture(t);
   const [staff,vendor] = await Promise.all(['procurement','vendor'].map(open));
   const nextPoll = view => view.page.waitForResponse(response => {
     const url = new URL(response.url());

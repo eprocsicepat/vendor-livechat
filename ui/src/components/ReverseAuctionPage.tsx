@@ -24,6 +24,7 @@ import type {
 import AppSidebar from './AppSidebar';
 
 const bidTaxLabel = (bid: AuctionBid) => bid.taxMode === "non_ppn" ? "Non PPN" : "PPN 11%";
+const vendorBidLimit = 3;
 
 interface ReverseAuctionPageProps {
   summaryPdfUrl?: string;
@@ -513,6 +514,10 @@ export default function ReverseAuctionPage({
   const [editMode, setEditMode] = useState(false);
   const [editReason, setEditReason] = useState('');
   const [bidMode, setBidMode] = useState(false);
+  const firstBidDialog = useRef<HTMLDialogElement>(null);
+  const sendingBid = useRef(false);
+  const [bidPending, setBidPending] = useState(false);
+  const [bidError, setBidError] = useState('');
   const [previewBid, setPreviewBid] = useState<AuctionBid | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [sendAttachmentsOpen, setSendAttachmentsOpen] = useState(false);
@@ -664,6 +669,7 @@ export default function ReverseAuctionPage({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (firstBidDialog.current?.open || sendingBid.current) return;
         setDriveModalOpen(false);
         setCreateMode(false);
         setEditMode(false);
@@ -865,6 +871,16 @@ export default function ReverseAuctionPage({
   }, [baseSelectedAuction, selectedAuctionDetails]);
 
   const lowestIncl = useMemo(() => lowestBidTotal(selectedAuction?.bids ?? []), [selectedAuction?.bids]);
+  const submitted = selectedAuction?.myBidSubmissions ?? (onSubmitAuctionBid
+    ? selectedAuction?.bidCount
+    : selectedAuction?.bids.find(b => b.vendor === `${userRoleLabel} - ${userName}`)?.count) ?? 0;
+  const remainingBids = Math.max(0, vendorBidLimit - submitted);
+  // Never carry a PDF or a pending confirmation to another RFQ or revision.
+  useEffect(() => {
+    setBidMode(false);
+    setBidDocFile(null);
+    setBidError('');
+  }, [selectedAuction?.id, selectedAuction?.rfq]);
   // Update controls at the deadline, without rendering the entire list on every tick.
   const biddingOpen = useSyncExternalStore(
     selectedAuction?.status === 'Live' ? clock.subscribe : noTicks,
@@ -943,6 +959,7 @@ export default function ReverseAuctionPage({
   const showDetail = inDetailMobile && (createMode || Boolean(selectedAuction));
 
   const handleSelectAuction = (id: string) => {
+    if (sendingBid.current) return;
     setCreateMode(false);
     setEditMode(false);
     setSelectedId(id);
@@ -1005,6 +1022,8 @@ export default function ReverseAuctionPage({
   };
 
   const openBidForm = () => {
+    if (sendingBid.current || !remainingBids) return;
+    setBidError('');
     setBidItemPrices({});
     setBidDocFile(null);
     const lowest = selectedAuction?.bids.length ? Math.min(...selectedAuction.bids.map(bid => bid.exclNumeric)) : 0;
@@ -1283,9 +1302,10 @@ export default function ReverseAuctionPage({
     showToast('Sesi Submit Penawaran berhasil dibuat.');
   };
 
-  const handleSubmitBid = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSubmitBid = async (confirmed = false) => {
+    if (sendingBid.current || !remainingBids) return;
     if (!selectedAuction || !biddingOpen || clock.remaining(selectedAuction, Date.now()) <= 0 || simulationRole !== 'vendor') return;
+    setBidError('');
     const numeric = bidTotalExcl;
     if (!pricesValid) {
       showToast('Periksa nominal penawaran. Masukkan bilangan bulat, misalnya 1.250.000.');
@@ -1303,13 +1323,23 @@ export default function ReverseAuctionPage({
       showToast('Ukuran PDF maksimal 5 MB.');
       return;
     }
+    if (!submitted && !confirmed) {
+      firstBidDialog.current?.showModal();
+      return;
+    }
+    firstBidDialog.current?.close();
     const fileName = bidDocFile.name;
     if (onSubmitAuctionBid) {
+      sendingBid.current = true;
+      setBidPending(true);
       try {
         await onSubmitAuctionBid(selectedAuction, numeric, fileName, bidDocFile, bidHasItems ? bidItems : undefined, taxMode);
       } catch (err) {
-        showToast((err as Error).message);
+        setBidError((err as Error).message);
         return;
+      } finally {
+        sendingBid.current = false;
+        setBidPending(false);
       }
     } else {
       const { tax: ppnVal, total: inclVal } = bidTotals(numeric, taxMode);
@@ -2122,6 +2152,7 @@ export default function ReverseAuctionPage({
                 <button
                   type="button"
                   onClick={() => setBidMode(false)}
+                  disabled={bidPending}
                   aria-label="Kembali ke detail"
                   className="@min-[48rem]:hidden text-slate-500 bg-transparent border-0 cursor-pointer text-base"
                 >
@@ -2131,18 +2162,26 @@ export default function ReverseAuctionPage({
                 <button
                   type="button"
                   onClick={() => setBidMode(false)}
+                  disabled={bidPending}
                   aria-label="Tutup form penawaran"
                   className="text-slate-400 hover:text-slate-700 bg-transparent border-0 cursor-pointer text-base"
                 >
                   <i className="bi bi-x-lg" />
                 </button>
               </header>
-              <form onSubmit={handleSubmitBid} className="flex-1 overflow-y-auto min-h-0">
-                <div className="max-w-2xl mx-auto p-4 sm:p-6 space-y-4 text-xs">
+              <form onSubmit={event => { event.preventDefault(); void handleSubmitBid(); }}
+                aria-busy={bidPending} className="flex-1 overflow-y-auto min-h-0">
+                <fieldset disabled={bidPending} className="min-w-0 max-w-2xl mx-auto p-4 sm:p-6 space-y-4 text-xs">
                   <p className="m-0 text-slate-600">
                     Vendor: <strong className="text-slate-900">{userRoleLabel}</strong> · Lelang:{' '}
                     <strong className="text-slate-900">{selectedAuction.title}</strong>
                   </p>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700" role="status">
+                    <strong>{remainingBids ? `Penawaran ke-${submitted + 1} dari ${vendorBidLimit}` : 'Batas penawaran tercapai'}</strong>
+                    <span className="block mt-1">{remainingBids
+                      ? 'Maksimal 3 kali per vendor untuk RFQ ini, termasuk saat diperpanjang. Penawaran berikutnya harus lebih rendah.'
+                      : 'Anda sudah menggunakan seluruh kesempatan untuk RFQ ini.'}</span>
+                  </div>
                   {bidHasItems ? (
                     <div className="space-y-2">
                       <p className="m-0 font-semibold">
@@ -2239,6 +2278,7 @@ export default function ReverseAuctionPage({
                       {bidDocFile ? `Terpilih: ${bidDocFile.name} (${(bidDocFile.size / 1024 / 1024).toFixed(2)} MB)` : 'Maksimal 5 MB. Pastikan dokumen memuat ketentuan penawaran.'}
                     </p>
                   </div>
+                  {bidError && <p role="alert" className="text-red-700 font-semibold">{bidError}</p>}
                   <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                     <button
                       type="button"
@@ -2249,14 +2289,33 @@ export default function ReverseAuctionPage({
                     </button>
                     <button
                       type="submit"
-                      disabled={!biddingOpen}
+                      disabled={bidPending || !biddingOpen || !remainingBids}
                       className="px-4 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer disabled:opacity-50"
                     >
-                      {biddingOpen ? 'Kirim Penawaran' : 'Waktu penawaran habis'}
+                      {bidPending ? 'Mengirim…' : !remainingBids ? 'Batas tercapai' : biddingOpen ? 'Kirim Penawaran' : 'Waktu penawaran habis'}
                     </button>
                   </div>
-                </div>
+                </fieldset>
               </form>
+              {submitted === 0 && <dialog ref={firstBidDialog} aria-labelledby="first-bid-title" aria-describedby="first-bid-terms"
+                className="m-auto w-[min(92vw,28rem)] max-h-[90dvh] overflow-auto rounded-xl bg-white p-4 text-slate-900 text-sm shadow-xl backdrop:bg-slate-900/40 [overflow-wrap:anywhere]">
+                <h3 id="first-bid-title" className="m-0 font-bold">Kirim penawaran pertama?</h3>
+                <p className="mt-2 font-semibold">{selectedAuction.id} · {selectedAuction.title}</p>
+                <dl className="my-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <dt>Vendor</dt><dd className="text-right">{userRoleLabel}</dd>
+                  <dt>Harga sebelum PPN</dt><dd className="text-right">{formatMoney(bidTotalExcl)}</dd>
+                  <dt>{taxMode === 'ppn' ? 'PPN 11%' : 'Non PPN'}</dt><dd className="text-right">{formatMoney(previewPpn)}</dd>
+                  <dt className="font-bold">Total</dt><dd className="text-right font-bold">{formatMoney(previewIncl)}</dd>
+                  <dt>Dokumen PDF</dt><dd className="text-right">{bidDocFile?.name}</dd>
+                </dl>
+                <p id="first-bid-terms" className="leading-relaxed">Setiap vendor dapat mengirim maksimal <strong>3 penawaran per RFQ</strong>.
+                  {' '}Setelah penawaran pertama tersimpan, Anda masih bisa mengirim <strong>2 kali</strong> dengan harga lebih rendah. Perpanjangan waktu tidak menambah kesempatan.</p>
+                <div className="mt-4 flex flex-wrap justify-end gap-2">
+                  <button type="button" className="min-h-10 rounded-lg border px-4" onClick={() => firstBidDialog.current?.close()}>Batal</button>
+                  <button type="button" className="min-h-10 rounded-lg bg-[#d01f3c] text-white px-4 font-semibold"
+                    onClick={() => void handleSubmitBid(true)}>Ya, kirim penawaran</button>
+                </div>
+              </dialog>}
             </div>
           ) : selectedAuction ? (
             <>
@@ -2302,14 +2361,19 @@ export default function ReverseAuctionPage({
                       <div className="flex flex-wrap items-center gap-1.5 no-print">
                         {simulationRole === 'vendor' ? (
                           selectedAuction.status === 'Live' ? (
-                            <button
-                              type="button"
-                              onClick={openBidForm}
-                              disabled={!biddingOpen}
-                              className="px-3.5 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                            >
-                              + Ajukan Penawaran
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-slate-600" role="status">
+                                {remainingBids ? `Sisa ${remainingBids} dari ${vendorBidLimit} penawaran` : 'Batas 3 penawaran tercapai'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={openBidForm}
+                                disabled={!biddingOpen || !remainingBids || bidPending}
+                                className="px-3.5 py-2 text-xs font-semibold bg-[#d01f3c] hover:bg-[#bb1a35] text-white rounded-lg border-0 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                              >
+                                + Ajukan Penawaran
+                              </button>
+                            </div>
                           ) : (
                             <span className="px-2.5 py-1.5 text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
                               {selectedAuction.status === 'Paused'

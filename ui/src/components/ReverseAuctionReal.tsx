@@ -261,6 +261,7 @@ export default function ReverseAuctionReal({
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
   const [discussionRows, setDiscussionRows] = useState<DiscussionRow[]>([]);
   const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
+  const pendingBid = useRef<{ payload: string; file?: File; requestId: string } | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [initialRef, setInitialRef] = useState<string | null>(null);
   const [masterItems, setMasterItems] = useState<MasterItem[]>([]);
@@ -410,6 +411,9 @@ export default function ReverseAuctionReal({
         ...parseAuctionSpec(detail?.auction.id === row.id ? detail.auction.specification : row.specification),
         createOptions: rowCreateOptions(row),
         bidCount: row.bid_count,
+        // Vendor history also includes submissions removed from the ranking.
+        myBidSubmissions: isVendor ? Math.max(row.bid_count, detail?.auction.id === row.id
+          ? detail.events.filter(e => e.type === 'bid' && e.actor_id === person.id).length : 0) : undefined,
         vendorCount: row.vendor_count,
         listTotals: {
           bids: row.list_bid_count ?? row.bid_count,
@@ -421,7 +425,7 @@ export default function ReverseAuctionReal({
         vendors: isVendor ? [{ name: person.name, status: row.bid_count > 0 ? 'Sudah Bid' as const : row.my_acknowledged_at != null ? 'RFQ Dikonfirmasi' as const : 'Menunggu konfirmasi' as const }] : [],
         discussions: [],
       })),
-    [rows, detail, serverTime, isVendor, person.name]
+    [rows, detail, serverTime, isVendor, person.name, person.id]
   );
 
   const selectedAuctionDetails = useMemo<AuctionDetailsPayload | undefined>(() => {
@@ -690,34 +694,45 @@ export default function ReverseAuctionReal({
     const uuid = requireUuid(auction);
     const rfqVersion = detail?.auction.id === uuid ? detail.auction.rfq_version : rows.find((r) => r.id === uuid)?.rfq_version;
     if (!rfqVersion) throw new Error('Versi RFQ belum termuat. Coba lagi.');
-    try {
-      await apiJson(`/api/auctions/${uuid}/ack`, { rfqVersion });
-    } catch {
-      // Sudah dikonfirmasi sebelumnya atau lelang berakhir; lanjutkan ke bid.
+    if (!rows.find(row => row.id === uuid)?.my_acknowledged_at) {
+      const ack = await apiJson<{ok: boolean}>(`/api/auctions/${uuid}/ack`, { rfqVersion });
+      if (ack?.ok !== true) throw new Error('Konfirmasi RFQ belum diterima. Penawaran belum dikirim.');
     }
-    const requestId = crypto.randomUUID();
-    const itemsJson = items?.length ? JSON.stringify(items) : null;
+    // Keep the same ID for a manual retry of the same draft after a lost response.
+    const payload = JSON.stringify([uuid, person.id, rfqVersion, numericAmount, taxMode, items]);
+    if (pendingBid.current?.payload !== payload || pendingBid.current.file !== file) {
+      pendingBid.current = { payload, file, requestId: crypto.randomUUID() };
+    }
+    const { requestId } = pendingBid.current;
+    const fields = { amount: numericAmount, taxMode, rfqVersion, requestId };
+    let body: FormData | string;
     if (file) {
       const form = new FormData();
-      form.set('taxMode', taxMode);
-      form.set('amount', String(numericAmount));
-      form.set('rfqVersion', String(rfqVersion));
-      form.set('requestId', requestId);
-      if (itemsJson) form.set('items', itemsJson);
+      for (const [name, value] of Object.entries(fields)) form.set(name, String(value));
+      if (items?.length) form.set('items', JSON.stringify(items));
       form.set('document', file, file.name);
-      const response = await fetch(`/api/auctions/${uuid}/bid`, { method: 'POST', body: form });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error((data as { error?: string } | null)?.error || 'Gagal mengirim penawaran.');
+      body = form;
     } else {
-      await apiJson(`/api/auctions/${uuid}/bid`, {
-        amount: numericAmount, taxMode,
-        rfqVersion,
-        requestId,
-        ...(itemsJson ? { items: itemsJson } : {}),
-      });
+      body = JSON.stringify({ ...fields, ...(items?.length ? { items } : {}) });
+    }
+    const response = await fetch(`/api/auctions/${uuid}/bid`, {
+      method: 'POST', body, headers: file ? undefined : { 'Content-Type': 'application/json' },
+    }).catch(() => null);
+    const result = await response?.json().catch(() => null);
+    const confirmed = response?.ok && result?.id === `${uuid}/${person.id}/${requestId}`;
+    if (confirmed) {
+      pendingBid.current = null;
+      // Keep the counter accurate even when the subsequent list refresh fails.
+      if (response.status === 201) setRows(previous => previous.map(row => row.id === uuid
+        ? { ...row, bid_count: Math.max(row.bid_count, (auction.bidCount ?? 0) + 1) } : row));
     }
     revisionRef.current = null;
+    listRevisionRef.current = null;
     await refreshRef.current();
+    if (!confirmed) {
+      if (!response?.ok && typeof result?.error === 'string') throw new Error(result.error);
+      throw new Error('Pengiriman belum terkonfirmasi. Periksa riwayat penawaran sebelum mencoba lagi.');
+    }
   };
 
   const handleSendAuctionDiscussion = async (auction: ReverseAuction, msg: AuctionDiscussionMessage) => {

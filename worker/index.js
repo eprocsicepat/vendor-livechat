@@ -636,6 +636,7 @@ async function acknowledge(db, auctionId, user, rfqVersion, timestamp, audit2) {
   return updated.meta.changes || existing.results[0]?.acknowledged_at ? reply({ ok: true }) : invalid("Submit Penawaran sudah berakhir atau RFQ telah direvisi. Muat ulang sebelum konfirmasi.", 409);
 }
 __name(acknowledge, "acknowledge");
+const maxVendorBids = 3;
 async function submitBid(db, auction, user, body, timestamp, env, file, audit2, ctx) {
   const auctionId = auction.id;
   const marker = "\n%%RA-DATA%%";
@@ -699,8 +700,12 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2, 
   try {
     // A master edit can change the specification without changing the formal RFQ version.
     const matchingRfq = "FROM visible_auctions a JOIN auction_rfqs r ON r.id=a.rfq_id WHERE a.id=? AND a.rfq_version=? AND r.specification=?";
+    // Check the lifetime count in the write itself. Two tabs cannot spend the
+    // last slot together. Extensions and ranking corrections keep their history.
+    const usedBids = "SELECT count(*) AS used FROM auction_bids WHERE auction_id=? AND vendor_id=?";
     const insert = db.prepare(`INSERT INTO auction_bids(id,auction_id,vendor_id,amount,created_at)
-      SELECT ?,a.id,?,?,? ${matchingRfq}`).bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion, auction.specification);
+      SELECT ?,a.id,?,?,? ${matchingRfq} AND (${usedBids}) < ?`)
+      .bind(id, user.id, body.amount, timestamp, auctionId, body.rfqVersion, auction.specification, auctionId, user.id, maxVendorBids);
     const statements = [insert];
     if (audit2) statements.push(auditInsert(db, auctionId, user.id, "bid", audit2, timestamp));
     if (file) {
@@ -710,13 +715,17 @@ async function submitBid(db, auction, user, body, timestamp, env, file, audit2, 
       const name = file.name.replace(/[\x00-\x1f/\\]/g, "_").slice(0, 150);
       await appendBidDocument(statements, db, id, name, file);
     }
-    if (taxMode === "non_ppn") statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.taxMode',?) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 ${matchingRfq})`).bind(taxMode, id, auctionId, body.rfqVersion, auction.specification));
+    if (taxMode === "non_ppn") statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.taxMode',?) WHERE id=? AND type='bid' AND changes()>0`).bind(taxMode, id));
     if (bidItems) {
-      statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND EXISTS (SELECT 1 ${matchingRfq})`).bind(JSON.stringify(bidItems), id, auctionId, body.rfqVersion, auction.specification));
+      statements.push(db.prepare(`UPDATE auction_events SET detail=json_set(COALESCE(detail,'{}'),'$.items',json(?)) WHERE id=? AND type='bid' AND changes()>0`).bind(JSON.stringify(bidItems), id));
     }
     const [result] = await db.batch(statements);
     if (!result.meta.changes) {
-      return await storedBid() ?? invalid("Data RFQ berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
+      const existing = await storedBid();
+      if (existing) return existing;
+      const usage = await db.prepare(usedBids).bind(auctionId, user.id).first();
+      if (usage.used >= maxVendorBids) return invalid(`Batas ${maxVendorBids} penawaran untuk RFQ ini sudah tercapai.`, 409);
+      return invalid("Data RFQ berubah. Periksa kembali spesifikasi terbaru sebelum mengirim penawaran.", 409);
     }
 
   } catch (error2) {

@@ -142,6 +142,10 @@
     button.addEventListener("click", action); $("actions").append(button);
   }
 
+  function submittedBids(detail) {
+    return Math.max(detail.bids[0]?.bid_count || 0, detail.events.filter(event => event.type === "bid").length);
+  }
+
   function controls() {
     const {auction, assignment, bids} = state.detail;
     const open = ["draft", "live", "paused"].includes(auction.status);
@@ -164,12 +168,16 @@
     $("vendor-offer-requirements").hidden = false;
     $("action-title").textContent = "Penawaran Anda";
     const acknowledged = Boolean(assignment?.acknowledged_at);
+    const remaining = Math.max(0, 3 - submittedBids(state.detail));
     const help = document.createElement("p");
     if (!open) help.textContent = "Penerimaan penawaran sudah berakhir.";
+    else if (!remaining) help.textContent = "Batas 3 penawaran untuk RFQ ini sudah tercapai.";
     else if (!acknowledged) help.textContent = "Baca spesifikasi RFQ di atas dan konfirmasikan sebelum mengirim penawaran.";
     else if (auction.status === "live") help.textContent = bids.length ? "Masukkan harga yang lebih rendah dari penawaran terakhir Anda." : "RFQ sudah dikonfirmasi. Masukkan penawaran pertama Anda.";
     else help.textContent = "RFQ sudah dikonfirmasi. Penawaran tersedia saat Submit Penawaran berlangsung.";
+    if (open && remaining) help.textContent += " Sisa " + remaining + " dari 3 penawaran.";
     $("actions").append(help);
+    if (!remaining) return;
     if (open && !acknowledged) addAction("Saya sudah membaca RFQ", async () => mutate("ack", {rfqVersion: auction.rfq_version, clientInfo: await collectClientInfo()}, "Konfirmasi RFQ tersimpan."), true);
     if (auction.status === "live" && acknowledged) {
       $("bid-form").hidden = false;
@@ -692,7 +700,8 @@
     $("operation").inert = true;
     let saved = false;
     try {
-      await api(url(id, action), body);
+      const result = await api(url(id, action), body);
+      if (action === "bid" && !result.id) throw new Error("Pengiriman belum terkonfirmasi. Periksa riwayat penawaran Anda.");
       saved = true;
       if (action === "bid") { $("amount").value = ""; $("bid-document").value = ""; pendingBid = null; }
       await refresh();
@@ -737,6 +746,8 @@
   $("bid-form").onsubmit = async event => {
     event.preventDefault();
     const {auction, bids} = state.detail;
+    const used = submittedBids(state.detail);
+    if (used >= 3) return message("Batas 3 penawaran untuk RFQ ini sudah tercapai.", true);
     const raw = $("amount").value;
     const [whole = "", ...fractionParts] = raw.split(",");
     const integer = whole.replace(/\D/g, "");
@@ -751,11 +762,12 @@
     const file = $("bid-document").files[0];
     if (file && (file.size > 5 * 1024 * 1024 || !/\.pdf$/i.test(file.name))) return message("Pilih PDF maksimal 5 MB.",true);
     const confirmed = await window.uiConfirm({
-      title: "Kirim penawaran ini?",
-      message: "Periksa kembali nilai penawaran dan dokumen pendukung sebelum dikirim.",
+      title: used ? "Kirim penawaran ini?" : "Kirim penawaran pertama?",
+      message: "Maksimal 3 penawaran per vendor per RFQ, termasuk saat diperpanjang. Penawaran berikutnya harus lebih rendah.",
       amount: money(amount, auction.currency),
       amountNote: "Harga Excl PPN",
       rows: [
+        ["Penawaran", (used + 1) + " dari 3"],
         ["Dokumen dasar harga", file ? file.name : "Tidak dilampirkan"],
         ["Batas penawaran", dateTime(auction.deadline)]
       ],
@@ -763,7 +775,7 @@
       cancelText: "Batal"
     });
     if (!confirmed) return;
-    if (state.selected !== auction.id || state.detail?.auction.rfq_version !== auction.rfq_version) {
+    if (state.selected !== auction.id || state.detail?.auction.rfq_version !== auction.rfq_version || submittedBids(state.detail) !== used) {
       return message("Submit Penawaran atau RFQ berubah. Periksa kembali penawaran Anda.", true);
     }
     if (!pendingBid || pendingBid.fields.amount !== amount || pendingBid.fields.rfqVersion !== auction.rfq_version || pendingBid.file !== file) {
