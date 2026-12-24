@@ -12,23 +12,38 @@ function check(valid, stage='format') {
   if (!valid) throw new Error(stage);
 }
 
-function unpack(encoded) {
+// The transport uses base64. Bound the compressed bytes independently from
+// the characters sent over the wire and the uncompressed JSON budget.
+const maxGzip=8_000_000;
+const maxEncoded=Math.ceil(maxGzip/3)*4;
+function size(valid, source, reason, actual, limit) {
+  if(valid) return;
+  console.warn('SAP payload limit',source,reason,actual,limit);
+  throw new Error('size');
+}
+
+function unpack(encoded,source) {
   check(typeof encoded==='string' && encoded.startsWith('H4sI') && encoded.length>=24);
-  check(encoded.length<=8_000_000, 'size');
+  size(encoded.length<=maxEncoded,source,'base64',encoded.length,maxEncoded);
   if (typeof Uint8Array.fromBase64==='function') return Uint8Array.fromBase64(encoded);
-  const binary=atob(encoded), bytes=new Uint8Array(binary.length);
-  for(let i=0;i<bytes.length;i++) bytes[i]=binary.charCodeAt(i);
-  return bytes;
+  const bytes=new Uint8Array(Math.ceil(encoded.length/4)*3);
+  let pos=0;
+  for(let start=0;start<encoded.length;start+=65536) {
+    const binary=atob(encoded.slice(start,start+65536));
+    for(let i=0;i<binary.length;i++) bytes[pos++]=binary.charCodeAt(i);
+  }
+  return bytes.subarray(0,pos);
 }
 
 // Split only the outer data/rows array. JSON.parse still validates every row
 // and the surrounding object. Keep quote and escape state across UTF-8 chunks.
-export function rowReader(field, limit, project) {
+export function rowReader(field, limit, project, source='fixture') {
   const rows=[];
   const key=new RegExp('"'+field+'"\\s*:\\s*$');
   let depth=0, quoted=false, escaped=false, prefix, part='', reading=false, metadata;
   function appendRow() {
-    check(rows.length<limit && part.length<=1_048_576,'size');
+    size(rows.length<limit,source,'rows',rows.length+1,limit);
+    size(part.length<=1_048_576,source,'row',part.length,1_048_576);
     const row=JSON.parse(part);
     check(row && typeof row==='object' && Array.isArray(row)===(field==='rows'),'report');
     rows.push(project(row,metadata));
@@ -72,7 +87,7 @@ export function rowReader(field, limit, project) {
         } else if(ch===125 || ch===93) depth--;
       }
       part+=chunk.slice(start);
-      check(part.length<=2_097_152,'size');
+      size(part.length<=2_097_152,source,reading?'partial-row':'metadata',part.length,2_097_152);
     },
     finish() {
       check(prefix!==undefined && !reading && depth===0 && !quoted);
@@ -86,31 +101,29 @@ export function rowReader(field, limit, project) {
 
 export async function decodePayload(encoded, source, project) {
   const [previous,maximum,count]=limits[source];
-  const bytes=unpack(encoded);
+  const bytes=unpack(encoded,source);
+  size(bytes.byteLength<=maxGzip,source,'gzip',bytes.byteLength,maxGzip);
   const expected=new DataView(bytes.buffer,bytes.byteOffset,bytes.length).getUint32(bytes.length-4,true);
-  if(!expected || expected>maximum) {
-    console.warn('SAP size rejected',source,expected,maximum);
-    throw new Error('size');
-  }
+  size(expected>0 && expected<=maximum,source,'declared',expected,maximum);
   const reader=new Response(bytes).body.pipeThrough(new DecompressionStream('gzip')).getReader();
   const decoder=new TextDecoder('utf-8',{fatal:true});
-  const parser=count ? rowReader(source==='SLA'?'rows':'data',count,project) : null;
+  const parser=count ? rowReader(source==='SLA'?'rows':'data',count,project,source) : null;
   let used=0, index='';
   try {
     for(;;) {
       const {done,value}=await reader.read();
       if(done) break;
       used+=value.byteLength;
-      check(used<=expected,'size');
+      size(used<=expected,source,'overflow',used,expected);
       const text=decoder.decode(value,{stream:true});
       if(parser) parser.write(text);
       else index+=text;
     }
-    check(used===expected,'size');
+    size(used===expected,source,'incomplete',used,expected);
     const tail=decoder.decode();
     if(parser) parser.write(tail);
     const result=parser ? parser.finish() : JSON.parse(index+tail);
-    if(used>previous) console.info('SAP large source decoded',source,used);
+    if(used>previous || encoded.length>8_000_000) console.info('SAP large source decoded',source,used);
     return result;
   } catch(error) {
     await reader.cancel().catch(()=>{});

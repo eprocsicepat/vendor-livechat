@@ -7,6 +7,23 @@ import {slaProjection} from '../worker/sla-report.mjs';
 const pack=value=>gzipSync(value).toString('base64');
 const identity=row=>row;
 
+test('base64 overhead does not reject a valid gzip under the compressed byte ceiling',async t=>{
+  const record=JSON.stringify({Item:10,note:'x'.repeat(8000)});
+  const raw='{"rows":800,"data":['+Array(800).fill(record).join(',')+']}';
+  const bytes=gzipSync(raw,{level:0});
+  const encoded=bytes.toString('base64');
+  assert.ok(encoded.length>8_000_000 && bytes.length<8_000_000);
+  const data=await decodePayload(encoded,'ME2N',row=>row.Item);
+  assert.equal(data.data.length,800);
+  assert.equal(data.data[799],10);
+  const warning=t.mock.method(console,'warn',()=>{});
+  const over='H4sI'+'A'.repeat(10_666_668);
+  await assert.rejects(decodePayload(over,'MB51',identity),/^Error: size$/);
+  assert.deepEqual(warning.mock.calls[0].arguments,['SAP payload limit','MB51','base64',over.length,10_666_668]);
+  assert.throws(()=>rowReader('data',1,identity,'MKVZ').write('{"data":[{},{"name":"private"}]}'),/size/);
+  assert.deepEqual(warning.mock.calls[1].arguments,['SAP payload limit','MKVZ','rows',2,1]);
+});
+
 test('source reader matches JSON.parse across escaped text, nested fields, metadata and split rows',async()=>{
   const source={before:{data:[1,2]},other:['data',']},['],data:[
     {'Item Text':'🚚 “A”, {"data":[ ]} \\ " },{ \r\n',note:[{a:1},'\\\\','"']},
