@@ -106,6 +106,39 @@ test('large published index, ME2N, MB51, MKVZ and SLA preserve the final row and
   assert.deepEqual(staff.data.values.map(r=>r.vendor_name),['Alpha Supplies']);
 });
 
+test('a master over 60,000 rows joins suppliers at the end without merging padded IDs',async t=>{
+  const files=await publication();
+  const data=Array.from({length:60_000},(_,i)=>({
+    Vendor:i===0?'INT-A1':String(200000+i),'Supplier Name':'internal-only '+i
+  }));
+  data.push({Vendor:'1','Supplier Name':'Other supplier'}, {Vendor:'001','Supplier Name':'Final Alpha'});
+  files[vendors]=gzipSync(JSON.stringify({data,rows:data.length})).toString('base64');
+  const get=portal(t,'big-master',files);
+  const staff=await get('summary','rows','staff');
+  assert.deepEqual(staff.data.values.map(r=>r.vendor_name).sort(),['Final Alpha','Other supplier']);
+  assert.equal(staff.data.sla.total,2);
+  const alpha=await get();
+  assert.equal(alpha.data.count,1);
+  assert.deepEqual(alpha.data.sla.rows.map(r=>r.supplier),['001 Alpha']);
+  const other=await get('orders',null,'other');
+  assert.deepEqual(other.data.map(r=>r.po_no),['10100000']);
+});
+
+test('the MKVZ filter still checks raw row counts, malformed endings and duplicate matches',async t=>{
+  const files=await publication();
+  const get=portal(t,'master-guards',files);
+  const match='{"Vendor":"001","Supplier Name":"Alpha"}';
+  const unused='{"Vendor":"900","Supplier Name":"internal-only"}';
+  for(const raw of [
+    '{"rows":1,"data":['+unused+','+match+']}',
+    '{"rows":1,"data":['+unused+',]}',
+    '{"rows":2,"data":['+match+','+match+']}'
+  ]) {
+    files[vendors]=gzipSync(raw).toString('base64');
+    assert.deepEqual(await get('summary','rows','alpha',503),{error:'SERVICE_UNAVAILABLE'});
+  }
+});
+
 test('missing or corrupt SLA never hides valid orders or substitutes MB51, and recovers on retry',async t=>{
   const files = await publication(), valid = files[sla];
   const get = portal(t,'retry',files);

@@ -4,7 +4,9 @@ const limits = {
   index: [512_000, 4_000_000],
   ME2N: [16_000_000, 64_000_000, 60_000],
   MB51: [6_000_000, 48_000_000, 150_000],
-  MKVZ: [3_000_000, 16_000_000, 60_000],
+  // The master includes suppliers with no PO. Bound the input by bytes and
+  // count scanned rows independently from the much smaller retained set.
+  MKVZ: [3_000_000, 16_000_000, 600_000],
   SLA: [24_000_000, 64_000_000, 100_000]
 };
 
@@ -37,16 +39,17 @@ function unpack(encoded,source) {
 
 // Split only the outer data/rows array. JSON.parse still validates every row
 // and the surrounding object. Keep quote and escape state across UTF-8 chunks.
-export function rowReader(field, limit, project, source='fixture') {
+export function rowReader(field, limit, project, source='data') {
   const rows=[];
   const key=new RegExp('"'+field+'"\\s*:\\s*$');
-  let depth=0, quoted=false, escaped=false, prefix, part='', reading=false, metadata;
+  let scanned=0, depth=0, quoted=false, escaped=false, prefix, part='', reading=false, metadata;
   function appendRow() {
-    size(rows.length<limit,source,'rows',rows.length+1,limit);
+    size(++scanned<=limit,source,'rows',scanned,limit);
     size(part.length<=1_048_576,source,'row',part.length,1_048_576);
     const row=JSON.parse(part);
     check(row && typeof row==='object' && Array.isArray(row)===(field==='rows'),'report');
-    rows.push(project(row,metadata));
+    const value=project(row,metadata);
+    if(source!=='MKVZ' || value!==null) rows.push(value);
     part='';
   }
   return {
@@ -77,7 +80,7 @@ export function rowReader(field, limit, project, source='fixture') {
           depth++;
         } else if(reading && depth===2 && (ch===44 || ch===93)) {
           part+=chunk.slice(start,i);
-          if(ch===44 || rows.length || part.trim()) appendRow();
+          if(ch===44 || scanned || part.trim()) appendRow();
           start=i+1;
           if(ch===93) {
             reading=false;
@@ -93,6 +96,7 @@ export function rowReader(field, limit, project, source='fixture') {
       check(prefix!==undefined && !reading && depth===0 && !quoted);
       const result=JSON.parse(prefix+'[]'+part);
       check(Array.isArray(result[field]) && !result[field].length);
+      if(field==='data') check(scanned>0 && result.rows===scanned,'report');
       result[field]=rows;
       return result;
     }

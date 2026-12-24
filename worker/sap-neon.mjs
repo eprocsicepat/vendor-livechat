@@ -52,8 +52,7 @@ const columns = {
   ME2N:['Purchasing Document','Item','Deletion indicator','Document Date','Name of Supplier',
     'Purchasing Group','Order Unit','Currency','Order Quantity','Delivery date','Short Text',
     'Item Text','Still to be delivered (qty)','Still to be invoiced (qty)','Net Price','Net Order Value'],
-  MB51:['Purchase order','Item','Posting Date','Movement type','Order Unit','Qty in order unit'],
-  MKVZ:['Vendor','Supplier Name']
+  MB51:['Purchase order','Item','Posting Date','Movement type','Order Unit','Qty in order unit']
 };
 function projection(source) {
   const fields=columns[source];
@@ -61,6 +60,27 @@ function projection(source) {
     const result={};
     for(const key of fields) if(Object.hasOwn(row,key)) result[key]=row[key];
     return result;
+  };
+}
+
+// MKVZ supplies display names only. Keep exact IDs from this publication's
+// ME2N, including leading zeros. The account mapping is checked separately.
+function supplierProjection(po) {
+  const needed=new Set();
+  for(const row of po) {
+    const id=String(row['Name of Supplier']??'').trim().split(/\s+/,1)[0];
+    if(id) needed.add(id);
+  }
+  const found=new Set();
+  return row=>{
+    const vendor=row.Vendor;
+    check(typeof vendor==='string' || Number.isFinite(vendor),'report');
+    const id=String(vendor).trim();
+    check(id && Object.hasOwn(row,'Supplier Name'),'report');
+    if(!needed.has(id)) return null;
+    check(!found.has(id),'report');
+    found.add(id);
+    return {Vendor:id,'Supplier Name':row['Supplier Name']};
   };
 }
 
@@ -109,9 +129,9 @@ async function loadSap(connection,url,database,now,entry) {
   const rows = [];
   for (const [i, key] of keys.entries()) {
     const source=reports[i].slice(0,4);
-    const file = await decodePayload(files.get(key),source,projection(source));
+    const project=source==='MKVZ' ? supplierProjection(rows[0]) : projection(source);
+    const file = await decodePayload(files.get(key),source,project);
     files.delete(key);
-    check(Array.isArray(file.data) && file.data.length === file.rows && file.rows > 0,'report');
     rows.push(file.data);
   }
   const lines = normalizeSap({po:rows[0], mb:rows[1], vendors:rows[2]});
