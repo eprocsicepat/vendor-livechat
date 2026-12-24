@@ -54,6 +54,19 @@ const columns=['Nomor PO','Tanggal PO','No','Short Text','Est Kirim','Tanggal Ki
   'Item Text','Material Document','Sumber GR'];
 const statuses=new Set(['On Time','Terlambat','Belum dinilai','Perlu verifikasi']);
 
+// Preserve column positions and discard unused values during decompression.
+// If the exporter put headers after the rows, publishedRows will project them.
+export function slaProjection() {
+  let keep;
+  return (row,metadata)=>{
+    if(!Array.isArray(metadata.headers)) return row;
+    keep??=[...columns,'Catatan GR'].map(name=>metadata.headers.indexOf(name)).filter(i=>i>=0);
+    const projected=[];
+    for(const i of keep) projected[i]=row[i];
+    return projected;
+  };
+}
+
 export function publishedRows(report,owners) {
   check(report?.name==='SLA Performance' && Array.isArray(report.headers) && Array.isArray(report.rows));
   const index=columns.map(name=>report.headers.indexOf(name));

@@ -1,0 +1,120 @@
+// Read one published gzip at a time. Limits apply to both its declared size
+// and the actual output. The byte count and source label are safe to log.
+const limits = {
+  index: [512_000, 4_000_000],
+  ME2N: [16_000_000, 64_000_000, 60_000],
+  MB51: [6_000_000, 48_000_000, 150_000],
+  MKVZ: [3_000_000, 16_000_000, 60_000],
+  SLA: [24_000_000, 64_000_000, 100_000]
+};
+
+function check(valid, stage='format') {
+  if (!valid) throw new Error(stage);
+}
+
+function unpack(encoded) {
+  check(typeof encoded==='string' && encoded.startsWith('H4sI') && encoded.length>=24);
+  check(encoded.length<=8_000_000, 'size');
+  if (typeof Uint8Array.fromBase64==='function') return Uint8Array.fromBase64(encoded);
+  const binary=atob(encoded), bytes=new Uint8Array(binary.length);
+  for(let i=0;i<bytes.length;i++) bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
+
+// Split only the outer data/rows array. JSON.parse still validates every row
+// and the surrounding object. Keep quote and escape state across UTF-8 chunks.
+export function rowReader(field, limit, project) {
+  const rows=[];
+  const key=new RegExp('"'+field+'"\\s*:\\s*$');
+  let depth=0, quoted=false, escaped=false, prefix, part='', reading=false, metadata;
+  function appendRow() {
+    check(rows.length<limit && part.length<=1_048_576,'size');
+    const row=JSON.parse(part);
+    check(row && typeof row==='object' && Array.isArray(row)===(field==='rows'),'report');
+    rows.push(project(row,metadata));
+    part='';
+  }
+  return {
+    write(chunk) {
+      let start=0;
+      for(let i=0;i<chunk.length;i++) {
+        const ch=chunk.charCodeAt(i);
+        if(quoted) {
+          if(escaped) escaped=false;
+          else if(ch===92) escaped=true;
+          else if(ch===34) quoted=false;
+          continue;
+        }
+        if(ch===34) quoted=true;
+        else if(ch===123 || ch===91) {
+          if(ch===91 && depth===1 && !reading) {
+            const before=part+chunk.slice(start,i);
+            if(key.test(before)) {
+              check(prefix===undefined);
+              prefix=before;
+              metadata=JSON.parse(prefix+'[]}');
+              check(Array.isArray(metadata[field]));
+              reading=true;
+              part='';
+              start=i+1;
+            }
+          }
+          depth++;
+        } else if(reading && depth===2 && (ch===44 || ch===93)) {
+          part+=chunk.slice(start,i);
+          if(ch===44 || rows.length || part.trim()) appendRow();
+          start=i+1;
+          if(ch===93) {
+            reading=false;
+            part='';
+            depth--;
+          }
+        } else if(ch===125 || ch===93) depth--;
+      }
+      part+=chunk.slice(start);
+      check(part.length<=2_097_152,'size');
+    },
+    finish() {
+      check(prefix!==undefined && !reading && depth===0 && !quoted);
+      const result=JSON.parse(prefix+'[]'+part);
+      check(Array.isArray(result[field]) && !result[field].length);
+      result[field]=rows;
+      return result;
+    }
+  };
+}
+
+export async function decodePayload(encoded, source, project) {
+  const [previous,maximum,count]=limits[source];
+  const bytes=unpack(encoded);
+  const expected=new DataView(bytes.buffer,bytes.byteOffset,bytes.length).getUint32(bytes.length-4,true);
+  if(!expected || expected>maximum) {
+    console.warn('SAP size rejected',source,expected,maximum);
+    throw new Error('size');
+  }
+  const reader=new Response(bytes).body.pipeThrough(new DecompressionStream('gzip')).getReader();
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  const parser=count ? rowReader(source==='SLA'?'rows':'data',count,project) : null;
+  let used=0, index='';
+  try {
+    for(;;) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      used+=value.byteLength;
+      check(used<=expected,'size');
+      const text=decoder.decode(value,{stream:true});
+      if(parser) parser.write(text);
+      else index+=text;
+    }
+    check(used===expected,'size');
+    const tail=decoder.decode();
+    if(parser) parser.write(tail);
+    const result=parser ? parser.finish() : JSON.parse(index+tail);
+    if(used>previous) console.info('SAP large source decoded',source,used);
+    return result;
+  } catch(error) {
+    await reader.cancel().catch(()=>{});
+    // Never pass native JSON errors (which can contain source text) to callers.
+    throw new Error(['size','report'].includes(error.message) ? error.message : 'format');
+  }
+}

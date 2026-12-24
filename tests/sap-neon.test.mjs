@@ -33,7 +33,7 @@ test('the portal and the legacy service assess MB51 identically',()=>{
 
 test('Cloudflare runtime reads the compressed publication through the admin check only',async t=>{
   const {Miniflare,convertV4MiniflareOptions,Response:WorkerResponse}=await import('miniflare');
-  const modules=['reo-dashboard','reo-protocol','sap-neon','sap-source','sap-mb51','sap-dashboard','sla-report'];
+  const modules=['reo-dashboard','reo-protocol','sap-neon','sap-payload','sap-source','sap-mb51','sap-dashboard','sla-report'];
   const mf = new Miniflare(convertV4MiniflareOptions({
     cf:false,compatibilityDate:'2026-11-12',
     modules:[

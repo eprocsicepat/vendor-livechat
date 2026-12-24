@@ -1,12 +1,17 @@
 import {normalizeSap} from './sap-source.mjs';
+import {decodePayload} from './sap-payload.mjs';
 import {sha256} from './reo-protocol.mjs';
-import {publishedRows,slaKey,slaOwners} from './sla-report.mjs';
+import {publishedRows,slaKey,slaOwners,slaProjection} from './sla-report.mjs';
 
 // No request parameters, user identifiers or session cookies go to the database.
 // The restricted view exposes a publication index and the three types of SAP file.
 const indexKey = 'procurement/state-v1';
 const reports = ['ME2N 2026.XLSX', 'MB51.XLSX', 'MKVZ.XLSX'];
 let cached;
+const loading=new Map();
+// Two 15 s reads plus decoding. If the owning request is cancelled, a
+// subsequent request must be able to replace an abandoned in-flight promise.
+const loadTimeout=40_000;
 const publications=new WeakMap();
 
 function check(valid, stage='source') {
@@ -41,28 +46,22 @@ async function selectFiles(connection, host, keys, sla=false) {
   return new Map(rows);
 }
 
-async function decode(encoded, max) {
-  check(typeof encoded === 'string' && encoded.startsWith('H4sI') && encoded.length < 4_000_000,'format');
-  const bytes = typeof Uint8Array.fromBase64 === 'function'
-    ? Uint8Array.fromBase64(encoded) : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
-  const expected = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    .getUint32(bytes.length - 4, true);
-  check(expected > 0 && expected <= max,'size');
-  const reader = new Response(bytes).body.pipeThrough(new DecompressionStream('gzip')).getReader();
-  const data = new Uint8Array(expected);
-  let pos = 0;
-  for (;;) {
-    const {done, value} = await reader.read();
-    if (done) break;
-    if (pos + value.length > expected) {
-      await reader.cancel();
-      throw new Error('SAP_SIZE_EXCEEDED');
-    }
-    data.set(value, pos);
-    pos += value.length;
-  }
-  check(pos === expected);
-  return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(data));
+// Discard unused export columns as each row is parsed, before the next file.
+// Missing columns must remain missing for normalizeSap's source checks.
+const columns = {
+  ME2N:['Purchasing Document','Item','Deletion indicator','Document Date','Name of Supplier',
+    'Purchasing Group','Order Unit','Currency','Order Quantity','Delivery date','Short Text',
+    'Item Text','Still to be delivered (qty)','Still to be invoiced (qty)','Net Price','Net Order Value'],
+  MB51:['Purchase order','Item','Posting Date','Movement type','Order Unit','Qty in order unit'],
+  MKVZ:['Vendor','Supplier Name']
+};
+function projection(source) {
+  const fields=columns[source];
+  return row=>{
+    const result={};
+    for(const key of fields) if(Object.hasOwn(row,key)) result[key]=row[key];
+    return result;
+  };
 }
 
 export async function readSap(connection) {
@@ -72,14 +71,30 @@ export async function readSap(connection) {
   const now = Date.now();
   // Cache only the server-side projection. The caller re-checks the account
   // mapping and applies scope, filters and the WIB day on every request.
-  if (cached?.host === url.host && cached.until > now) return cached.snapshot;
+  const database=url.host+url.pathname;
+  if (cached?.database === database && cached.until > now) return cached.snapshot;
+  // Share only the result of the publication read, never a response stream,
+  // user mapping, filter or rendered dashboard.
+  let entry=loading.get(database);
+  if (!entry || now>=entry.until) {
+    entry={until:now+loadTimeout};
+    loading.set(database,entry);
+    entry.promise=loadSap(connection,url,database,now,entry).finally(()=>{
+      if(loading.get(database)===entry) loading.delete(database);
+    });
+  }
+  return entry.promise;
+}
+
+async function loadSap(connection,url,database,now,entry) {
   const published = (await selectFiles(connection,url.hostname,[indexKey])).get(indexKey);
   check(published);
-  if (cached?.host === url.host && cached.index === published) {
+  check(loading.get(database)===entry,'revision');
+  if (cached?.database === database && cached.index === published) {
     cached.until = now + 30000;
     return cached.snapshot;
   }
-  const index = await decode(published, 512_000);
+  const index = await decodePayload(published,'index');
   const keys = reports.map(name => {
     const path = index.sources?.[name];
     const online = 'procurement/online/' + name.replace('.XLSX', '.json');
@@ -93,7 +108,9 @@ export async function readSap(connection) {
   check(files.size === 4 && files.get(indexKey) === published,'revision');
   const rows = [];
   for (const [i, key] of keys.entries()) {
-    const file = await decode(files.get(key), [16000000,6000000,3000000][i]);
+    const source=reports[i].slice(0,4);
+    const file = await decodePayload(files.get(key),source,projection(source));
+    files.delete(key);
     check(Array.isArray(file.data) && file.data.length === file.rows && file.rows > 0,'report');
     rows.push(file.data);
   }
@@ -104,22 +121,32 @@ export async function readSap(connection) {
   // Keep only the ownership join for the report. A bad SLA projection must
   // never disable the existing orders, revision or legacy summary requests.
   try {
-    publications.set(snapshot,{host:url.hostname,published,sources:index.sources,owners:slaOwners(rows[0])});
+    publications.set(snapshot,{database,host:url.hostname,published,sources:index.sources,owners:slaOwners(rows[0])});
   } catch { /* Fail closed for SLA only. */ }
-  cached = {host:url.host, until:now + 30000, index:published, snapshot};
+  check(loading.get(database)===entry,'revision');
+  cached = {database, until:now + 30000, index:published, snapshot};
   return snapshot;
 }
 
 export async function readPublishedSla(connection,snapshot) {
   const state=publications.get(snapshot);
-  check(state && new URL(connection).hostname===state.host,'configuration');
-  if(!state.pending)state.pending=(async()=>{
-    const key=await slaKey(state.sources);
-    const files=await selectFiles(connection,state.host,[indexKey,key],true);
-    check(files.get(indexKey)===state.published && files.has(key),'revision');
-    const data=publishedRows(await decode(files.get(key),24000000),state.owners);
-    state.owners=null;
-    return data;
-  })().catch(error=>{state.pending=null;throw error;});
-  return state.pending;
+  const url=new URL(connection);
+  check(state && url.host+url.pathname===state.database,'configuration');
+  if(state.data) return state.data;
+  const now=Date.now();
+  if(!state.pending || now>=state.pending.until) {
+    const entry=state.pending={until:now+loadTimeout};
+    entry.promise=(async()=>{
+      const key=await slaKey(state.sources);
+      const files=await selectFiles(connection,state.host,[indexKey,key],true);
+      check(files.get(indexKey)===state.published && files.has(key),'revision');
+      const report=await decodePayload(files.get(key),'SLA',slaProjection());
+      check(state.pending===entry,'revision');
+      state.data=publishedRows(report,state.owners);
+      state.owners=null;
+      console.info('SAP published SLA validated');
+      return state.data;
+    })().finally(()=>{if(state.pending===entry) state.pending=null;});
+  }
+  return state.pending.promise;
 }
